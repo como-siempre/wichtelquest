@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import {
   OBJECT_CATALOG,
   buildPlaceableMesh,
@@ -8,10 +10,11 @@ import {
 } from './placeableObjects.js';
 
 /**
- * In-Game-Map-Editor (Taste E) + Laufzeit-Steuerung für alle platzierten
- * interaktiven Objekte (Schanzen, Boost-Pads, Hindernisse, Sterne, Tiere, NPC-Autos).
- *
- * Komplett modular gekapselt – verändert weder Fahrphysik, Controller noch GLB-Loader.
+ * In-Game-Map-Editor (Taste E) mit 4 klaren Modi:
+ *  [1] 🧭 Nav / Objekt : Freie OrbitControls-Kamera + Gebäude & Objekte auswählen, verschieben (G), rotieren (R), löschen (Entf).
+ *  [2] 🔨 Bau-Modus    : 6 Arcade-Objekte per Linksklick platzieren (mit Vorschau & R 15°-Drehung).
+ *  [3] 🛣️ Straßenbau   : Straßenzüge live über 3D-Spline-Stützpunkte verschieben, Punkte einfügen/löschen, Breite ändern, neue Straßen anlegen.
+ *  [4] 🏔️ 3D-Terrain   : Landschaft live modellieren (Anheben, Gruben/Bachbett graben, Glätten, Einebnen) inkl. automatischer Straßen-Anpassung.
  */
 export function createMapEditor({
   scene,
@@ -30,37 +33,86 @@ export function createMapEditor({
   placedRoot.name = 'EditorPlacedObjects';
   scene.add(placedRoot);
 
-  // Zustand des Editors
+  // 3D-Visualisierung für Straßen-Stützpunkte (nur im Straßenbau-Modus sichtbar)
+  const roadHandlesGroup = new THREE.Group();
+  roadHandlesGroup.name = 'EditorRoadHandles';
+  roadHandlesGroup.visible = false;
+  scene.add(roadHandlesGroup);
+
   const state = {
     isActive: false,
-    selectedTool: 'ramp',      // Aktiver Objekttyp aus OBJECT_CATALOG
-    previewRotDeg: 0,          // Drehung in 15°-Schritten (Taste R)
-    selectedObjectId: null,    // ID eines angeklickten bestehenden Objekts
+    editorMode: 'navigate',        // 'navigate' | 'build' | 'roads' | 'terrain'
+    transformMode: 'translate',    // 'translate' | 'rotate'
+    selectedTool: 'ramp',
+    previewRotDeg: 0,
+    selectedObjectId: null,
     nextId: 1,
     nextVariant: 0,
-    objects: [],               // Array aller platzierten Einträge
-    // Editor-Kamera (schräge Vogelperspektive)
-    camFocus: new THREE.Vector3(0, 0, 0),
-    camZoom: 68,               // Höhe über dem Boden (Mausrad: 24..170)
-    // Aktiver Boost-Effekt durch Boost-Pads
+    objects: [],
+    buildingOverrides: {},
+    buildingOriginalTransforms: {},
+    // Straßenbau-Zustand
+    activeRoadId: 'wilhelmshoehe',
+    selectedRoadNode: null,        // { roadId, pointIndex, mesh }
+    roadInsertMode: false,         // Wenn aktiv: Klick auf Boden fügt Punkt in aktive Straße ein
+    // 3D-Terrain-Sculpting-Zustand
+    terrainTool: 'raise',          // 'raise' | 'lower' | 'smooth' | 'flatten'
+    terrainRadius: 22,
+    terrainStrength: 12,
+    isSculpting: false,
+    sculptTargetY: 0,
+    sculptDirtyRoadTimer: 0,
+    // Boost & Sammel-Items
     boostTimer: 0,
     boostTargetSpeed: 42.5,
-    // Sammel-Items
     collectedCount: 0,
     totalCollectibles: 0
   };
 
-  // Raycasting auf Bodenebene (y = 0) & bestehende Objekte
+  const canvasEl = renderer.domElement;
+
+  // =========================================================================
+  // 0. THREE.JS ORBITCONTROLS & TRANSFORMCONTROLS
+  // =========================================================================
+  const orbitControls = new OrbitControls(camera, canvasEl);
+  orbitControls.enabled = false;
+  orbitControls.enableDamping = true;
+  orbitControls.dampingFactor = 0.08;
+  orbitControls.screenSpacePanning = false;
+  orbitControls.maxPolarAngle = Math.PI * 0.468;
+  orbitControls.minPolarAngle = 0.1;
+  orbitControls.minDistance = 16;
+  orbitControls.maxDistance = 300;
+  orbitControls.rotateSpeed = 0.75;
+  orbitControls.panSpeed = 0.95;
+  orbitControls.zoomSpeed = 1.1;
+
+  const transformControls = new TransformControls(camera, canvasEl);
+  transformControls.enabled = false;
+  transformControls.visible = false;
+  transformControls.setSize(0.95);
+  scene.add(transformControls);
+
+  let isGizmoDragging = false;
+  transformControls.addEventListener('dragging-changed', (event) => {
+    isGizmoDragging = Boolean(event.value);
+    orbitControls.enabled = state.isActive && !isGizmoDragging;
+  });
+
+  // Raycasting auf 3D-Terrain (und Fallback-Ebene y = 0)
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hitPoint = new THREE.Vector3();
   let pointerOnCanvas = false;
+  let pointerDownPos = null;
+  let lastPointerHit = new THREE.Vector3();
+  let hasPointerHit = false;
 
-  // Transparentes Vorschau-Objekt unter dem Mauszeiger
+  // Transparentes Vorschau-Objekt (Bau-Modus)
   let ghostGroup = null;
 
-  // Auswahl-Markierung (leuchtender Ring um angeklicktes bestehendes Editor-Objekt)
+  // Auswahl-Ring für angeklicktes Editor-Objekt
   const selectionRing = new THREE.Mesh(
     new THREE.RingGeometry(2.6, 3.25, 32),
     new THREE.MeshBasicMaterial({
@@ -71,14 +123,22 @@ export function createMapEditor({
     })
   );
   selectionRing.rotation.x = -Math.PI / 2;
-  selectionRing.position.y = 0.14;
   selectionRing.visible = false;
   scene.add(selectionRing);
 
-  // Auswahl-Rahmen für angeklicktes Gebäude (Hero-Spot oder Kulissen-Haus)
+  // 3D-Pinselring für den Terrain-Modus (schmiegt sich an die Geländehöhe an!)
+  const BRUSH_SEGMENTS = 48;
+  const brushRingGeo = new THREE.BufferGeometry();
+  brushRingGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((BRUSH_SEGMENTS + 1) * 3), 3));
+  const brushRingMat = new THREE.LineBasicMaterial({ color: '#38BDF8' });
+  const brushRingLine = new THREE.Line(brushRingGeo, brushRingMat);
+  brushRingLine.visible = false;
+  scene.add(brushRingLine);
+
+  // Gebäude-Auswahl
   let buildingBoxHelper = null;
   let inspectedBuilding = null;
-  let hoveredBuilding = null;
+  let inspectedBuildingRoot = null;
 
   function getBaseY(x, z) {
     return leutkirchMap && typeof leutkirchMap.getTerrainHeight === 'function'
@@ -86,7 +146,68 @@ export function createMapEditor({
       : 0;
   }
 
-  // Dezenter WebAudio-Sound beim Stern-Einsammeln (ohne externe Dateien)
+  function normalizeDeg(rad) {
+    return ((Math.round(THREE.MathUtils.radToDeg(rad)) % 360) + 360) % 360;
+  }
+
+  function raycastTerrainPoint(targetVec) {
+    if (leutkirchMap && leutkirchMap.terrain && leutkirchMap.terrain.mesh) {
+      const tHits = raycaster.intersectObject(leutkirchMap.terrain.mesh, false);
+      if (tHits.length > 0) {
+        targetVec.copy(tHits[0].point);
+        return true;
+      }
+    }
+    if (raycaster.ray.intersectPlane(groundPlane, targetVec)) {
+      targetVec.y = getBaseY(targetVec.x, targetVec.z);
+      return true;
+    }
+    return false;
+  }
+
+  function updateBrushRingVisual(cx, cz) {
+    const pos = brushRingGeo.attributes.position;
+    const r = state.terrainRadius;
+    for (let i = 0; i <= BRUSH_SEGMENTS; i++) {
+      const a = (i / BRUSH_SEGMENTS) * Math.PI * 2;
+      const px = cx + Math.cos(a) * r;
+      const pz = cz + Math.sin(a) * r;
+      const py = getBaseY(px, pz) + 0.35;
+      pos.setXYZ(i, px, py, pz);
+    }
+    pos.needsUpdate = true;
+    const colorMap = { raise: '#4ADE80', lower: '#FB7185', smooth: '#38BDF8', flatten: '#FACC15' };
+    brushRingMat.color.set(colorMap[state.terrainTool] || '#38BDF8');
+    brushRingLine.visible = state.isActive && state.editorMode === 'terrain' && pointerOnCanvas;
+  }
+
+  function resnapPlacedObjectsToTerrain() {
+    for (let i = 0; i < state.objects.length; i++) {
+      const o = state.objects[i];
+      if (o.type === 'npcCar' && leutkirchMap && leutkirchMap.roadNetwork && leutkirchMap.roadNetwork.ringCurve) {
+        positionNpcOnRing(o, leutkirchMap.roadNetwork.ringCurve);
+      } else {
+        const y = getBaseY(o.x, o.z);
+        o.mesh.position.y = y;
+      }
+    }
+  }
+
+  // Original-Transformationen aller Gebäude merken
+  if (leutkirchMap && Array.isArray(leutkirchMap.buildings)) {
+    leutkirchMap.buildings.forEach((b) => {
+      if (b && b.buildingId && b.object) {
+        state.buildingOriginalTransforms[b.buildingId] = {
+          x: b.object.position.x,
+          y: b.object.position.y,
+          z: b.object.position.z,
+          rotY: b.object.rotation.y
+        };
+      }
+    });
+  }
+
+  // WebAudio-Chime für Sterne
   let audioCtx = null;
   function playCollectChime() {
     try {
@@ -108,49 +229,52 @@ export function createMapEditor({
       gain.connect(audioCtx.destination);
       osc.start(now);
       osc.stop(now + 0.23);
-    } catch (_) {
-      // Audio optional – niemals blockieren
-    }
+    } catch (_) {}
   }
 
   // =========================================================================
-  // 1. UI-ELEMENTE ERZEUGEN (kompakte Seitenleiste links + Stern-Zähler oben)
+  // 1. UI-ELEMENTE (4 MODI: NAV/OBJEKT, BAU, STRASSENBAU, 3D-TERRAIN)
   // =========================================================================
   const uiRefs = createEditorUI();
 
   function createEditorUI() {
-    // 1a) Editor-Status-Banner oben mittig
+    // 1a) Obere Modus-Leiste
     const topBadge = document.createElement('div');
     topBadge.id = 'map-editor-badge';
     topBadge.className =
-      'hidden fixed top-4 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-2xl px-4 py-2 border-amber-400/60 flex items-center gap-3 pointer-events-auto';
+      'hidden fixed top-3 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-2xl px-3 py-2 border-amber-400/60 flex flex-wrap items-center gap-2 pointer-events-auto max-w-[96vw]';
     topBadge.innerHTML = `
       <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
-      <span class="text-xs font-extrabold tracking-wide text-amber-300 uppercase">Map-Editor aktiv</span>
-      <span class="text-[11px] text-slate-300 hidden sm:inline">WASD: Kamera &middot; Mausrad: Zoom &middot; R: Drehen &middot; Entf: Löschen</span>
+      <div class="flex flex-wrap items-center gap-1 bg-slate-900/90 p-0.5 rounded-xl border border-slate-700/80">
+        <button id="editor-mode-nav-top" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer">🧭 Nav / Objekt [1]</button>
+        <button id="editor-mode-build-top" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer">🔨 Bauen [2]</button>
+        <button id="editor-mode-roads-top" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer">🛣️ Straßen [3]</button>
+        <button id="editor-mode-terrain-top" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer">🏔️ 3D-Terrain [4]</button>
+      </div>
+      <span id="editor-top-hint" class="text-[11px] text-slate-300 hidden xl:inline"></span>
       <button id="editor-exit-btn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] transition cursor-pointer">
         Fertig [E]
       </button>
     `;
     document.body.appendChild(topBadge);
 
-    // 1b) Kompakte Objekt-Palette (Seitenleiste links im Editor-Modus)
+    // 1b) Kompakte Seitenleiste links
     const sidebar = document.createElement('div');
     sidebar.id = 'map-editor-sidebar';
     sidebar.className =
-      'hidden fixed top-20 left-3 sm:left-4 bottom-4 z-30 w-64 glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-3 pointer-events-auto overflow-y-auto';
+      'hidden fixed top-20 left-3 sm:left-4 bottom-4 z-30 w-72 glass-panel rounded-2xl p-3.5 flex flex-col justify-between gap-3 pointer-events-auto overflow-y-auto';
 
     const paletteButtonsHtml = OBJECT_CATALOG.map(
       (item) => `
         <button
           type="button"
           data-tool="${item.id}"
-          class="editor-tool-btn w-full text-left px-2.5 py-2 rounded-xl border border-slate-700/80 bg-slate-900/70 hover:bg-slate-800/90 transition flex items-center gap-2.5 cursor-pointer"
+          class="editor-tool-btn w-full text-left px-2.5 py-1.5 rounded-xl border border-slate-700/80 bg-slate-900/70 hover:bg-slate-800/90 transition flex items-center gap-2.5 cursor-pointer"
         >
-          <span class="w-8 h-8 rounded-lg flex items-center justify-center text-base shrink-0 bg-slate-800 border border-white/10">${item.icon}</span>
+          <span class="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 bg-slate-800 border border-white/10">${item.icon}</span>
           <div class="min-w-0">
             <div class="text-xs font-bold text-white truncate">${item.name}</div>
-            <div class="text-[10px] text-slate-400 leading-tight line-clamp-2">${item.desc}</div>
+            <div class="text-[10px] text-slate-400 leading-tight truncate">${item.desc}</div>
           </div>
         </button>
       `
@@ -158,71 +282,160 @@ export function createMapEditor({
 
     sidebar.innerHTML = `
       <div class="space-y-2.5">
-        <div class="flex items-center justify-between border-b border-slate-700/60 pb-2">
-          <div>
-            <div class="text-[10px] uppercase tracking-wider text-amber-400 font-bold">Bau-Modus</div>
-            <div class="text-sm font-extrabold text-white">Objekt-Palette</div>
+        <!-- 4-Wege Modus-Umschalter -->
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900/85 border border-slate-700/70">
+          <button id="editor-mode-nav" type="button" class="py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">🧭 Nav / Objekt</button>
+          <button id="editor-mode-build" type="button" class="py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">🔨 Bauen</button>
+          <button id="editor-mode-roads" type="button" class="py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">🛣️ Straßen</button>
+          <button id="editor-mode-terrain" type="button" class="py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">🏔️ 3D-Terrain</button>
+        </div>
+
+        <!-- PANEL 1: NAV / OBJEKT-TRANSFORM -->
+        <div id="editor-panel-nav" class="space-y-2">
+          <div id="editor-transform-box" class="hidden p-2.5 rounded-xl bg-sky-950/60 border border-sky-400/55 space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div id="editor-sel-badge" class="text-[9px] uppercase tracking-wider font-extrabold text-sky-300">Ausgewählt</div>
+                <div id="editor-sel-title" class="text-xs font-mono font-extrabold text-white truncate select-text">house_01</div>
+                <div id="editor-sel-sub" class="text-[10px] text-slate-300 truncate">Altstadthaus</div>
+              </div>
+              <button id="editor-deselect-btn" type="button" title="Auswahl aufheben [Esc]" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">&times;</button>
+            </div>
+            <div id="editor-sel-coords" class="text-[10px] font-mono text-slate-300 bg-slate-950/60 rounded-lg px-2 py-1">x: 0.0 · z: 0.0 · 0°</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="editor-gizmo-translate" type="button" class="py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">✥ Verschieben [G]</button>
+              <button id="editor-gizmo-rotate" type="button" class="py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">↻ Rotieren [R]</button>
+            </div>
+            <div id="editor-object-actions" class="hidden pt-1">
+              <button id="editor-delete-btn" type="button" class="w-full py-2 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold transition cursor-pointer">
+                🗑️ Objekt löschen [Entf]
+              </button>
+            </div>
+            <div id="editor-building-actions" class="hidden grid grid-cols-2 gap-1.5 pt-1">
+              <button id="editor-copy-building-id" type="button" class="py-1.5 px-2 rounded-lg bg-amber-500/25 hover:bg-amber-500/45 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer">📋 ID kopieren</button>
+              <button id="editor-reset-building" type="button" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-bold cursor-pointer">↺ Reset Pos</button>
+            </div>
           </div>
-          <div class="text-right">
-            <div class="text-[10px] text-slate-400">Winkel [R]</div>
-            <div id="editor-rot-val" class="text-xs font-mono font-bold text-sky-300">0°</div>
+
+          <div id="editor-nav-tip" class="p-2.5 rounded-xl bg-slate-900/75 border border-slate-700/70 text-[11px] text-slate-300 leading-snug space-y-1">
+            <div class="font-bold text-sky-300">Navigations- &amp; Objektmodus</div>
+            <div>&bull; <b>Links ziehen:</b> 3D-Kamera drehen</div>
+            <div>&bull; <b>Rechts ziehen / WASD:</b> Kamera schieben</div>
+            <div>&bull; <b>Mausrad:</b> Zoomen</div>
+            <div>&bull; <b>Klick auf Gebäude / Obstacle:</b> Verschieben, Rotieren oder Löschen</div>
           </div>
         </div>
 
-        <div id="editor-palette-list" class="space-y-1.5">
-          ${paletteButtonsHtml}
+        <!-- PANEL 2: BAU-MODUS (6 ARCADE-OBJEKTE) -->
+        <div id="editor-panel-build" class="hidden space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-wider text-amber-400 font-bold">Bau-Palette (Linksklick = Bauen)</span>
+            <span class="text-[10px] font-mono text-sky-300">[R]: <strong id="editor-rot-val">0°</strong></span>
+          </div>
+          <div id="editor-palette-list" class="space-y-1">
+            ${paletteButtonsHtml}
+          </div>
         </div>
 
-        <!-- Auswahl-Box für angeklicktes Editor-Objekt -->
-        <div id="editor-selection-box" class="hidden p-2.5 rounded-xl bg-sky-950/60 border border-sky-400/50 space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <span id="editor-selected-label" class="text-[11px] font-bold text-sky-200 truncate">Objekt gewählt</span>
-            <button id="editor-delete-btn" type="button" class="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold cursor-pointer">
-              Löschen [Entf]
+        <!-- PANEL 3: STRASSENBAU-MODUS -->
+        <div id="editor-panel-roads" class="hidden space-y-2.5">
+          <div class="p-2.5 rounded-xl bg-slate-900/80 border border-cyan-500/40 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] uppercase tracking-wider font-bold text-cyan-300">Straßen-Spline bearbeiten</span>
+              <button id="road-new-btn" type="button" class="px-2 py-0.5 rounded-md bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-extrabold cursor-pointer">+ Neue Straße</button>
+            </div>
+            <select id="road-select" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-cyan-400"></select>
+
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+                <span>Straßenbreite</span>
+                <span id="road-width-val" class="font-mono font-bold text-cyan-300">11.5 m</span>
+              </div>
+              <input id="road-width-slider" type="range" min="5" max="18" step="0.5" value="11.5" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5 pt-1">
+              <button id="road-insert-toggle" type="button" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-[11px] font-bold transition cursor-pointer">
+                ➕ Punkt setzen
+              </button>
+              <button id="road-delete-point-btn" type="button" class="py-1.5 px-2 rounded-lg bg-rose-600/85 hover:bg-rose-500 text-white text-[11px] font-bold transition cursor-pointer">
+                🗑️ Punkt [Entf]
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="road-delete-custom-btn" type="button" class="hidden py-1.5 px-2 rounded-lg bg-rose-900/70 hover:bg-rose-800 border border-rose-500/40 text-rose-200 text-[10px] font-bold cursor-pointer">
+                Straße löschen
+              </button>
+              <button id="road-reset-all-btn" type="button" class="col-span-2 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer">
+                ↺ Alle Straßen zurücksetzen
+              </button>
+            </div>
+          </div>
+
+          <div class="p-2 rounded-xl bg-slate-900/65 border border-slate-700/60 text-[10px] text-slate-300 leading-snug">
+            <b>Tipp:</b> Klicke einen leuchtenden Straßen-Punkt an und ziehe die Pfeile, um Kurven live anzupassen – Straßen schmiegen sich automatisch an Berge (z. B. <b>Wilhelmshöhe-Bergstraße</b>)!
+          </div>
+        </div>
+
+        <!-- PANEL 4: 3D-TERRAIN-SCULPTING -->
+        <div id="editor-panel-terrain" class="hidden space-y-2.5">
+          <div class="p-2.5 rounded-xl bg-slate-900/80 border border-emerald-500/40 space-y-2">
+            <div class="text-[10px] uppercase tracking-wider font-bold text-emerald-300">3D-Landschafts-Pinsel</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" data-ttool="raise" class="terrain-tool-btn py-2 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">⬆️ Berg / Hügel</button>
+              <button type="button" data-ttool="lower" class="terrain-tool-btn py-2 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">⬇️ Grube / Bett</button>
+              <button type="button" data-ttool="smooth" class="terrain-tool-btn py-2 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">〰️ Glätten</button>
+              <button type="button" data-ttool="flatten" class="terrain-tool-btn py-2 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">📏 Einebnen</button>
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+                <span>Pinsel-Radius</span>
+                <span id="terrain-radius-val" class="font-mono font-bold text-emerald-300">22 m</span>
+              </div>
+              <input id="terrain-radius-slider" type="range" min="8" max="55" step="1" value="22" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+                <span>Stärke</span>
+                <span id="terrain-strength-val" class="font-mono font-bold text-emerald-300">12</span>
+              </div>
+              <input id="terrain-strength-slider" type="range" min="3" max="26" step="1" value="12" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+
+            <button id="terrain-reset-btn" type="button" class="w-full py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer">
+              ↺ Terrain zurücksetzen (inkl. Wilhelmshöhe &amp; Bachbett)
             </button>
           </div>
-        </div>
 
-        <!-- Gebäude-ID-Inspektor (Hero-Spots & Kulissen-Häuser wie house_17) -->
-        <div id="editor-building-box" class="hidden p-2.5 rounded-xl bg-amber-950/55 border border-amber-400/50 space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] uppercase tracking-wider font-bold text-amber-300">Gebäude-ID</span>
-            <button id="editor-copy-building-id" type="button" class="px-2 py-0.5 rounded-md bg-amber-500/25 hover:bg-amber-500/45 border border-amber-400/40 text-amber-200 text-[10px] font-bold cursor-pointer">
-              Kopieren
-            </button>
+          <div class="p-2 rounded-xl bg-slate-900/65 border border-slate-700/60 text-[10px] text-slate-300 leading-snug">
+            <b>Linksklick halten &amp; ziehen</b> formt das 3D-Gelände live. Straßen, Häuser &amp; Fahrphysik passen sich sofort an! Rechts-Ziehen schiebt die Kamera.
           </div>
-          <div id="editor-building-id" class="text-xs font-mono font-extrabold text-white select-text">house_01</div>
-          <div id="editor-building-name" class="text-[11px] text-slate-300 truncate">Altstadthaus</div>
-          <div id="editor-building-coords" class="text-[10px] font-mono text-slate-400">x: 0 · z: 0</div>
         </div>
       </div>
 
-      <!-- Speichern & Laden (JSON) -->
-      <div class="space-y-2 pt-2.5 border-t border-slate-700/60">
+      <!-- Speichern & Laden (JSON – speichert Objekte, Gebäude, Straßen & 3D-Terrain!) -->
+      <div class="space-y-1.5 pt-2 border-t border-slate-700/60">
         <div class="flex items-center justify-between text-[11px] text-slate-400">
           <span>Platzierte Objekte</span>
           <span id="editor-object-count" class="font-mono font-bold text-white">0</span>
         </div>
-        <button
-          id="editor-export-btn"
-          type="button"
-          class="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition cursor-pointer"
-        >
-          💾 Map exportieren (JSON)
-        </button>
-        <button
-          id="editor-import-btn"
-          type="button"
-          class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-bold transition cursor-pointer"
-        >
-          📂 Map importieren (JSON)
-        </button>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="editor-export-btn" type="button" class="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition cursor-pointer">
+            💾 Export JSON
+          </button>
+          <button id="editor-import-btn" type="button" class="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-[11px] font-bold transition cursor-pointer">
+            📂 Import JSON
+          </button>
+        </div>
         <input id="editor-import-input" type="file" accept=".json,application/json" class="hidden" />
       </div>
     `;
     document.body.appendChild(sidebar);
 
-    // 1c) Kompakter Sammel-Item-Zähler oben rechts (Vorbereitung fürs Punktesystem)
+    // 1c) Sammel-Stern-Zähler oben rechts
     const counterPill = document.createElement('div');
     counterPill.id = 'collectible-counter-hud';
     const topRightStack = document.getElementById('hud-top-right');
@@ -235,58 +448,34 @@ export function createMapEditor({
         <div class="text-[9px] uppercase tracking-wider text-amber-300 font-bold leading-none">Sterne</div>
         <div id="collectible-counter-val" class="text-sm font-extrabold text-white tabular-nums leading-tight">0 / 0</div>
       </div>
-      <button id="collectible-reset-btn" type="button" title="Sterne zurücksetzen" class="ml-1 px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-300 cursor-pointer">
-        ↻
-      </button>
+      <button id="collectible-reset-btn" type="button" title="Sterne zurücksetzen" class="ml-1 px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-300 cursor-pointer">↻</button>
     `;
-    if (topRightStack) {
-      topRightStack.appendChild(counterPill);
-    } else {
-      document.body.appendChild(counterPill);
-    }
+    if (topRightStack) topRightStack.appendChild(counterPill);
+    else document.body.appendChild(counterPill);
 
-    // Events an UI binden
-    topBadge.querySelector('#editor-exit-btn').addEventListener('click', () => toggleEditor(false));
-
-    sidebar.querySelectorAll('.editor-tool-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        setTool(btn.dataset.tool);
-      });
-    });
-
-    sidebar.querySelector('#editor-delete-btn').addEventListener('click', () => {
-      deleteSelectedObject();
-    });
-
-    sidebar.querySelector('#editor-export-btn').addEventListener('click', exportMapJson);
-
-    const importInput = sidebar.querySelector('#editor-import-input');
-    sidebar.querySelector('#editor-import-btn').addEventListener('click', () => importInput.click());
-    importInput.addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const parsed = JSON.parse(String(reader.result || '{}'));
-          importMapData(parsed, true);
-        } catch (err) {
-          console.error('JSON-Import fehlgeschlagen:', err);
-          showToast('❌ Ungültige JSON-Datei.');
-        }
-      };
-      reader.readAsText(file);
-      importInput.value = '';
-    });
-
-    counterPill.querySelector('#collectible-reset-btn').addEventListener('click', resetCollectibles);
-
-    // 1d) Schwebender Gebäude-ID-Tooltip beim Überfahren mit der Maus im Editor
+    // 1d) Schwebender Tooltip
     const buildingTooltip = document.createElement('div');
     buildingTooltip.id = 'editor-building-tooltip';
     buildingTooltip.className =
       'hidden fixed z-40 pointer-events-none px-2.5 py-1 rounded-lg bg-slate-950/90 border border-amber-400/60 text-[11px] font-mono font-bold text-amber-200 shadow-lg whitespace-nowrap';
     document.body.appendChild(buildingTooltip);
+
+    // --- Event-Bindings ---
+    topBadge.querySelector('#editor-exit-btn').addEventListener('click', () => toggleEditor(false));
+    topBadge.querySelector('#editor-mode-nav-top').addEventListener('click', () => setEditorMode('navigate'));
+    topBadge.querySelector('#editor-mode-build-top').addEventListener('click', () => setEditorMode('build'));
+    topBadge.querySelector('#editor-mode-roads-top').addEventListener('click', () => setEditorMode('roads'));
+    topBadge.querySelector('#editor-mode-terrain-top').addEventListener('click', () => setEditorMode('terrain'));
+
+    sidebar.querySelector('#editor-mode-nav').addEventListener('click', () => setEditorMode('navigate'));
+    sidebar.querySelector('#editor-mode-build').addEventListener('click', () => setEditorMode('build'));
+    sidebar.querySelector('#editor-mode-roads').addEventListener('click', () => setEditorMode('roads'));
+    sidebar.querySelector('#editor-mode-terrain').addEventListener('click', () => setEditorMode('terrain'));
+
+    sidebar.querySelector('#editor-deselect-btn').addEventListener('click', clearSelection);
+    sidebar.querySelector('#editor-gizmo-translate').addEventListener('click', () => setTransformMode('translate'));
+    sidebar.querySelector('#editor-gizmo-rotate').addEventListener('click', () => setTransformMode('rotate'));
+    sidebar.querySelector('#editor-delete-btn').addEventListener('click', deleteSelectedObject);
 
     sidebar.querySelector('#editor-copy-building-id').addEventListener('click', () => {
       if (!inspectedBuilding) return;
@@ -304,30 +493,416 @@ export function createMapEditor({
       }
       document.body.removeChild(ta);
     });
+    sidebar.querySelector('#editor-reset-building').addEventListener('click', resetInspectedBuilding);
+
+    sidebar.querySelectorAll('.editor-tool-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setTool(btn.dataset.tool);
+        setEditorMode('build');
+      });
+    });
+
+    // Straßenbau-Controls
+    const roadSelect = sidebar.querySelector('#road-select');
+    roadSelect.addEventListener('change', (e) => {
+      state.activeRoadId = e.target.value;
+      clearRoadNodeSelection();
+      rebuildRoadHandles();
+      refreshRoadUI();
+    });
+
+    const roadWidthSlider = sidebar.querySelector('#road-width-slider');
+    roadWidthSlider.addEventListener('input', (e) => {
+      const def = leutkirchMap && leutkirchMap.roadNetwork.getRoadDef(state.activeRoadId);
+      if (!def) return;
+      def.width = parseFloat(e.target.value);
+      sidebar.querySelector('#road-width-val').textContent = `${def.width.toFixed(1)} m`;
+      leutkirchMap.roadNetwork.rebuild();
+    });
+
+    sidebar.querySelector('#road-new-btn').addEventListener('click', () => {
+      if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+      const def = leutkirchMap.roadNetwork.addCustomRoad(orbitControls.target.x, orbitControls.target.z);
+      state.activeRoadId = def.id;
+      rebuildRoadHandles();
+      refreshRoadUI();
+      showToast(`🛣️ "${def.name}" erstellt – ziehe die Punkte zum Formen!`);
+    });
+
+    sidebar.querySelector('#road-insert-toggle').addEventListener('click', () => {
+      state.roadInsertMode = !state.roadInsertMode;
+      applyOrbitMouseButtons();
+      refreshRoadUI();
+      if (state.roadInsertMode) {
+        showToast('➕ Klicke auf den Boden/Berg, um einen neuen Straßenpunkt einzufügen');
+      }
+    });
+
+    sidebar.querySelector('#road-delete-point-btn').addEventListener('click', deleteSelectedRoadPoint);
+
+    sidebar.querySelector('#road-delete-custom-btn').addEventListener('click', () => {
+      if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+      if (leutkirchMap.roadNetwork.removeCustomRoad(state.activeRoadId)) {
+        state.activeRoadId = 'ring';
+        clearRoadNodeSelection();
+        rebuildRoadHandles();
+        refreshRoadUI();
+        showToast('🗑️ Eigene Straße gelöscht');
+      }
+    });
+
+    sidebar.querySelector('#road-reset-all-btn').addEventListener('click', () => {
+      if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+      leutkirchMap.roadNetwork.resetRoadsToDefault();
+      state.activeRoadId = 'wilhelmshoehe';
+      clearRoadNodeSelection();
+      rebuildRoadHandles();
+      refreshRoadUI();
+      showToast('↺ Alle Straßen auf Standard zurückgesetzt');
+    });
+
+    // 3D-Terrain-Controls
+    sidebar.querySelectorAll('.terrain-tool-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.terrainTool = btn.dataset.ttool;
+        refreshTerrainUI();
+      });
+    });
+
+    sidebar.querySelector('#terrain-radius-slider').addEventListener('input', (e) => {
+      state.terrainRadius = parseFloat(e.target.value);
+      sidebar.querySelector('#terrain-radius-val').textContent = `${state.terrainRadius} m`;
+    });
+
+    sidebar.querySelector('#terrain-strength-slider').addEventListener('input', (e) => {
+      state.terrainStrength = parseFloat(e.target.value);
+      sidebar.querySelector('#terrain-strength-val').textContent = `${state.terrainStrength}`;
+    });
+
+    sidebar.querySelector('#terrain-reset-btn').addEventListener('click', () => {
+      if (!leutkirchMap || !leutkirchMap.terrain) return;
+      leutkirchMap.terrain.resetTerrain();
+      leutkirchMap.syncToTerrain();
+      resnapPlacedObjectsToTerrain();
+      if (state.editorMode === 'roads') rebuildRoadHandles();
+      showToast('↺ 3D-Terrain auf Standard zurückgesetzt');
+    });
+
+    // JSON Export / Import
+    sidebar.querySelector('#editor-export-btn').addEventListener('click', exportMapJson);
+    const importInput = sidebar.querySelector('#editor-import-input');
+    sidebar.querySelector('#editor-import-btn').addEventListener('click', () => importInput.click());
+    importInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          importMapData(JSON.parse(String(reader.result || '{}')), true);
+        } catch (err) {
+          console.error('JSON-Import fehlgeschlagen:', err);
+          showToast('❌ Ungültige JSON-Datei.');
+        }
+      };
+      reader.readAsText(file);
+      importInput.value = '';
+    });
+
+    counterPill.querySelector('#collectible-reset-btn').addEventListener('click', resetCollectibles);
 
     return {
       topBadge,
+      topHint: topBadge.querySelector('#editor-top-hint'),
+      modeButtonsTop: {
+        navigate: topBadge.querySelector('#editor-mode-nav-top'),
+        build: topBadge.querySelector('#editor-mode-build-top'),
+        roads: topBadge.querySelector('#editor-mode-roads-top'),
+        terrain: topBadge.querySelector('#editor-mode-terrain-top')
+      },
       sidebar,
+      modeButtonsSide: {
+        navigate: sidebar.querySelector('#editor-mode-nav'),
+        build: sidebar.querySelector('#editor-mode-build'),
+        roads: sidebar.querySelector('#editor-mode-roads'),
+        terrain: sidebar.querySelector('#editor-mode-terrain')
+      },
+      panels: {
+        navigate: sidebar.querySelector('#editor-panel-nav'),
+        build: sidebar.querySelector('#editor-panel-build'),
+        roads: sidebar.querySelector('#editor-panel-roads'),
+        terrain: sidebar.querySelector('#editor-panel-terrain')
+      },
+      navTip: sidebar.querySelector('#editor-nav-tip'),
+      transformBox: sidebar.querySelector('#editor-transform-box'),
+      selBadge: sidebar.querySelector('#editor-sel-badge'),
+      selTitle: sidebar.querySelector('#editor-sel-title'),
+      selSub: sidebar.querySelector('#editor-sel-sub'),
+      selCoords: sidebar.querySelector('#editor-sel-coords'),
+      gizmoTranslateBtn: sidebar.querySelector('#editor-gizmo-translate'),
+      gizmoRotateBtn: sidebar.querySelector('#editor-gizmo-rotate'),
+      objectActions: sidebar.querySelector('#editor-object-actions'),
+      buildingActions: sidebar.querySelector('#editor-building-actions'),
       rotVal: sidebar.querySelector('#editor-rot-val'),
-      selectionBox: sidebar.querySelector('#editor-selection-box'),
-      selectedLabel: sidebar.querySelector('#editor-selected-label'),
-      buildingBox: sidebar.querySelector('#editor-building-box'),
-      buildingIdVal: sidebar.querySelector('#editor-building-id'),
-      buildingNameVal: sidebar.querySelector('#editor-building-name'),
-      buildingCoordsVal: sidebar.querySelector('#editor-building-coords'),
-      buildingTooltip,
+      roadSelect,
+      roadWidthSlider,
+      roadWidthVal: sidebar.querySelector('#road-width-val'),
+      roadInsertToggle: sidebar.querySelector('#road-insert-toggle'),
+      roadDeleteCustomBtn: sidebar.querySelector('#road-delete-custom-btn'),
+      roadResetAllBtn: sidebar.querySelector('#road-reset-all-btn'),
       objectCount: sidebar.querySelector('#editor-object-count'),
+      buildingTooltip,
       counterPill,
       counterVal: counterPill.querySelector('#collectible-counter-val')
     };
   }
 
+  // =========================================================================
+  // 2. STRASSENBAU-HANDLES (3D-SPLINE-STÜTZPUNKTE)
+  // =========================================================================
+  const nodeGeoActive = new THREE.SphereGeometry(1.35, 14, 12);
+  const nodeGeoOther = new THREE.SphereGeometry(0.9, 10, 8);
+  const nodeMatActive = new THREE.MeshBasicMaterial({ color: '#22D3EE' });
+  const nodeMatSelected = new THREE.MeshBasicMaterial({ color: '#FACC15' });
+  const nodeMatOther = new THREE.MeshBasicMaterial({ color: '#E2E8F0', transparent: true, opacity: 0.55 });
+
+  function clearRoadNodeSelection() {
+    state.selectedRoadNode = null;
+    if (state.editorMode === 'roads') {
+      transformControls.detach();
+      transformControls.enabled = false;
+      transformControls.visible = false;
+    }
+  }
+
+  function rebuildRoadHandles() {
+    while (roadHandlesGroup.children.length > 0) {
+      const ch = roadHandlesGroup.children[0];
+      roadHandlesGroup.remove(ch);
+      if (ch.isLine && ch.geometry) ch.geometry.dispose();
+    }
+
+    if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+    const defs = leutkirchMap.roadNetwork.getRoadDefs();
+
+    defs.forEach((def) => {
+      const isActiveRoad = def.id === state.activeRoadId;
+
+      // Stützpunkt-Kugeln
+      def.points.forEach((pt, idx) => {
+        const isSel =
+          state.selectedRoadNode &&
+          state.selectedRoadNode.roadId === def.id &&
+          state.selectedRoadNode.pointIndex === idx;
+
+        const mat = isSel ? nodeMatSelected : (isActiveRoad ? nodeMatActive : nodeMatOther);
+        const geo = isActiveRoad ? nodeGeoActive : nodeGeoOther;
+        const sphere = new THREE.Mesh(geo, mat);
+        const py = getBaseY(pt[0], pt[1]) + 1.25;
+        sphere.position.set(pt[0], py, pt[1]);
+        sphere.userData.roadHandle = { roadId: def.id, pointIndex: idx };
+        roadHandlesGroup.add(sphere);
+
+        if (isSel) {
+          state.selectedRoadNode.mesh = sphere;
+          transformControls.attach(sphere);
+          transformControls.enabled = true;
+          transformControls.visible = true;
+          transformControls.setMode('translate');
+          transformControls.showX = true;
+          transformControls.showY = false;
+          transformControls.showZ = true;
+        }
+      });
+
+      // Leuchtende Mittellinie über der aktiven Straße zur klaren Orientierung
+      if (isActiveRoad) {
+        const curve = leutkirchMap.roadNetwork.getCurveById(def.id);
+        if (curve) {
+          const sampled = curve.getPoints(72);
+          const linePts = sampled.map((p) => new THREE.Vector3(p.x, getBaseY(p.x, p.z) + 0.55, p.z));
+          if (def.closed && linePts.length > 0) linePts.push(linePts[0].clone());
+          const lGeo = new THREE.BufferGeometry().setFromPoints(linePts);
+          const lMat = new THREE.LineBasicMaterial({ color: '#22D3EE' });
+          roadHandlesGroup.add(new THREE.Line(lGeo, lMat));
+        }
+      }
+    });
+  }
+
+  function selectRoadNode(roadId, pointIndex) {
+    state.activeRoadId = roadId;
+    state.selectedRoadNode = { roadId, pointIndex, mesh: null };
+    state.roadInsertMode = false;
+    applyOrbitMouseButtons();
+    rebuildRoadHandles();
+    refreshRoadUI();
+  }
+
+  function deleteSelectedRoadPoint() {
+    if (!state.selectedRoadNode || !leutkirchMap || !leutkirchMap.roadNetwork) {
+      showToast('ℹ️ Bitte zuerst einen Straßen-Stützpunkt anklicken.');
+      return false;
+    }
+    const { roadId, pointIndex } = state.selectedRoadNode;
+    if (leutkirchMap.roadNetwork.removeRoadPoint(roadId, pointIndex)) {
+      clearRoadNodeSelection();
+      rebuildRoadHandles();
+      refreshRoadUI();
+      showToast('🗑️ Straßenpunkt gelöscht');
+      return true;
+    }
+    showToast('⚠️ Mindestanzahl an Stützpunkten erreicht.');
+    return false;
+  }
+
+  function refreshRoadUI() {
+    if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+    const defs = leutkirchMap.roadNetwork.getRoadDefs();
+    if (!defs.some((d) => d.id === state.activeRoadId) && defs.length > 0) {
+      state.activeRoadId = defs[0].id;
+    }
+
+    uiRefs.roadSelect.innerHTML = defs
+      .map((d) => `<option value="${d.id}" ${d.id === state.activeRoadId ? 'selected' : ''}>${d.name} (${d.points.length} Pkt.)</option>`)
+      .join('');
+
+    const activeDef = leutkirchMap.roadNetwork.getRoadDef(state.activeRoadId);
+    if (activeDef) {
+      uiRefs.roadWidthSlider.value = String(activeDef.width);
+      uiRefs.roadWidthVal.textContent = `${activeDef.width.toFixed(1)} m`;
+      const isCustom = !activeDef.isCore;
+      uiRefs.roadDeleteCustomBtn.classList.toggle('hidden', !isCustom);
+      uiRefs.roadResetAllBtn.classList.toggle('col-span-2', !isCustom);
+    }
+
+    uiRefs.roadInsertToggle.className = state.roadInsertMode
+      ? 'py-1.5 px-2 rounded-lg bg-cyan-500 text-slate-950 text-[11px] font-extrabold transition cursor-pointer'
+      : 'py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-[11px] font-bold transition cursor-pointer';
+  }
+
+  function refreshTerrainUI() {
+    const activeColors = {
+      raise: 'bg-emerald-500 text-slate-950',
+      lower: 'bg-rose-500 text-white',
+      smooth: 'bg-sky-400 text-slate-950',
+      flatten: 'bg-amber-400 text-slate-950'
+    };
+    uiRefs.sidebar.querySelectorAll('.terrain-tool-btn').forEach((btn) => {
+      const t = btn.dataset.ttool;
+      const active = t === state.terrainTool;
+      btn.className = `terrain-tool-btn py-2 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+        active ? activeColors[t] : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+      }`;
+    });
+  }
+
+  // =========================================================================
+  // 3. MODUS-UMSCHALTUNG (4 MODI) & TRANSFORM-GIZMO
+  // =========================================================================
+  function applyOrbitMouseButtons() {
+    const leftForCanvas =
+      state.editorMode === 'build' ||
+      state.editorMode === 'terrain' ||
+      (state.editorMode === 'roads' && state.roadInsertMode);
+
+    if (leftForCanvas) {
+      orbitControls.mouseButtons = {
+        LEFT: null,
+        MIDDLE: THREE.MOUSE.ROTATE,
+        RIGHT: THREE.MOUSE.PAN
+      };
+    } else {
+      orbitControls.mouseButtons = {
+        LEFT: THREE.MOUSE.ROTATE,
+        MIDDLE: THREE.MOUSE.DOLLY,
+        RIGHT: THREE.MOUSE.PAN
+      };
+    }
+  }
+
+  function applyTransformAxes() {
+    transformControls.setMode(state.transformMode);
+    if (state.transformMode === 'translate') {
+      transformControls.showX = true;
+      transformControls.showY = false;
+      transformControls.showZ = true;
+    } else {
+      transformControls.showX = false;
+      transformControls.showY = true;
+      transformControls.showZ = false;
+    }
+
+    const activeCls = 'py-1.5 px-2 rounded-lg text-[11px] font-bold bg-sky-500 text-slate-950 transition cursor-pointer';
+    const idleCls = 'py-1.5 px-2 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer';
+    uiRefs.gizmoTranslateBtn.className = state.transformMode === 'translate' ? activeCls : idleCls;
+    uiRefs.gizmoRotateBtn.className = state.transformMode === 'rotate' ? activeCls : idleCls;
+  }
+
+  function setTransformMode(mode) {
+    if (mode !== 'translate' && mode !== 'rotate') return;
+    state.transformMode = mode;
+    applyTransformAxes();
+  }
+
+  function setEditorMode(mode) {
+    if (!['navigate', 'build', 'roads', 'terrain'].includes(mode)) return;
+    state.editorMode = mode;
+    state.isSculpting = false;
+    if (mode !== 'roads') state.roadInsertMode = false;
+
+    applyOrbitMouseButtons();
+
+    const activeStyles = {
+      navigate: 'bg-sky-500 text-slate-950 shadow-sm',
+      build: 'bg-amber-500 text-slate-950 shadow-sm',
+      roads: 'bg-cyan-400 text-slate-950 shadow-sm',
+      terrain: 'bg-emerald-500 text-slate-950 shadow-sm'
+    };
+    const inactiveStyle = 'bg-transparent text-slate-300 hover:text-white hover:bg-slate-800/80';
+
+    ['navigate', 'build', 'roads', 'terrain'].forEach((m) => {
+      const isAct = m === mode;
+      uiRefs.modeButtonsSide[m].className = `py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${isAct ? activeStyles[m] : inactiveStyle}`;
+      uiRefs.modeButtonsTop[m].className = `px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${isAct ? activeStyles[m] : inactiveStyle}`;
+      uiRefs.panels[m].classList.toggle('hidden', !isAct);
+    });
+
+    // Sichtbarkeit der Modus-Helfer
+    roadHandlesGroup.visible = state.isActive && mode === 'roads';
+    brushRingLine.visible = false;
+    if (ghostGroup) ghostGroup.visible = false;
+    uiRefs.buildingTooltip.classList.add('hidden');
+
+    if (mode === 'navigate') {
+      clearRoadNodeSelection();
+      uiRefs.topHint.textContent = 'Links-Ziehen: Drehen · Rechts-Ziehen: Schieben · Klick: Auswählen · G/R: Transform · Entf: Löschen';
+    } else if (mode === 'build') {
+      clearSelection();
+      clearRoadNodeSelection();
+      rebuildGhostPreview();
+      uiRefs.topHint.textContent = 'Linksklick: Objekt platzieren · R: 15° drehen · Rechts-Ziehen: Schieben · [1] / Esc: Navigation';
+    } else if (mode === 'roads') {
+      clearSelection();
+      rebuildRoadHandles();
+      refreshRoadUI();
+      uiRefs.topHint.textContent = 'Klick auf Punkt: Verschieben · Shift+Klick / ➕: Punkt einfügen · Entf: Punkt löschen';
+    } else if (mode === 'terrain') {
+      clearSelection();
+      clearRoadNodeSelection();
+      refreshTerrainUI();
+      uiRefs.topHint.textContent = 'Linksklick halten & ziehen: 3D-Terrain formen · Rechts-Ziehen: Kamera schieben · Mausrad: Zoom';
+    }
+
+    refreshSelectionUI();
+    refreshPaletteHighlight();
+  }
+
   function refreshPaletteHighlight() {
     uiRefs.sidebar.querySelectorAll('.editor-tool-btn').forEach((btn) => {
-      const active = btn.dataset.tool === state.selectedTool;
+      const active = state.editorMode === 'build' && btn.dataset.tool === state.selectedTool;
       btn.className = active
-        ? 'editor-tool-btn w-full text-left px-2.5 py-2 rounded-xl border border-amber-400 bg-amber-500/20 shadow-[0_0_0_1px_rgba(251,191,36,0.45)] transition flex items-center gap-2.5 cursor-pointer'
-        : 'editor-tool-btn w-full text-left px-2.5 py-2 rounded-xl border border-slate-700/80 bg-slate-900/70 hover:bg-slate-800/90 transition flex items-center gap-2.5 cursor-pointer';
+        ? 'editor-tool-btn w-full text-left px-2.5 py-1.5 rounded-xl border border-amber-400 bg-amber-500/20 shadow-[0_0_0_1px_rgba(251,191,36,0.45)] transition flex items-center gap-2.5 cursor-pointer'
+        : 'editor-tool-btn w-full text-left px-2.5 py-1.5 rounded-xl border border-slate-700/80 bg-slate-900/70 hover:bg-slate-800/90 transition flex items-center gap-2.5 cursor-pointer';
     });
   }
 
@@ -351,7 +926,7 @@ export function createMapEditor({
       }
     });
     g.rotation.y = THREE.MathUtils.degToRad(state.previewRotDeg);
-    g.visible = state.isActive && pointerOnCanvas;
+    g.visible = state.isActive && state.editorMode === 'build' && pointerOnCanvas;
     scene.add(g);
     ghostGroup = g;
   }
@@ -360,7 +935,9 @@ export function createMapEditor({
     if (!OBJECT_CATALOG.some((c) => c.id === toolId)) return;
     state.selectedTool = toolId;
     refreshPaletteHighlight();
-    rebuildGhostPreview();
+    if (state.editorMode === 'build') {
+      rebuildGhostPreview();
+    }
   }
 
   function updateObjectCountUI() {
@@ -395,17 +972,243 @@ export function createMapEditor({
   }
 
   // =========================================================================
-  // 2. OBJEKTE PLATZIEREN, AUSWÄHLEN & LÖSCHEN
+  // 4. LIVE-SYNCHRONISATION BEI TRANSFORMCONTROLS (OBJEKTE, GEBÄUDE, STRASSEN!)
+  // =========================================================================
+  function syncBuildingCollider(buildingId, rootObj) {
+    rootObj.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(rootObj);
+    const col = colliders.find((c) => c.__buildingId === buildingId);
+    if (col) {
+      col.minX = box.min.x;
+      col.maxX = box.max.x;
+      col.minZ = box.min.z;
+      col.maxZ = box.max.z;
+    }
+    if (buildingBoxHelper) {
+      buildingBoxHelper.box.copy(box);
+    }
+  }
+
+  function syncObstacleCollider(entry) {
+    entry.mesh.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(entry.mesh);
+    const col = colliders.find((c) => c.__editorId === entry.id);
+    if (col) {
+      col.minX = box.min.x;
+      col.maxX = box.max.x;
+      col.minZ = box.min.z;
+      col.maxZ = box.max.z;
+    }
+  }
+
+  transformControls.addEventListener('objectChange', () => {
+    const attached = transformControls.object;
+    if (!attached) return;
+
+    // A) Straßen-Stützpunkt wird live im Straßenbau-Modus verschoben!
+    if (state.editorMode === 'roads' && state.selectedRoadNode && state.selectedRoadNode.mesh === attached) {
+      const { roadId, pointIndex } = state.selectedRoadNode;
+      const def = leutkirchMap && leutkirchMap.roadNetwork.getRoadDef(roadId);
+      if (def && def.points[pointIndex]) {
+        const nx = attached.position.x;
+        const nz = attached.position.z;
+        attached.position.y = getBaseY(nx, nz) + 1.25;
+        def.points[pointIndex][0] = Number(nx.toFixed(2));
+        def.points[pointIndex][1] = Number(nz.toFixed(2));
+        leutkirchMap.roadNetwork.rebuild();
+
+        // Mittellinie live aktualisieren
+        const curve = leutkirchMap.roadNetwork.getCurveById(roadId);
+        const guideLine = roadHandlesGroup.children.find((c) => c.isLine);
+        if (curve && guideLine) {
+          const sampled = curve.getPoints(72);
+          const linePts = sampled.map((p) => new THREE.Vector3(p.x, getBaseY(p.x, p.z) + 0.55, p.z));
+          if (def.closed && linePts.length > 0) linePts.push(linePts[0].clone());
+          guideLine.geometry.setFromPoints(linePts);
+        }
+      }
+      return;
+    }
+
+    // B) Platziertes Editor-Objekt wird verschoben/rotiert
+    if (state.selectedObjectId) {
+      const entry = state.objects.find((o) => o.id === state.selectedObjectId);
+      if (entry && entry.mesh === attached) {
+        const nx = attached.position.x;
+        const nz = attached.position.z;
+        const baseY = getBaseY(nx, nz);
+        attached.position.y = baseY;
+
+        entry.x = nx;
+        entry.z = nz;
+        entry.worldX = nx;
+        entry.worldZ = nz;
+        entry.rotY = attached.rotation.y;
+        entry.rotYDeg = normalizeDeg(attached.rotation.y);
+
+        if (entry.type === 'obstacle') {
+          syncObstacleCollider(entry);
+        } else if (entry.type === 'npcCar' && leutkirchMap && leutkirchMap.roadNetwork) {
+          entry.curveT = findClosestCurveT(leutkirchMap.roadNetwork.ringCurve, nx, nz, 140);
+        }
+
+        selectionRing.position.set(nx, baseY + 0.16, nz);
+        updateSelectionCoordsUI(nx, nz, entry.rotYDeg);
+      }
+      return;
+    }
+
+    // C) Gebäude (Hero-Spot oder Kulissen-Haus) wird verschoben/rotiert
+    if (inspectedBuilding && inspectedBuildingRoot && attached === inspectedBuildingRoot) {
+      const nx = attached.position.x;
+      const nz = attached.position.z;
+      const baseY = getBaseY(nx, nz);
+      attached.position.y = baseY;
+
+      const deg = normalizeDeg(attached.rotation.y);
+      inspectedBuilding.x = nx;
+      inspectedBuilding.z = nz;
+      inspectedBuilding.rotationY = attached.rotation.y;
+
+      state.buildingOverrides[inspectedBuilding.buildingId] = {
+        x: Number(nx.toFixed(2)),
+        z: Number(nz.toFixed(2)),
+        rotYDeg: deg
+      };
+
+      syncBuildingCollider(inspectedBuilding.buildingId, attached);
+      updateSelectionCoordsUI(nx, nz, deg);
+    }
+  });
+
+  function updateSelectionCoordsUI(x, z, deg) {
+    uiRefs.selCoords.textContent = `x: ${Number(x).toFixed(1)} · z: ${Number(z).toFixed(1)} · ${Math.round(deg)}°`;
+  }
+
+  function refreshSelectionUI() {
+    const hasObject = Boolean(state.selectedObjectId);
+    const hasBuilding = Boolean(inspectedBuilding && inspectedBuildingRoot);
+    const hasSelection = hasObject || hasBuilding;
+
+    uiRefs.transformBox.classList.toggle('hidden', !hasSelection);
+    uiRefs.navTip.classList.toggle('hidden', hasSelection);
+    uiRefs.objectActions.classList.toggle('hidden', !hasObject);
+    uiRefs.buildingActions.classList.toggle('hidden', !hasBuilding);
+
+    if (hasObject) {
+      const entry = state.objects.find((o) => o.id === state.selectedObjectId);
+      if (entry) {
+        const meta = OBJECT_CATALOG.find((c) => c.id === entry.type);
+        uiRefs.selBadge.textContent = 'Platziertes Objekt';
+        uiRefs.selTitle.textContent = `${meta ? meta.icon : ''} ${meta ? meta.name : entry.type}`;
+        uiRefs.selSub.textContent = `ID: ${entry.id}`;
+        updateSelectionCoordsUI(entry.x, entry.z, entry.rotYDeg);
+      }
+    } else if (hasBuilding) {
+      const isHero = inspectedBuilding.buildingKind === 'hero';
+      uiRefs.selBadge.textContent = isHero ? '🏛️ Hero-Spot (Gebäude)' : '🏠 Kulissen-Haus';
+      uiRefs.selTitle.textContent = inspectedBuilding.buildingId;
+      uiRefs.selSub.textContent = inspectedBuilding.buildingName;
+      updateSelectionCoordsUI(
+        inspectedBuildingRoot.position.x,
+        inspectedBuildingRoot.position.z,
+        normalizeDeg(inspectedBuildingRoot.rotation.y)
+      );
+    }
+  }
+
+  function clearSelection() {
+    state.selectedObjectId = null;
+    inspectedBuilding = null;
+    inspectedBuildingRoot = null;
+    selectionRing.visible = false;
+
+    if (buildingBoxHelper) {
+      scene.remove(buildingBoxHelper);
+      buildingBoxHelper = null;
+    }
+
+    if (state.editorMode !== 'roads') {
+      transformControls.detach();
+      transformControls.enabled = false;
+      transformControls.visible = false;
+    }
+    refreshSelectionUI();
+  }
+
+  function attachGizmoTo(object3d) {
+    if (!state.isActive || !object3d) return;
+    transformControls.attach(object3d);
+    transformControls.enabled = true;
+    transformControls.visible = true;
+    applyTransformAxes();
+  }
+
+  function selectObjectById(id) {
+    if (!id) {
+      clearSelection();
+      return;
+    }
+    const entry = state.objects.find((o) => o.id === id);
+    if (!entry) {
+      clearSelection();
+      return;
+    }
+    clearSelection();
+    state.selectedObjectId = id;
+    const pos = entry.mesh.position;
+    selectionRing.position.set(pos.x, pos.y + 0.16, pos.z);
+    selectionRing.visible = state.isActive;
+    attachGizmoTo(entry.mesh);
+    refreshSelectionUI();
+  }
+
+  function selectBuilding(buildingInfo, rootObject) {
+    if (!buildingInfo || !rootObject) {
+      clearSelection();
+      return;
+    }
+    clearSelection();
+    inspectedBuilding = buildingInfo;
+    inspectedBuildingRoot = rootObject;
+    rootObject.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(rootObject);
+    buildingBoxHelper = new THREE.Box3Helper(box, 0xfbbf24);
+    scene.add(buildingBoxHelper);
+    attachGizmoTo(rootObject);
+    refreshSelectionUI();
+  }
+
+  function resetInspectedBuilding() {
+    if (!inspectedBuilding || !inspectedBuildingRoot) return;
+    const orig = state.buildingOriginalTransforms[inspectedBuilding.buildingId];
+    if (!orig) return;
+
+    const y = getBaseY(orig.x, orig.z);
+    inspectedBuildingRoot.position.set(orig.x, y, orig.z);
+    inspectedBuildingRoot.rotation.y = orig.rotY;
+    inspectedBuilding.x = orig.x;
+    inspectedBuilding.z = orig.z;
+    inspectedBuilding.rotationY = orig.rotY;
+    delete state.buildingOverrides[inspectedBuilding.buildingId];
+
+    syncBuildingCollider(inspectedBuilding.buildingId, inspectedBuildingRoot);
+    refreshSelectionUI();
+    showToast(`↺ "${inspectedBuilding.buildingId}" zurückgesetzt`);
+  }
+
+  // =========================================================================
+  // 5. OBJEKTE PLATZIEREN & LÖSCHEN
   // =========================================================================
   function addObstacleCollider(entry) {
-    const halfW = 1.9;
-    const halfD = 1.4;
+    entry.mesh.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(entry.mesh);
     colliders.push({
       __editorId: entry.id,
-      minX: entry.x - halfW,
-      maxX: entry.x + halfW,
-      minZ: entry.z - halfD,
-      maxZ: entry.z + halfD
+      minX: box.min.x,
+      maxX: box.max.x,
+      minZ: box.min.z,
+      maxZ: box.max.z
     });
   }
 
@@ -443,10 +1246,8 @@ export function createMapEditor({
       rotY,
       variant: assignedVariant,
       mesh,
-      // Runtime-Felder
       cooldown: 0,
       collected: false,
-      // Tier-Pfad-Zustand
       walkOffset: 0,
       walkDir: 1,
       walkPause: 0,
@@ -454,17 +1255,14 @@ export function createMapEditor({
       walkSpeed: 2.3 + (assignedVariant % 3) * 0.4,
       worldX: x,
       worldZ: z,
-      // NPC-Ring-Zustand
       curveT: 0,
-      npcSpeed: 0.0145 + (assignedVariant % 4) * 0.0022, // Bruchteil der Ring-Runde pro Sekunde
+      npcSpeed: 0.0145 + (assignedVariant % 4) * 0.0022,
       laneOffset: assignedVariant % 2 === 0 ? 2.4 : -2.4
     };
 
-    if (type === 'obstacle') {
-      addObstacleCollider(entry);
-    }
+    if (type === 'obstacle') addObstacleCollider(entry);
 
-    if (type === 'npcCar' && leutkirchMap && leutkirchMap.roadNetwork) {
+    if (type === 'npcCar' && leutkirchMap && leutkirchMap.roadNetwork && leutkirchMap.roadNetwork.ringCurve) {
       const curve = leutkirchMap.roadNetwork.ringCurve;
       entry.curveT = findClosestCurveT(curve, x, z, 140);
       positionNpcOnRing(entry, curve);
@@ -485,74 +1283,8 @@ export function createMapEditor({
 
     entry.worldX = p.x + rx * entry.laneOffset;
     entry.worldZ = p.z + rz * entry.laneOffset;
-    entry.mesh.position.set(entry.worldX, 0, entry.worldZ);
+    entry.mesh.position.set(entry.worldX, getBaseY(entry.worldX, entry.worldZ), entry.worldZ);
     entry.mesh.rotation.y = Math.atan2(tan.x, tan.z);
-  }
-
-  function inspectBuilding(buildingInfo, rootObject = null) {
-    if (buildingBoxHelper) {
-      scene.remove(buildingBoxHelper);
-      buildingBoxHelper = null;
-    }
-    inspectedBuilding = buildingInfo || null;
-    if (!buildingInfo) {
-      uiRefs.buildingBox.classList.add('hidden');
-      return;
-    }
-
-    selectObjectById(null);
-    uiRefs.buildingIdVal.textContent = buildingInfo.buildingId;
-    const prefix = buildingInfo.buildingKind === 'hero' ? '🏛️ Hero-Spot · ' : '🏠 ';
-    uiRefs.buildingNameVal.textContent = `${prefix}${buildingInfo.buildingName}`;
-    uiRefs.buildingCoordsVal.textContent = `x: ${Number(buildingInfo.x).toFixed(1)} · z: ${Number(buildingInfo.z).toFixed(1)}`;
-    uiRefs.buildingBox.classList.remove('hidden');
-
-    if (rootObject) {
-      const box = new THREE.Box3().setFromObject(rootObject);
-      buildingBoxHelper = new THREE.Box3Helper(box, 0xfbbf24);
-      scene.add(buildingBoxHelper);
-    }
-  }
-
-  function findBuildingHit() {
-    if (!leutkirchMap || !Array.isArray(leutkirchMap.buildingGroups)) return null;
-    const hits = raycaster.intersectObjects(leutkirchMap.buildingGroups, true);
-    for (let i = 0; i < hits.length; i++) {
-      let cur = hits[i].object;
-      while (cur && !cur.userData.buildingId && cur.parent) {
-        cur = cur.parent;
-      }
-      if (cur && cur.userData.buildingId) {
-        // Wurzel-Gruppe des Gebäudes finden (für saubere Box3-Markierung)
-        let rootObj = cur;
-        while (rootObj.parent && rootObj.parent.userData && rootObj.parent.userData.buildingId === cur.userData.buildingId) {
-          rootObj = rootObj.parent;
-        }
-        return { info: cur.userData, rootObject: rootObj };
-      }
-    }
-    return null;
-  }
-
-  function selectObjectById(id) {
-    state.selectedObjectId = id;
-    if (id) {
-      inspectBuilding(null);
-    }
-    const entry = state.objects.find((o) => o.id === id);
-    if (!entry) {
-      selectionRing.visible = false;
-      uiRefs.selectionBox.classList.add('hidden');
-      return;
-    }
-
-    const meta = OBJECT_CATALOG.find((c) => c.id === entry.type);
-    uiRefs.selectedLabel.textContent = `${meta ? meta.icon : ''} ${meta ? meta.name : entry.type}`;
-    uiRefs.selectionBox.classList.remove('hidden');
-
-    const pos = entry.mesh.position;
-    selectionRing.position.set(pos.x, pos.y + 0.14, pos.z);
-    selectionRing.visible = state.isActive;
   }
 
   function deleteSelectedObject() {
@@ -562,36 +1294,54 @@ export function createMapEditor({
 
     const [removed] = state.objects.splice(idx, 1);
     placedRoot.remove(removed.mesh);
-    if (removed.type === 'obstacle') {
-      removeObstacleCollider(removed.id);
-    }
+    if (removed.type === 'obstacle') removeObstacleCollider(removed.id);
 
-    selectObjectById(null);
+    clearSelection();
     updateObjectCountUI();
     updateCollectibleHUD(!state.isActive);
-    showToast('🗑️ Objekt entfernt');
+    showToast('🗑️ Objekt gelöscht');
     return true;
   }
 
   function clearAllObjects() {
+    clearSelection();
     for (const obj of state.objects) {
       placedRoot.remove(obj.mesh);
-      if (obj.type === 'obstacle') {
-        removeObstacleCollider(obj.id);
-      }
+      if (obj.type === 'obstacle') removeObstacleCollider(obj.id);
     }
     state.objects.length = 0;
-    selectObjectById(null);
     updateObjectCountUI();
     updateCollectibleHUD(!state.isActive);
   }
 
   // =========================================================================
-  // 3. JSON EXPORT, IMPORT & AUTO-LOAD (data/map-objects.json)
+  // 6. JSON EXPORT, IMPORT & AUTO-LOAD (Objekte + Gebäude + Straßen + 3D-Terrain!)
   // =========================================================================
+  function applyBuildingOverrides(overrides) {
+    if (!overrides || typeof overrides !== 'object' || !leutkirchMap || !Array.isArray(leutkirchMap.buildings)) return;
+    Object.entries(overrides).forEach(([buildingId, tr]) => {
+      if (!tr || typeof tr.x !== 'number' || typeof tr.z !== 'number') return;
+      const b = leutkirchMap.buildings.find((item) => item.buildingId === buildingId);
+      if (!b || !b.object) return;
+      const baseY = getBaseY(tr.x, tr.z);
+      b.object.position.set(tr.x, baseY, tr.z);
+      const rotY = THREE.MathUtils.degToRad(typeof tr.rotYDeg === 'number' ? tr.rotYDeg : 0);
+      b.object.rotation.y = rotY;
+      b.x = tr.x;
+      b.z = tr.z;
+      b.rotationY = rotY;
+      state.buildingOverrides[buildingId] = {
+        x: Number(tr.x.toFixed(2)),
+        z: Number(tr.z.toFixed(2)),
+        rotYDeg: Math.round(typeof tr.rotYDeg === 'number' ? tr.rotYDeg : 0)
+      };
+      syncBuildingCollider(buildingId, b.object);
+    });
+  }
+
   function exportMapJson() {
     const payload = {
-      version: 1,
+      version: 3,
       map: 'spielzeug-leutkirch',
       exportedAt: new Date().toISOString(),
       objects: state.objects.map((o) => ({
@@ -600,7 +1350,10 @@ export function createMapEditor({
         z: Number(o.z.toFixed(2)),
         rotYDeg: Math.round(o.rotYDeg),
         variant: o.variant
-      }))
+      })),
+      buildingOverrides: state.buildingOverrides,
+      roadOverrides: leutkirchMap && leutkirchMap.roadNetwork ? leutkirchMap.roadNetwork.serializeRoads() : null,
+      terrainDeltas: leutkirchMap && leutkirchMap.terrain ? leutkirchMap.terrain.serializeDeltas() : []
     };
 
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -613,7 +1366,7 @@ export function createMapEditor({
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    showToast(`💾 map-objects.json exportiert (${payload.objects.length} Objekte)`);
+    showToast(`💾 map-objects.json exportiert (${payload.objects.length} Objekte + Straßen & 3D-Terrain)`);
   }
 
   function importMapData(data, showFeedback = true) {
@@ -623,12 +1376,21 @@ export function createMapEditor({
       return 0;
     }
 
+    // Zuerst Terrain & Straßen laden, damit Objekte & Gebäude direkt auf der richtigen Höhe sitzen!
+    if (data && Array.isArray(data.terrainDeltas) && leutkirchMap && leutkirchMap.terrain) {
+      leutkirchMap.terrain.loadDeltas(data.terrainDeltas);
+    }
+    if (data && Array.isArray(data.roadOverrides) && leutkirchMap && leutkirchMap.roadNetwork) {
+      leutkirchMap.roadNetwork.loadSerializedRoads(data.roadOverrides);
+    }
+    if (leutkirchMap && typeof leutkirchMap.syncToTerrain === 'function') {
+      leutkirchMap.syncToTerrain();
+    }
+
     clearAllObjects();
     let count = 0;
     for (const item of list) {
-      if (!item || typeof item.type !== 'string' || typeof item.x !== 'number' || typeof item.z !== 'number') {
-        continue;
-      }
+      if (!item || typeof item.type !== 'string' || typeof item.x !== 'number' || typeof item.z !== 'number') continue;
       const created = spawnPlacedObject({
         type: item.type,
         x: item.x,
@@ -639,30 +1401,32 @@ export function createMapEditor({
       if (created) count++;
     }
 
-    if (showFeedback) {
-      showToast(`📂 ${count} Objekte aus JSON geladen!`);
+    if (data && data.buildingOverrides) {
+      applyBuildingOverrides(data.buildingOverrides);
     }
+
+    if (state.editorMode === 'roads') {
+      rebuildRoadHandles();
+      refreshRoadUI();
+    }
+
+    if (showFeedback) showToast(`📂 Map geladen (${count} Objekte)!`);
     return count;
   }
 
   function autoLoadDataJson() {
     const proto = window.location.protocol;
     if (proto !== 'http:' && proto !== 'https:') return;
-
     fetch('./data/map-objects.json')
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
-        if (json) {
-          importMapData(json, false);
-        }
+        if (json) importMapData(json, false);
       })
-      .catch(() => {
-        // Datei fehlt oder nicht erreichbar -> absolut kein Fehler
-      });
+      .catch(() => {});
   }
 
   // =========================================================================
-  // 4. EDITOR-MODUS UMSCHALTEN (Taste E) & EINGABE-EVENTS
+  // 7. EDITOR UMSCHALTEN (Taste E) & MAUS-/TASTATUR-EVENTS
   // =========================================================================
   function toggleEditor(forceState = null) {
     const next = forceState !== null ? Boolean(forceState) : !state.isActive;
@@ -673,38 +1437,40 @@ export function createMapEditor({
     uiRefs.sidebar.classList.toggle('hidden', !next);
 
     if (next) {
-      // Kamera schräg über der aktuellen Fahrzeugposition zentrieren
-      state.camFocus.set(carPhysics.x, 0, carPhysics.z);
-      state.camZoom = 68;
-      // Gesammelte Sterne im Editor sichtbar machen, damit man sie bearbeiten kann
+      const carY = getBaseY(carPhysics.x, carPhysics.z);
+      orbitControls.target.set(carPhysics.x, carY, carPhysics.z);
+      camera.position.set(carPhysics.x, carY + 68, carPhysics.z + 56);
+      orbitControls.enabled = true;
+      orbitControls.update();
+
+      setEditorMode('navigate');
+      setTransformMode('translate');
+
       for (const obj of state.objects) {
         if (obj.type === 'collectible') obj.mesh.visible = true;
       }
-      refreshPaletteHighlight();
-      rebuildGhostPreview();
       uiRefs.counterPill.classList.add('hidden');
-      showToast('🛠️ Map-Editor aktiv (Klick: Platzieren · R: Drehen · Entf: Löschen)');
+      showToast('🧭 Editor aktiv (Navigationsmodus – nichts wird versehentlich gebaut)');
     } else {
+      clearSelection();
+      clearRoadNodeSelection();
+      state.isSculpting = false;
+      roadHandlesGroup.visible = false;
+      brushRingLine.visible = false;
+      orbitControls.enabled = false;
+      isGizmoDragging = false;
       if (ghostGroup) ghostGroup.visible = false;
-      selectObjectById(null);
-      inspectBuilding(null);
       uiRefs.buildingTooltip.classList.add('hidden');
-      // Gesammelte Sterne im Fahrmodus wieder ausblenden
+
       for (const obj of state.objects) {
         if (obj.type === 'collectible' && obj.collected) obj.mesh.visible = false;
       }
       updateCollectibleHUD(true);
-      // Kamera springt sofort zurück ans Fahrzeug
-      if (typeof onSnapCameraToCar === 'function') {
-        onSnapCameraToCar();
-      }
+      if (typeof onSnapCameraToCar === 'function') onSnapCameraToCar();
       showToast('🚗 Zurück im Fahrmodus');
     }
     return state.isActive;
   }
-
-  // Maus- & Rad-Events auf dem Three.js-Canvas
-  const canvasEl = renderer.domElement;
 
   function updatePointerRay(event) {
     const rect = canvasEl.getBoundingClientRect();
@@ -713,66 +1479,190 @@ export function createMapEditor({
     raycaster.setFromCamera(pointerNdc, camera);
   }
 
+  function findPlacedObjectHit() {
+    const hits = raycaster.intersectObjects(placedRoot.children, true);
+    for (let i = 0; i < hits.length; i++) {
+      let cur = hits[i].object;
+      while (cur && !cur.userData.editorObjectId && cur.parent) cur = cur.parent;
+      if (cur && cur.userData.editorObjectId) return cur.userData.editorObjectId;
+    }
+    return null;
+  }
+
+  function findBuildingHit() {
+    if (!leutkirchMap || !Array.isArray(leutkirchMap.buildingGroups)) return null;
+    const hits = raycaster.intersectObjects(leutkirchMap.buildingGroups, true);
+    for (let i = 0; i < hits.length; i++) {
+      let cur = hits[i].object;
+      while (cur && !cur.userData.buildingId && cur.parent) cur = cur.parent;
+      if (cur && cur.userData.buildingId) {
+        let rootObj = cur;
+        while (rootObj.parent && rootObj.parent.userData && rootObj.parent.userData.buildingId === cur.userData.buildingId) {
+          rootObj = rootObj.parent;
+        }
+        return { info: cur.userData, rootObject: rootObj };
+      }
+    }
+    return null;
+  }
+
+  function findRoadHandleHit() {
+    const meshes = roadHandlesGroup.children.filter((c) => c.isMesh && c.userData.roadHandle);
+    const hits = raycaster.intersectObjects(meshes, false);
+    if (hits.length > 0) return hits[0].object.userData.roadHandle;
+    return null;
+  }
+
   canvasEl.addEventListener('pointermove', (e) => {
     if (!state.isActive) return;
     pointerOnCanvas = true;
-    updatePointerRay(e);
 
-    // Gebäude-ID-Tooltip anzeigen, wenn Maus über einem Hero-Spot oder Kulissen-Haus schwebt
-    const bHit = findBuildingHit();
-    hoveredBuilding = bHit;
-    if (bHit) {
-      const icon = bHit.info.buildingKind === 'hero' ? '🏛️' : '🏠';
-      uiRefs.buildingTooltip.textContent = `${icon} ${bHit.info.buildingId} · ${bHit.info.buildingName}`;
-      uiRefs.buildingTooltip.style.left = `${e.clientX + 14}px`;
-      uiRefs.buildingTooltip.style.top = `${e.clientY - 12}px`;
-      uiRefs.buildingTooltip.classList.remove('hidden');
+    if (isGizmoDragging) {
+      uiRefs.buildingTooltip.classList.add('hidden');
       if (ghostGroup) ghostGroup.visible = false;
+      brushRingLine.visible = false;
       return;
     }
 
+    updatePointerRay(e);
+
+    if (state.editorMode === 'terrain') {
+      if (raycastTerrainPoint(hitPoint)) {
+        lastPointerHit.copy(hitPoint);
+        hasPointerHit = true;
+        updateBrushRingVisual(hitPoint.x, hitPoint.z);
+      }
+      return;
+    }
+
+    if (state.editorMode === 'navigate') {
+      const objId = findPlacedObjectHit();
+      if (objId) {
+        const entry = state.objects.find((o) => o.id === objId);
+        const meta = entry ? OBJECT_CATALOG.find((c) => c.id === entry.type) : null;
+        uiRefs.buildingTooltip.textContent = `${meta ? meta.icon : '📦'} ${meta ? meta.name : objId} (Klick: Transform / Löschen)`;
+        uiRefs.buildingTooltip.style.left = `${e.clientX + 14}px`;
+        uiRefs.buildingTooltip.style.top = `${e.clientY - 12}px`;
+        uiRefs.buildingTooltip.classList.remove('hidden');
+        return;
+      }
+      const bHit = findBuildingHit();
+      if (bHit) {
+        const icon = bHit.info.buildingKind === 'hero' ? '🏛️' : '🏠';
+        uiRefs.buildingTooltip.textContent = `${icon} ${bHit.info.buildingId} · ${bHit.info.buildingName}`;
+        uiRefs.buildingTooltip.style.left = `${e.clientX + 14}px`;
+        uiRefs.buildingTooltip.style.top = `${e.clientY - 12}px`;
+        uiRefs.buildingTooltip.classList.remove('hidden');
+        return;
+      }
+      uiRefs.buildingTooltip.classList.add('hidden');
+      return;
+    }
+
+    if (state.editorMode === 'roads') {
+      const rh = findRoadHandleHit();
+      if (rh) {
+        const def = leutkirchMap && leutkirchMap.roadNetwork.getRoadDef(rh.roadId);
+        uiRefs.buildingTooltip.textContent = `🛣️ ${def ? def.name : rh.roadId} · Punkt #${rh.pointIndex + 1}`;
+        uiRefs.buildingTooltip.style.left = `${e.clientX + 14}px`;
+        uiRefs.buildingTooltip.style.top = `${e.clientY - 12}px`;
+        uiRefs.buildingTooltip.classList.remove('hidden');
+      } else {
+        uiRefs.buildingTooltip.classList.add('hidden');
+      }
+      return;
+    }
+
+    // Bau-Modus: Vorschau auf 3D-Terrain
     uiRefs.buildingTooltip.classList.add('hidden');
-    if (raycaster.ray.intersectPlane(groundPlane, hitPoint) && ghostGroup) {
-      ghostGroup.position.set(hitPoint.x, getBaseY(hitPoint.x, hitPoint.z), hitPoint.z);
+    if (raycastTerrainPoint(hitPoint) && ghostGroup) {
+      ghostGroup.position.set(hitPoint.x, hitPoint.y, hitPoint.z);
       ghostGroup.visible = true;
     }
   });
 
   canvasEl.addEventListener('pointerleave', () => {
     pointerOnCanvas = false;
-    hoveredBuilding = null;
+    state.isSculpting = false;
     uiRefs.buildingTooltip.classList.add('hidden');
     if (ghostGroup) ghostGroup.visible = false;
+    brushRingLine.visible = false;
   });
 
   canvasEl.addEventListener('pointerdown', (e) => {
     if (!state.isActive || e.button !== 0) return;
-    updatePointerRay(e);
+    pointerDownPos = { x: e.clientX, y: e.clientY };
 
-    // 1. Zuerst prüfen, ob ein bestehendes Editor-Objekt angeklickt wurde -> Auswählen
-    const hits = raycaster.intersectObjects(placedRoot.children, true);
-    if (hits.length > 0) {
-      let cur = hits[0].object;
-      while (cur && !cur.userData.editorObjectId && cur.parent) {
-        cur = cur.parent;
-      }
-      if (cur && cur.userData.editorObjectId) {
-        selectObjectById(cur.userData.editorObjectId);
-        return;
+    if (state.editorMode === 'terrain') {
+      updatePointerRay(e);
+      if (raycastTerrainPoint(hitPoint)) {
+        lastPointerHit.copy(hitPoint);
+        hasPointerHit = true;
+        state.sculptTargetY = hitPoint.y;
+        state.isSculpting = true;
+        updateBrushRingVisual(hitPoint.x, hitPoint.z);
       }
     }
+  });
 
-    // 2. Prüfen, ob ein Gebäude (Hero-Spot oder Kulissen-Haus) angeklickt wurde -> Gebäude-ID anzeigen
-    const bHit = findBuildingHit();
-    if (bHit) {
-      inspectBuilding(bHit.info, bHit.rootObject);
+  window.addEventListener('pointerup', () => {
+    if (state.isSculpting) {
+      state.isSculpting = false;
+      if (leutkirchMap && typeof leutkirchMap.syncToTerrain === 'function') {
+        leutkirchMap.syncToTerrain();
+        resnapPlacedObjectsToTerrain();
+      }
+    }
+  });
+
+  canvasEl.addEventListener('pointerup', (e) => {
+    if (!state.isActive || e.button !== 0 || !pointerDownPos) return;
+    const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+    pointerDownPos = null;
+
+    if (state.editorMode === 'terrain') return;
+    if (dist > 5 || isGizmoDragging) return;
+
+    updatePointerRay(e);
+
+    if (state.editorMode === 'navigate') {
+      const objId = findPlacedObjectHit();
+      if (objId) {
+        selectObjectById(objId);
+        return;
+      }
+      const bHit = findBuildingHit();
+      if (bHit) {
+        selectBuilding(bHit.info, bHit.rootObject);
+        return;
+      }
+      clearSelection();
       return;
     }
 
-    // 3. Ansonsten auf Boden/Straße platzieren
-    if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
-      selectObjectById(null);
-      inspectBuilding(null);
+    if (state.editorMode === 'roads') {
+      // Punkt einfügen per aktivem Button ODER Shift+Klick
+      if ((state.roadInsertMode || e.shiftKey) && raycastTerrainPoint(hitPoint)) {
+        const newIdx = leutkirchMap.roadNetwork.insertRoadPoint(state.activeRoadId, hitPoint.x, hitPoint.z);
+        if (newIdx >= 0) {
+          selectRoadNode(state.activeRoadId, newIdx);
+          showToast(`➕ Straßenpunkt #${newIdx + 1} eingefügt`);
+        }
+        return;
+      }
+
+      const rh = findRoadHandleHit();
+      if (rh) {
+        selectRoadNode(rh.roadId, rh.pointIndex);
+      } else {
+        clearRoadNodeSelection();
+        rebuildRoadHandles();
+      }
+      return;
+    }
+
+    // Bau-Modus: Objekt auf 3D-Terrain / Straße platzieren
+    if (state.editorMode === 'build' && raycastTerrainPoint(hitPoint)) {
       const placed = spawnPlacedObject({
         type: state.selectedTool,
         x: hitPoint.x,
@@ -782,42 +1672,57 @@ export function createMapEditor({
       if (placed) {
         rebuildGhostPreview();
         if (ghostGroup) {
-          ghostGroup.position.set(hitPoint.x, getBaseY(hitPoint.x, hitPoint.z), hitPoint.z);
+          ghostGroup.position.set(hitPoint.x, hitPoint.y, hitPoint.z);
           ghostGroup.visible = true;
         }
       }
     }
   });
 
-  canvasEl.addEventListener(
-    'wheel',
-    (e) => {
-      if (!state.isActive) return;
-      e.preventDefault();
-      state.camZoom = THREE.MathUtils.clamp(state.camZoom + e.deltaY * 0.06, 24, 175);
-    },
-    { passive: false }
-  );
-
-  // Tastatur-Handler speziell für den Editor (R = 15° drehen, Entf/Backspace = Löschen)
   function handleEditorKeyDown(code) {
     if (!state.isActive) return false;
+
+    if (code === 'Digit1') { setEditorMode('navigate'); return true; }
+    if (code === 'Digit2') { setEditorMode('build'); return true; }
+    if (code === 'Digit3') { setEditorMode('roads'); return true; }
+    if (code === 'Digit4') { setEditorMode('terrain'); return true; }
+
+    if (code === 'KeyG' || code === 'KeyT') {
+      if (state.editorMode === 'navigate') setTransformMode('translate');
+      return true;
+    }
+
     if (code === 'KeyR') {
-      state.previewRotDeg = (state.previewRotDeg + 15) % 360;
-      uiRefs.rotVal.textContent = `${state.previewRotDeg}°`;
-      if (ghostGroup) {
-        ghostGroup.rotation.y = THREE.MathUtils.degToRad(state.previewRotDeg);
+      if (state.editorMode === 'navigate' && (state.selectedObjectId || inspectedBuilding)) {
+        setTransformMode('rotate');
+      } else if (state.editorMode === 'build') {
+        state.previewRotDeg = (state.previewRotDeg + 15) % 360;
+        uiRefs.rotVal.textContent = `${state.previewRotDeg}°`;
+        if (ghostGroup) ghostGroup.rotation.y = THREE.MathUtils.degToRad(state.previewRotDeg);
       }
       return true;
     }
+
     if (code === 'Delete' || code === 'Backspace') {
-      deleteSelectedObject();
+      if (state.editorMode === 'roads' && state.selectedRoadNode) {
+        deleteSelectedRoadPoint();
+      } else if (state.selectedObjectId) {
+        deleteSelectedObject();
+      } else if (inspectedBuilding) {
+        showToast('ℹ️ Gebäude können verschoben/rotiert werden – Löschen gilt für platzierte Objekte oder Straßenpunkte.');
+      }
       return true;
     }
+
     if (code === 'Escape') {
-      if (state.selectedObjectId || inspectedBuilding) {
-        selectObjectById(null);
-        inspectBuilding(null);
+      if (state.editorMode === 'roads' && state.roadInsertMode) {
+        state.roadInsertMode = false;
+        applyOrbitMouseButtons();
+        refreshRoadUI();
+      } else if (state.editorMode !== 'navigate') {
+        setEditorMode('navigate');
+      } else if (state.selectedObjectId || inspectedBuilding) {
+        clearSelection();
       } else {
         toggleEditor(false);
       }
@@ -827,13 +1732,8 @@ export function createMapEditor({
   }
 
   // =========================================================================
-  // 5. PHYSIK-HOOK (SCHANZEN) & GAME-LOOP-UPDATE (BOOST, STERNE, TIERE, NPCs)
+  // 8. PHYSIK-HOOK (SCHANZEN) & GAME-LOOP-UPDATES
   // =========================================================================
-
-  /**
-   * Wird direkt von getGroundInfo(x, z) aufgerufen -> gedrehte Editor-Schanzen
-   * nutzen 100 % nativ die bestehende Sprung-, Pitch- und Federungsphysik!
-   */
   function sampleRamp(x, z) {
     let bestHit = null;
     for (let i = 0; i < state.objects.length; i++) {
@@ -851,44 +1751,73 @@ export function createMapEditor({
     return bestHit;
   }
 
-  /**
-   * Editor-Kamera: schräge Vogelperspektive, verschiebbar mit WASD / Pfeiltasten.
-   */
+  const _fwd = new THREE.Vector3();
+  const _right = new THREE.Vector3();
+  const _panDelta = new THREE.Vector3();
+
   function updateEditorCamera(dt) {
-    const panSpeed = state.camZoom * 0.95;
-    let dx = 0;
-    let dz = 0;
-    if (keys['KeyW'] || keys['ArrowUp']) dz -= 1;
-    if (keys['KeyS'] || keys['ArrowDown']) dz += 1;
-    if (keys['KeyA'] || keys['ArrowLeft']) dx -= 1;
-    if (keys['KeyD'] || keys['ArrowRight']) dx += 1;
-
-    if (dx !== 0 || dz !== 0) {
-      const len = Math.hypot(dx, dz);
-      state.camFocus.x += (dx / len) * panSpeed * dt;
-      state.camFocus.z += (dz / len) * panSpeed * dt;
-
-      const bounds = leutkirchMap.config.worldBounds;
-      state.camFocus.x = THREE.MathUtils.clamp(state.camFocus.x, bounds.minX, bounds.maxX);
-      state.camFocus.z = THREE.MathUtils.clamp(state.camFocus.z, bounds.minZ, bounds.maxZ);
+    // Live-Terrain-Sculpting solange linke Maustaste im Terrain-Modus gedrückt ist
+    if (state.editorMode === 'terrain' && state.isSculpting && hasPointerHit && leutkirchMap && leutkirchMap.terrain) {
+      const changed = leutkirchMap.terrain.applyBrush({
+        tool: state.terrainTool,
+        worldX: lastPointerHit.x,
+        worldZ: lastPointerHit.z,
+        radius: state.terrainRadius,
+        strength: state.terrainStrength,
+        dt,
+        targetHeight: state.sculptTargetY
+      });
+      if (changed) {
+        updateBrushRingVisual(lastPointerHit.x, lastPointerHit.z);
+        state.sculptDirtyRoadTimer += dt;
+        if (state.sculptDirtyRoadTimer >= 0.08) {
+          state.sculptDirtyRoadTimer = 0;
+          leutkirchMap.syncToTerrain();
+          resnapPlacedObjectsToTerrain();
+        }
+      }
     }
 
-    const desiredPos = new THREE.Vector3(
-      state.camFocus.x,
-      state.camZoom,
-      state.camFocus.z + state.camZoom * 0.72
-    );
-    camera.position.lerp(desiredPos, Math.min(1, dt * 10));
-    camera.lookAt(state.camFocus.x, 0, state.camFocus.z);
+    // Kamera-orientiertes WASD-/Pfeiltasten-Panning
+    let inFwd = 0;
+    let inRight = 0;
+    if (keys['KeyW'] || keys['ArrowUp']) inFwd += 1;
+    if (keys['KeyS'] || keys['ArrowDown']) inFwd -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) inRight += 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) inRight -= 1;
+
+    if (inFwd !== 0 || inRight !== 0) {
+      camera.getWorldDirection(_fwd);
+      _fwd.y = 0;
+      if (_fwd.lengthSq() > 1e-4) _fwd.normalize();
+      else _fwd.set(0, 0, -1);
+
+      _right.crossVectors(_fwd, camera.up).normalize();
+
+      const camDist = camera.position.distanceTo(orbitControls.target);
+      const panSpeed = Math.max(28, camDist * 0.85);
+      _panDelta.set(0, 0, 0).addScaledVector(_fwd, inFwd).addScaledVector(_right, inRight);
+      if (_panDelta.lengthSq() > 0) {
+        _panDelta.normalize().multiplyScalar(panSpeed * dt);
+        camera.position.add(_panDelta);
+        orbitControls.target.add(_panDelta);
+
+        const bounds = leutkirchMap.config.worldBounds;
+        const clampedX = THREE.MathUtils.clamp(orbitControls.target.x, bounds.minX, bounds.maxX);
+        const clampedZ = THREE.MathUtils.clamp(orbitControls.target.z, bounds.minZ, bounds.maxZ);
+        camera.position.x += clampedX - orbitControls.target.x;
+        camera.position.z += clampedZ - orbitControls.target.z;
+        orbitControls.target.x = clampedX;
+        orbitControls.target.z = clampedZ;
+      }
+    }
+
+    orbitControls.update();
   }
 
-  /**
-   * Aktualisiert alle interaktiven Objekte im Fahrmodus (und sanfte Animationen).
-   */
   function updateGameplay(dt, elapsed, isPlaying) {
     updateCollectibleHUD(isPlaying);
 
-    // Aktiven Boost-Pad-Schub anwenden (klingt sanft ab, ohne updatePhysics zu ändern)
     if (state.boostTimer > 0 && isPlaying && !state.isActive) {
       state.boostTimer -= dt;
       if (carPhysics.grounded) {
@@ -917,7 +1846,6 @@ export function createMapEditor({
       const obj = state.objects[i];
       if (obj.cooldown > 0) obj.cooldown -= dt;
 
-      // 1. Sammel-Sterne: Schweben, rotieren & einsammeln
       if (obj.type === 'collectible') {
         const starMesh = obj.mesh.getObjectByName('CollectibleStarMesh');
         if (starMesh) {
@@ -927,19 +1855,19 @@ export function createMapEditor({
         if (isPlaying && !state.isActive && !obj.collected) {
           const dx = carPhysics.x - obj.x;
           const dz = carPhysics.z - obj.z;
-          if (dx * dx + dz * dz < 3.0 * 3.0 && carPhysics.y < 5.5) {
+          const baseY = getBaseY(obj.x, obj.z);
+          if (dx * dx + dz * dz < 3.0 * 3.0 && Math.abs(carPhysics.y - baseY) < 5.5) {
             obj.collected = true;
             obj.mesh.visible = false;
             playCollectChime();
             updateCollectibleHUD(true);
 
-            // Goldene Funken-Explosion
             if (spawnParticle) {
               for (let p = 0; p < 12; p++) {
                 const a = (p / 12) * Math.PI * 2;
                 spawnParticle(
                   obj.x,
-                  1.5,
+                  baseY + 1.5,
                   obj.z,
                   Math.cos(a) * (2.5 + Math.random() * 2.5),
                   2.5 + Math.random() * 3.0,
@@ -958,10 +1886,7 @@ export function createMapEditor({
             }
           }
         }
-      }
-
-      // 2. Boost-Pads: Kurzer Geschwindigkeitsschub beim Überfahren
-      else if (obj.type === 'boost') {
+      } else if (obj.type === 'boost') {
         if (isPlaying && !state.isActive && carPhysics.grounded && obj.cooldown <= 0) {
           if (isInsideRotatedBoost(obj, carPhysics.x, carPhysics.z)) {
             obj.cooldown = 0.7;
@@ -970,10 +1895,7 @@ export function createMapEditor({
             showToast('⚡ BOOST!');
           }
         }
-      }
-
-      // 3. Tier-Spawner (Kuh / Biber läuft gemächlich hin & her)
-      else if (obj.type === 'animal') {
+      } else if (obj.type === 'animal') {
         if (!state.isActive) {
           if (obj.walkPause > 0) {
             obj.walkPause -= dt;
@@ -990,7 +1912,8 @@ export function createMapEditor({
           const dirZ = Math.cos(obj.rotY);
           obj.worldX = obj.x + dirX * obj.walkOffset;
           obj.worldZ = obj.z + dirZ * obj.walkOffset;
-          obj.mesh.position.set(obj.worldX, 0, obj.worldZ);
+          const animalY = getBaseY(obj.worldX, obj.worldZ);
+          obj.mesh.position.set(obj.worldX, animalY, obj.worldZ);
 
           const walker = obj.mesh.getObjectByName('AnimalWalker');
           if (walker) {
@@ -1002,8 +1925,7 @@ export function createMapEditor({
             });
           }
 
-          // Sanfte Kollision mit dem Spieler-Fahrzeug
-          if (isPlaying && carPhysics.y < 1.8) {
+          if (isPlaying && Math.abs(carPhysics.y - animalY) < 1.8) {
             const dx = carPhysics.x - obj.worldX;
             const dz = carPhysics.z - obj.worldZ;
             const minR = carPhysics.radius + 1.1;
@@ -1018,10 +1940,7 @@ export function createMapEditor({
             }
           }
         }
-      }
-
-      // 4. NPC-Fahrzeug fährt gemütlich auf dem äußeren Altstadt-Ring
-      else if (obj.type === 'npcCar' && ringCurve) {
+      } else if (obj.type === 'npcCar' && ringCurve) {
         if (!state.isActive) {
           obj.curveT = (obj.curveT + obj.npcSpeed * dt) % 1;
           positionNpcOnRing(obj, ringCurve);
@@ -1031,8 +1950,8 @@ export function createMapEditor({
             w.rotation.x += dt * 16;
           });
 
-          // Sanfte Kollision mit dem Spieler-Fahrzeug
-          if (isPlaying && carPhysics.y < 1.8) {
+          const npcY = obj.mesh.position.y;
+          if (isPlaying && Math.abs(carPhysics.y - npcY) < 1.8) {
             const dx = carPhysics.x - obj.worldX;
             const dz = carPhysics.z - obj.worldZ;
             const minR = carPhysics.radius + 1.45;
@@ -1050,32 +1969,36 @@ export function createMapEditor({
       }
     }
 
-    // Auswahl-Ring im Editor synchron auf der Position des ausgewählten Objekts halten
     if (state.isActive && state.selectedObjectId) {
       const sel = state.objects.find((o) => o.id === state.selectedObjectId);
       if (sel) {
-        selectionRing.position.set(sel.mesh.position.x, 0.14, sel.mesh.position.z);
+        selectionRing.position.set(sel.mesh.position.x, sel.mesh.position.y + 0.16, sel.mesh.position.z);
         selectionRing.rotation.z = elapsed * 1.2;
       }
     }
   }
 
-  // Initialen Auto-Load von data/map-objects.json starten
   autoLoadDataJson();
 
   return {
     get isActive() {
       return state.isActive;
     },
+    get editorMode() {
+      return state.editorMode;
+    },
     get objects() {
       return state.objects;
     },
     toggleEditor,
+    setEditorMode,
+    setTransformMode,
     handleEditorKeyDown,
     sampleRamp,
     updateEditorCamera,
     updateGameplay,
     spawnPlacedObject,
+    deleteSelectedObject,
     exportMapJson,
     importMapData,
     clearAllObjects

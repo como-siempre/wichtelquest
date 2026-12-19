@@ -1,0 +1,320 @@
+import * as THREE from 'three';
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Einheitliches, live-modellierbares 3D-Heightmap-Terrain für „Spielzeug-Leutkirch“.
+ *
+ * Enthält von Haus aus:
+ * - Leicht ansteigenden Gänsbühl
+ * - Eingeschnittenes Bachbett für den Stadtbach
+ * - Befahrbaren Festberg „Wilhelmshöhe“ im Nordosten
+ *
+ * Unterstützt Live-Sculpting im Editor (Anheben, Gruben/Absenken, Glätten, Einebnen)
+ * inkl. Vertex-Farbverlauf (Talwiese, sandiges Bachbett/Gruben, Bergwiese) und JSON-Persistenz.
+ */
+export function createTerrainSystem({ config, stadtbachDistFn }) {
+  const SIZE_X = 680;
+  const SIZE_Z = 680;
+  const CENTER_X = -15;
+  const CENTER_Z = -35;
+  const SEG_X = 160;
+  const SEG_Z = 160;
+
+  const cols = SEG_X + 1;
+  const rows = SEG_Z + 1;
+  const minX = CENTER_X - SIZE_X / 2;
+  const minZ = CENTER_Z - SIZE_Z / 2;
+  const cellX = SIZE_X / SEG_X;
+  const cellZ = SIZE_Z / SEG_Z;
+
+  const baseHeights = new Float32Array(cols * rows);
+  const heights = new Float32Array(cols * rows);
+
+  const gs = config.gaensbuehlSlope;
+  const wh = config.wilhelmshoehe;
+
+  function computeInitialHeight(x, z) {
+    let h = 0;
+
+    // 1. Leicht ansteigender Gänsbühl
+    const dxG = Math.abs(x - gs.centerX);
+    if (dxG < gs.halfWidth + gs.fadeMargin && z < gs.zBottom && z > gs.zTop - 24) {
+      const xW = 1 - smoothstep(gs.halfWidth - 3, gs.halfWidth + gs.fadeMargin, dxG);
+      const zW = z >= gs.zTop
+        ? smoothstep(gs.zBottom, gs.zTop, z)
+        : 1 - smoothstep(gs.zTop, gs.zTop - 24, z);
+      h += gs.maxHeight * xW * zW;
+    }
+
+    // 2. Wilhelmshöhe (großer bewaldeter Berg im Norden/Nordosten – befahrbar!)
+    const nx = (x - wh.centerX) / wh.radiusX;
+    const nz = (z - wh.centerZ) / wh.radiusZ;
+    const rSq = nx * nx + nz * nz;
+    if (rSq < 1) {
+      const dome = Math.pow(1 - rSq, 1.5);
+      // Leicht abgeflachtes Gipfelplateau für Pavillon + Wendeschleife
+      const plateau = rSq < 0.045 ? (1 - (0.045 - rSq) * 1.4) : 1.0;
+      const ridge = 1 + 0.08 * Math.sin(nx * 2.8) * Math.cos(nz * 2.1);
+      h += Math.max(0, wh.height * dome * plateau * ridge);
+    }
+
+    // 3. Eingeschnittenes Stadtbach-Bachbett entlang der Unteren Grabenstraße
+    if (typeof stadtbachDistFn === 'function') {
+      const dEdge = stadtbachDistFn(x, z); // < 0 innerhalb Bach, > 0 außerhalb
+      const bankSlopeWidth = 5.5;
+      if (dEdge < bankSlopeWidth) {
+        // Tiefster Bereich im Bachbett (-2.15 m), weiche Uferböschung nach außen
+        const t = 1 - smoothstep(-1.5, bankSlopeWidth, dEdge);
+        h -= 2.15 * t;
+      }
+    }
+
+    return h;
+  }
+
+  for (let r = 0; r < rows; r++) {
+    const wz = minZ + r * cellZ;
+    for (let c = 0; c < cols; c++) {
+      const wx = minX + c * cellX;
+      const idx = r * cols + c;
+      const h = computeInitialHeight(wx, wz);
+      baseHeights[idx] = h;
+      heights[idx] = h;
+    }
+  }
+
+  // Three.js Terrain-Mesh mit Vertex-Farben für klare 3D-Lesbarkeit (Gruben, Bachbett, Berg)
+  const geo = new THREE.PlaneGeometry(SIZE_X, SIZE_Z, SEG_X, SEG_Z);
+  geo.rotateX(-Math.PI / 2);
+
+  const vertCount = geo.attributes.position.count;
+  const colorArr = new Float32Array(vertCount * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(colorArr, 3));
+
+  const cGrass = new THREE.Color(config.colors.groundGrass);
+  const cMountain = new THREE.Color(config.colors.wilhelmshoeheGrass);
+  const cPitSoil = new THREE.Color('#B4A486');
+  const cDeepBed = new THREE.Color('#8E826E');
+  const cTmp = new THREE.Color();
+
+  function syncGeometryFromHeights() {
+    const pos = geo.attributes.position;
+    const col = geo.attributes.color;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const idx = r * cols + c;
+        const h = heights[idx];
+        pos.setY(idx, h);
+
+        if (h < -0.15) {
+          // Gruben & eingeschnittenes Bachbett: sandig-steinige Böschungsfarbe
+          const t = Math.min(1, Math.abs(h + 0.15) / 2.2);
+          cTmp.copy(cGrass).lerp(cPitSoil, Math.min(1, t * 1.1));
+          if (h < -2.4) {
+            cTmp.lerp(cDeepBed, Math.min(1, (-h - 2.4) / 4.0));
+          }
+        } else if (h > 3.0) {
+          // Berghänge (Wilhelmshöhe / selbst modellierte Hügel): sattes Hügelgrün
+          const t = Math.min(1, (h - 3.0) / 22.0);
+          cTmp.copy(cGrass).lerp(cMountain, t);
+        } else {
+          cTmp.copy(cGrass);
+        }
+
+        col.setXYZ(idx, cTmp.r, cTmp.g, cTmp.b);
+      }
+    }
+
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+    geo.computeVertexNormals();
+  }
+
+  syncGeometryFromHeights();
+
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: config.materials.roughness,
+    metalness: config.materials.metalness,
+    flatShading: false
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(CENTER_X, 0, CENTER_Z);
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
+  mesh.name = 'Leutkirch_3DTerrain';
+
+  // Äußere flache Ergänzungsebene bis zum Nebelhorizont
+  const outerMat = new THREE.MeshStandardMaterial({
+    color: config.colors.groundGrass,
+    roughness: config.materials.roughness,
+    metalness: config.materials.metalness
+  });
+  const outerGround = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1800), outerMat);
+  outerGround.rotation.x = -Math.PI / 2;
+  outerGround.position.y = -0.06;
+  outerGround.receiveShadow = true;
+  outerGround.name = 'Leutkirch_OuterGround';
+
+  const group = new THREE.Group();
+  group.add(outerGround);
+  group.add(mesh);
+
+  const UP_VEC = new THREE.Vector3(0, 1, 0);
+
+  /**
+   * Bilinear interpolierte Geländehöhe an jeder beliebigen Weltposition (x, z).
+   */
+  function getHeight(x, z) {
+    const fx = (x - minX) / cellX;
+    const fz = (z - minZ) / cellZ;
+    if (fx < 0 || fz < 0 || fx >= SEG_X || fz >= SEG_Z) return 0;
+
+    const c0 = Math.floor(fx);
+    const r0 = Math.floor(fz);
+    const tx = fx - c0;
+    const tz = fz - r0;
+
+    const i00 = r0 * cols + c0;
+    const h00 = heights[i00];
+    const h10 = heights[i00 + 1];
+    const h01 = heights[i00 + cols];
+    const h11 = heights[i00 + cols + 1];
+
+    const h0 = h00 + (h10 - h00) * tx;
+    const h1 = h01 + (h11 - h01) * tx;
+    return h0 + (h1 - h0) * tz;
+  }
+
+  function getNormal(x, z) {
+    const eps = 0.7;
+    const hx1 = getHeight(x + eps, z);
+    const hx0 = getHeight(x - eps, z);
+    const hz1 = getHeight(x, z + eps);
+    const hz0 = getHeight(x, z - eps);
+    const dx = (hx1 - hx0) / (2 * eps);
+    const dz = (hz1 - hz0) / (2 * eps);
+    if (Math.abs(dx) < 1e-4 && Math.abs(dz) < 1e-4) return UP_VEC;
+    return new THREE.Vector3(-dx, 1, -dz).normalize();
+  }
+
+  /**
+   * Wendet einen 3D-Terrain-Pinsel live auf die Heightmap an:
+   * - 'raise':   Anheben (Hügel / Berg bauen)
+   * - 'lower':   Absenken (Gruben / Bachbett graben)
+   * - 'smooth':  Weichzeichnen / Glätten
+   * - 'flatten': Einebnen auf targetHeight
+   */
+  function applyBrush({ tool, worldX, worldZ, radius = 22, strength = 10, dt = 0.016, targetHeight = 0 }) {
+    const minC = Math.max(1, Math.floor((worldX - radius - minX) / cellX));
+    const maxC = Math.min(cols - 2, Math.ceil((worldX + radius - minX) / cellX));
+    const minR = Math.max(1, Math.floor((worldZ - radius - minZ) / cellZ));
+    const maxR = Math.min(rows - 2, Math.ceil((worldZ + radius - minZ) / cellZ));
+
+    if (minC > maxC || minR > maxR) return false;
+
+    const rSqMax = radius * radius;
+    let changed = false;
+
+    // Kopie für Glätten, damit es symmetrisch bleibt
+    let snapshot = null;
+    if (tool === 'smooth') {
+      snapshot = heights.slice();
+    }
+
+    for (let r = minR; r <= maxR; r++) {
+      const wz = minZ + r * cellZ;
+      const dz = wz - worldZ;
+      for (let c = minC; c <= maxC; c++) {
+        const wx = minX + c * cellX;
+        const dx = wx - worldX;
+        const dSq = dx * dx + dz * dz;
+        if (dSq >= rSqMax) continue;
+
+        const dNorm = Math.sqrt(dSq) / radius;
+        const falloff = Math.pow(Math.cos(dNorm * Math.PI * 0.5), 1.6);
+        const idx = r * cols + c;
+
+        if (tool === 'raise') {
+          heights[idx] = Math.min(55, heights[idx] + strength * falloff * dt);
+          changed = true;
+        } else if (tool === 'lower') {
+          heights[idx] = Math.max(-14, heights[idx] - strength * falloff * dt);
+          changed = true;
+        } else if (tool === 'flatten') {
+          const blend = Math.min(1, strength * 0.45 * falloff * dt);
+          heights[idx] += (targetHeight - heights[idx]) * blend;
+          changed = true;
+        } else if (tool === 'smooth' && snapshot) {
+          const avg =
+            (snapshot[idx] * 4 +
+              snapshot[idx - 1] +
+              snapshot[idx + 1] +
+              snapshot[idx - cols] +
+              snapshot[idx + cols]) /
+            8;
+          const blend = Math.min(1, strength * 0.55 * falloff * dt);
+          heights[idx] += (avg - heights[idx]) * blend;
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      syncGeometryFromHeights();
+    }
+    return changed;
+  }
+
+  function resetTerrain() {
+    heights.set(baseHeights);
+    syncGeometryFromHeights();
+  }
+
+  /**
+   * Kompakter Sparse-Export aller manuell geänderten Terrain-Zellen für map-objects.json.
+   */
+  function serializeDeltas() {
+    const deltas = [];
+    for (let i = 0; i < heights.length; i++) {
+      const diff = heights[i] - baseHeights[i];
+      if (Math.abs(diff) > 0.03) {
+        deltas.push([i, Number(diff.toFixed(2))]);
+      }
+    }
+    return deltas;
+  }
+
+  function loadDeltas(deltas) {
+    heights.set(baseHeights);
+    if (Array.isArray(deltas)) {
+      for (let i = 0; i < deltas.length; i++) {
+        const entry = deltas[i];
+        if (Array.isArray(entry) && typeof entry[0] === 'number' && typeof entry[1] === 'number') {
+          const idx = entry[0];
+          if (idx >= 0 && idx < heights.length) {
+            heights[idx] = THREE.MathUtils.clamp(baseHeights[idx] + entry[1], -14, 55);
+          }
+        }
+      }
+    }
+    syncGeometryFromHeights();
+  }
+
+  return {
+    group,
+    mesh,
+    getHeight,
+    getNormal,
+    applyBrush,
+    resetTerrain,
+    serializeDeltas,
+    loadDeltas
+  };
+}

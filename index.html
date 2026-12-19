@@ -871,13 +871,15 @@
     const colliders = [];
     const smallStones = []; // Leer (altes Geröllfeld entfernt; updatePhysics bleibt unverändert)
 
-    function addBoxCollider(cx, cz, width, depth) {
-      colliders.push({
+    function addBoxCollider(cx, cz, width, depth, buildingId = null) {
+      const entry = {
         minX: cx - width / 2,
         maxX: cx + width / 2,
         minZ: cz - depth / 2,
         maxZ: cz + depth / 2
-      });
+      };
+      if (buildingId) entry.__buildingId = buildingId;
+      colliders.push(entry);
     }
 
     function buildWorld() {

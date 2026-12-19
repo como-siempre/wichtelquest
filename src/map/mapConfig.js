@@ -15,11 +15,11 @@ export const MAP_CONFIG = {
   treeCount: 340,               // Anzahl Low-Poly-Bäume (Baumgürtel + Wilhelmshöhe, InstancedMesh)
   seed: 88299,                  // Deterministischer Seed (PLZ Leutkirch)
 
-  // --- Weltgrenzen & Fahrzeug-Startpunkt ---
+  // --- Weltgrenzen & Fahrzeug-Startpunkt (inkl. befahrbarer Wilhelmshöhe im Norden!) ---
   worldBounds: {
     minX: -295,
     maxX: 235,
-    minZ: -215,
+    minZ: -285,
     maxZ: 215
   },
   spawn: {
@@ -104,13 +104,13 @@ export const MAP_CONFIG = {
     fadeMargin: 8.5     // Weicher Randübergang ohne Stufen
   },
 
-  // --- Wilhelmshöhe (9): grüner, bewaldeter Hügel oberhalb der Nordost-Altstadt ---
+  // --- Wilhelmshöhe (9): grüner, bewaldeter Berg oberhalb der Altstadt (jetzt per Bergstraße befahrbar!) ---
   wilhelmshoehe: {
     centerX: 78,
-    centerZ: -215,
-    radiusX: 118,
-    radiusZ: 68,
-    height: 46,
+    centerZ: -210,
+    radiusX: 120,
+    radiusZ: 74,
+    height: 28,
     treeCount: 115
   },
 
@@ -161,6 +161,16 @@ export const MAP_CONFIG = {
       [-186, 18],
       [-216, 22],
       [-232, 24]
+    ],
+
+    // 5. Wilhelmshöhe-Bergstraße: geschwungene Panoramastraße vom Nord-Ring hoch bis zum Gipfel-Pavillon!
+    wilhelmshoeheRoadPoints: [
+      [18, -134],
+      [6, -166],
+      [14, -206],
+      [44, -234],
+      [78, -226],
+      [92, -206]
     ]
   },
 

@@ -150,7 +150,7 @@ export function buildHeroSpots({
     }
 
     if (colliderSize) {
-      addBoxCollider(spotCfg.x, spotCfg.z, colliderSize.w, colliderSize.d);
+      addBoxCollider(spotCfg.x, spotCfg.z, colliderSize.w, colliderSize.d, spotCfg.id);
     }
 
     // 1:1 GLB-Austausch-Hook
@@ -946,7 +946,7 @@ export function buildHeroSpots({
     registerBuilding({ ...boothMeta, object: boothGroup });
   }
   rootGroup.add(boothGroup);
-  addBoxCollider(boothGroup.position.x, boothGroup.position.z, 4.4, 5.4);
+  addBoxCollider(boothGroup.position.x, boothGroup.position.z, 4.4, 5.4, 'hero_autokino_booth');
 
   function setAutokinoVideoTexture(videoTextureOrElement) {
     if (!autokinoScreenMesh) return false;
