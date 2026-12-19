@@ -1,0 +1,2275 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wichtel-Quest – 3D-Prototyp V3 (Hybrid-GLB &amp; Physik)</title>
+  <!-- Tailwind CSS für modernes Dark-Glass-UI -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <!-- Three.js Importmap (ES Modules via CDN) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #0b1120;
+      color: #f8fafc;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+    }
+    .vehicle-card {
+      transition: all 0.2s ease;
+    }
+    .vehicle-card.selected {
+      border-color: #ef4444;
+      background: rgba(239, 68, 68, 0.16);
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.45);
+    }
+    input[type="range"] {
+      accent-color: #ef4444;
+    }
+    input[type="text"] {
+      user-select: text;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D-Szene Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Globales Drag-and-Drop Overlay für beliebige 3D-Fahrzeuge (.glb) -->
+  <div id="glb-drop-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md border-4 border-dashed border-red-500 flex flex-col items-center justify-center pointer-events-none">
+    <div class="text-5xl mb-3">🚗</div>
+    <div class="text-2xl sm:text-3xl font-extrabold text-white">3D-Fahrzeug (.glb) hier loslassen</div>
+    <div class="text-sm text-red-200 mt-1">Ersetzt den Dummy durch dein 4-rädriges GLB-Modell (Auto-Skalierung &amp; Glas-Fix)</div>
+  </div>
+
+  <!-- Lade-Indikator für 6,8 MB GLB -->
+  <div id="glb-loading-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center">
+    <div class="glass-panel rounded-2xl px-6 py-5 flex items-center gap-4 border-red-500/40">
+      <div class="w-8 h-8 rounded-full border-4 border-slate-700 border-t-red-500 animate-spin shrink-0"></div>
+      <div>
+        <div id="glb-loading-title" class="text-sm font-bold text-white">Lade 3D-Fahrzeug...</div>
+        <div id="glb-loading-sub" class="text-xs text-slate-400">Bitte kurz warten (Mesh &amp; Texturen werden verarbeitet)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dezente Toast-Benachrichtigung -->
+  <div id="toast-box" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2.5 rounded-xl text-xs font-semibold text-white border-sky-400/50 transition-all">
+    Status
+  </div>
+
+  <!-- Versteckter File-Input für Fahrzeug-GLB -->
+  <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" />
+
+  <!-- Visueller Kollisions-Rahmen-Effekt -->
+  <div id="collision-vignette" class="fixed inset-0 pointer-events-none z-10 border-4 border-red-500/0 transition-colors duration-150"></div>
+
+  <!-- =========================================================
+       1. LOGIN / SPIELERAUSWAHL-OVERLAY
+       ========================================================= -->
+  <div id="login-overlay" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/82 backdrop-blur-md overflow-y-auto">
+    <div class="glass-panel w-full max-w-3xl rounded-2xl p-6 sm:p-8 my-auto">
+      <!-- Header -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-700/60 pb-4 mb-6">
+        <div>
+          <span class="inline-block px-2.5 py-0.5 text-xs font-semibold tracking-wider uppercase rounded-full bg-red-500/20 text-red-300 border border-red-500/30 mb-1">
+            Prototyp V3 &middot; Hybrid-GLB &amp; Physik
+          </span>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Wichtel-Quest</h1>
+        </div>
+        <p class="text-xs sm:text-sm text-slate-400">
+          Spielzeug-Leutkirch, Altstadt-Ring, 5 Wahrzeichen &amp; 3D-Fahrzeug-Loader.
+        </p>
+      </div>
+
+      <!-- Fahrzeug- / Profilauswahl -->
+      <div class="mb-5">
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
+          1. Profil &amp; Fahrzeug wählen
+        </label>
+        <div id="vehicle-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+
+        <!-- Hybrid-GLB-Leiste direkt unter der Fahrzeugauswahl -->
+        <div id="login-glb-box" class="mt-3 p-3.5 rounded-xl bg-slate-900/75 border border-red-500/30 space-y-2.5 transition-colors">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span id="login-glb-dot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+                <span class="text-xs font-bold text-white">Eigenes 3D-Fahrzeug (.glb mit 4 Rädern)</span>
+              </div>
+              <p id="login-glb-status" class="text-[11px] text-slate-400 mt-0.5 truncate">
+                Ziehe eine beliebige .glb-Datei ins Fenster oder wähle sie aus
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                id="login-glb-upload-btn"
+                type="button"
+                class="px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition cursor-pointer"
+              >
+                📂 GLB laden
+              </button>
+              <button
+                id="login-glb-reset-btn"
+                type="button"
+                class="hidden px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition cursor-pointer"
+              >
+                Dummy
+              </button>
+            </div>
+          </div>
+
+          <!-- Freie Namensvergabe für das hochgeladene Fahrzeug -->
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-slate-800/80">
+            <label for="login-glb-name-input" class="text-[11px] font-semibold text-slate-400 shrink-0">
+              Fahrzeugname:
+            </label>
+            <input
+              id="login-glb-name-input"
+              type="text"
+              maxlength="36"
+              placeholder="Frei wählbar (z. B. Wichtel-Mobil, Roter Blitz, Caddy...)"
+              class="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-slate-950/80 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Name & Avatar-Upload -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-7">
+        <!-- Spielername -->
+        <div>
+          <label for="player-name-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            2. Spielername (optional)
+          </label>
+          <input
+            id="player-name-input"
+            type="text"
+            maxlength="24"
+            placeholder="z. B. Paul, Papa, Wichtel..."
+            class="w-full px-4 py-3 rounded-xl bg-slate-900/80 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 text-sm"
+          />
+          <p class="text-xs text-slate-400 mt-2">
+            Tipp: Starte direkt mit <strong>Enter</strong> oder der <strong>X-Taste</strong> am DualShock 4 / PS5 Controller.
+          </p>
+        </div>
+
+        <!-- Avatar Upload -->
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            3. Avatar (.png, .jpg, .webp oder 3D .glb/.gltf)
+          </label>
+          <div class="flex items-center gap-4 p-3 rounded-xl bg-slate-900/70 border border-slate-700/80">
+            <div id="avatar-preview-box" class="w-16 h-16 rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center overflow-hidden shrink-0">
+              <img id="avatar-preview-img" alt="Avatar Vorschau" class="w-full h-full object-cover" />
+              <span id="avatar-preview-3d" class="hidden text-xs font-bold text-emerald-400 text-center px-1">3D GLB</span>
+            </div>
+            <div class="flex-1 min-w-0">
+              <input id="avatar-file-input" type="file" accept=".png,.jpg,.jpeg,.webp,.glb,.gltf" class="hidden" />
+              <div class="flex items-center gap-2">
+                <button
+                  id="avatar-upload-btn"
+                  type="button"
+                  class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white transition cursor-pointer"
+                >
+                  Datei wählen
+                </button>
+                <button
+                  id="avatar-clear-btn"
+                  type="button"
+                  class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 border border-slate-700 text-xs font-semibold text-rose-300 transition cursor-pointer"
+                >
+                  Entfernen
+                </button>
+              </div>
+              <p id="avatar-status-text" class="text-[11px] text-slate-400 mt-1.5 truncate">
+                Standard-Platzhalter aktiv
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Start-Button -->
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-700/60 pt-5">
+        <div class="text-xs text-slate-400">
+          Steuerung: <span class="text-slate-200 font-semibold">WASD / Pfeiltasten</span> oder <span class="text-slate-200 font-semibold">DualShock 4 / PS5</span>
+        </div>
+        <button
+          id="start-drive-btn"
+          type="button"
+          class="w-full sm:w-auto px-7 py-3 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-extrabold text-sm tracking-wide shadow-lg shadow-red-600/30 transition cursor-pointer"
+        >
+          Fahrt starten &rarr;
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       2. IN-GAME HUD
+       ========================================================= -->
+  <div id="hud-container" class="hidden fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
+    <!-- Obere Reihe: Spieler-Info, Live-Sprung-HUD, Schnell-Buttons & GLB-Tuning -->
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <!-- Spieler & Fahrzeug-Karte -->
+      <div class="glass-panel pointer-events-auto rounded-2xl p-2.5 pr-4 flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center overflow-hidden shrink-0">
+          <img id="hud-avatar-img" alt="Spieler Avatar" class="w-full h-full object-cover" />
+          <span id="hud-avatar-3d" class="hidden text-[10px] font-bold text-emerald-400 text-center">3D GLB</span>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span id="hud-player-name" class="text-sm font-bold text-white truncate">Spieler</span>
+            <span id="collision-badge" class="hidden px-1.5 py-0.5 rounded bg-red-500/30 border border-red-400/60 text-[10px] font-bold text-red-200 uppercase">
+              Kollision
+            </span>
+          </div>
+          <div id="hud-vehicle-name" class="text-xs text-slate-400 truncate">VW Caddy (Rot)</div>
+        </div>
+        <button
+          id="switch-player-btn"
+          type="button"
+          class="ml-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-300 transition cursor-pointer"
+        >
+          Wechseln
+        </button>
+      </div>
+
+      <!-- Live-Sprung-HUD (Weite, Airtime & Rekord) -->
+      <div class="glass-panel rounded-2xl px-4 py-2.5 flex items-center gap-4 text-center">
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Letzter Sprung</div>
+          <div id="hud-jump-dist" class="text-sm font-extrabold text-sky-300 tabular-nums">0.0 m</div>
+        </div>
+        <div class="h-7 w-px bg-slate-700"></div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Airtime</div>
+          <div id="hud-jump-air" class="text-sm font-extrabold text-amber-300 tabular-nums">0.00 s</div>
+        </div>
+        <div class="h-7 w-px bg-slate-700"></div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Rekord</div>
+          <div id="hud-jump-best" class="text-sm font-extrabold text-emerald-400 tabular-nums">0.0 m</div>
+        </div>
+      </div>
+
+      <!-- Schnell-Buttons (Kamera, Editor & Reset) + Einklappbares GLB-Tuning-Panel -->
+      <div id="hud-top-right" class="flex flex-col items-end gap-2 pointer-events-auto">
+        <div class="glass-panel rounded-2xl p-2 flex items-center gap-2">
+          <button
+            id="editor-toggle-btn"
+            type="button"
+            class="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-xs font-bold text-amber-200 transition cursor-pointer"
+            title="Map-Editor umschalten (Taste E)"
+          >
+            Editor [E]
+          </button>
+          <button
+            id="camera-toggle-btn"
+            type="button"
+            class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition cursor-pointer"
+            title="Kamera wechseln (Taste C)"
+          >
+            Kamera: <span id="camera-mode-label" class="text-sky-400">Verfolger</span>
+          </button>
+          <button
+            id="reset-car-btn"
+            type="button"
+            class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition cursor-pointer"
+            title="Fahrzeug zurücksetzen (Taste R oder Dreieck)"
+          >
+            Reset [R / △]
+          </button>
+        </div>
+
+        <!-- Einklappbares GLB-Tuning-Panel -->
+        <div class="glass-panel rounded-2xl w-72 sm:w-80 overflow-hidden">
+          <button
+            id="glb-panel-toggle"
+            type="button"
+            class="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-slate-800/60 transition cursor-pointer"
+          >
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="hud-glb-dot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+              <span id="hud-glb-status" class="text-xs font-bold text-white truncate">Dummy-Fahrzeug aktiv</span>
+            </div>
+            <span id="glb-panel-chevron" class="text-[11px] font-semibold text-sky-400 shrink-0 ml-2">Tuning ▾</span>
+          </button>
+
+          <div id="glb-panel-body" class="hidden px-3.5 pb-3.5 pt-2 border-t border-slate-700/60 space-y-3 text-xs">
+            <!-- Datei-Aktionen -->
+            <div class="grid grid-cols-2 gap-1.5">
+              <button
+                id="hud-glb-upload-btn"
+                type="button"
+                class="py-1.5 px-2.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-[11px] transition cursor-pointer"
+              >
+                📂 GLB wählen
+              </button>
+              <button
+                id="hud-glb-dummy-btn"
+                type="button"
+                class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-[11px] transition cursor-pointer"
+              >
+                Zurück zu Dummy
+              </button>
+            </div>
+
+            <!-- Freie Namensvergabe live im HUD -->
+            <div>
+              <label for="hud-glb-name-input" class="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">
+                Fahrzeugname (frei editierbar)
+              </label>
+              <input
+                id="hud-glb-name-input"
+                type="text"
+                maxlength="36"
+                placeholder="z. B. Wichtel-Mobil..."
+                class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-red-500"
+              />
+            </div>
+
+            <!-- Fahrtrichtung (Y-Rotation) -->
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Fahrtrichtung (Y-Rotation)</div>
+              <div class="grid grid-cols-4 gap-1.5">
+                <button type="button" data-deg="0" class="glb-rot-btn py-1.5 rounded-lg text-[11px] font-bold bg-red-500 text-white cursor-pointer">0°</button>
+                <button type="button" data-deg="90" class="glb-rot-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">90°</button>
+                <button type="button" data-deg="180" class="glb-rot-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">180°</button>
+                <button type="button" data-deg="270" class="glb-rot-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">270°</button>
+              </div>
+            </div>
+
+            <!-- Skalierung -->
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                <span>Skalierung</span>
+                <div class="flex items-center gap-2">
+                  <span id="glb-scale-val" class="text-slate-200 font-mono font-semibold">1.00x</span>
+                  <button id="glb-scale-reset" type="button" class="text-[10px] text-sky-400 hover:text-sky-300 cursor-pointer">Reset</button>
+                </div>
+              </div>
+              <input id="glb-scale-slider" type="range" min="0.5" max="2.0" step="0.05" value="1.0" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+
+            <!-- Boden-Offset (Y) -->
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+                <span>Boden-Offset (Y)</span>
+                <span id="glb-offset-val" class="text-slate-200 font-mono font-semibold">0.00 m</span>
+              </div>
+              <input id="glb-offset-slider" type="range" min="-0.6" max="0.6" step="0.02" value="0.0" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+
+            <!-- Transparenz-Fix Checkboxen -->
+            <div class="space-y-1.5 pt-1 border-t border-slate-700/50">
+              <label class="flex items-center gap-2 cursor-pointer text-[11px] text-slate-200">
+                <input id="glb-fix-trans" type="checkbox" checked class="rounded accent-red-500 cursor-pointer" />
+                <span>Transparenz-Fix (Glas erhalten)</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer text-[11px] text-slate-300">
+                <input id="glb-force-opaque" type="checkbox" class="rounded accent-red-500 cursor-pointer" />
+                <span>Alle Materialien komplett deckend</span>
+              </label>
+            </div>
+
+            <!-- JSON-Export -->
+            <button
+              id="glb-copy-json-btn"
+              type="button"
+              class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold text-sky-300 transition cursor-pointer"
+            >
+              📋 Tuning als JSON kopieren
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Station-Hinweis-Banner -->
+    <div id="station-banner" class="hidden self-center glass-panel pointer-events-auto rounded-2xl px-5 py-3 border-amber-400/50 bg-slate-900/88 text-center max-w-md mx-auto">
+      <div id="station-banner-title" class="text-sm font-bold text-amber-300">Station erreicht</div>
+      <div class="text-xs text-slate-200 mt-0.5">
+        Drücke <span class="px-1.5 py-0.5 rounded bg-slate-700 font-bold text-white">F</span>, <span class="px-1.5 py-0.5 rounded bg-slate-700 font-bold text-white">Space</span> oder <span class="px-1.5 py-0.5 rounded bg-blue-600 font-bold text-white">X</span> am Controller, um Station zu betreten
+      </div>
+    </div>
+
+    <!-- Untere Reihe: Tacho + Untergrund, Controller-Status & Tastenbelegung -->
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <!-- Tacho, Gang & Untergrund -->
+      <div class="glass-panel rounded-2xl px-4 py-3 flex items-center gap-3.5 min-w-[210px]">
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Tempo</div>
+          <div class="flex items-baseline gap-1">
+            <span id="hud-speed" class="text-3xl font-extrabold tabular-nums text-white">0</span>
+            <span class="text-xs font-semibold text-slate-400">km/h</span>
+          </div>
+        </div>
+        <div class="h-9 w-px bg-slate-700"></div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Gang</div>
+          <div id="hud-gear" class="text-lg font-bold text-emerald-400">N</div>
+        </div>
+        <div class="h-9 w-px bg-slate-700"></div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Untergrund</div>
+          <div id="hud-surface" class="text-xs font-extrabold uppercase tracking-wide text-sky-300">Asphalt</div>
+        </div>
+      </div>
+
+      <!-- Controller-Status & Live-Balken -->
+      <div class="glass-panel rounded-2xl px-4 py-3 w-full sm:w-72">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Controller-Status</span>
+          <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold">
+            <span id="gamepad-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+            <span id="gamepad-label" class="text-slate-400">Getrennt</span>
+          </span>
+        </div>
+
+        <div class="space-y-1.5 text-[11px]">
+          <div class="flex items-center gap-2">
+            <span class="w-16 text-slate-400">Lenken</span>
+            <div class="flex-1 h-2 rounded-full bg-slate-800 relative overflow-hidden">
+              <div class="absolute left-1/2 top-0 bottom-0 w-px bg-slate-600"></div>
+              <div id="bar-steer" class="absolute top-0 bottom-0 bg-sky-400 rounded-full" style="left: 50%; width: 0%;"></div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-16 text-slate-400">Gas (R2)</span>
+            <div class="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div id="bar-throttle" class="h-full bg-emerald-400 rounded-full transition-all duration-75" style="width: 0%;"></div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-16 text-slate-400">Bremse (L2)</span>
+            <div class="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div id="bar-brake" class="h-full bg-rose-500 rounded-full transition-all duration-75" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Kompakte Tastenbelegung -->
+      <div class="hidden lg:block glass-panel rounded-2xl px-4 py-3 text-[11px] text-slate-300 space-y-1">
+        <div class="font-bold text-slate-200 uppercase tracking-wider text-[10px] mb-1">Steuerung</div>
+        <div><span class="text-white font-semibold">WASD / Stick</span> Fahren &nbsp;|&nbsp; <span class="text-amber-300 font-semibold">Shift / R1 / O</span> Turbo</div>
+        <div><span class="text-white font-semibold">Space / □</span> Handbremse &nbsp;|&nbsp; <span class="text-white font-semibold">R / △</span> Reset</div>
+        <div><span class="text-amber-300 font-semibold">E</span> Editor &nbsp;|&nbsp; <span class="text-white font-semibold">F / X</span> Station &nbsp;|&nbsp; <span class="text-white font-semibold">C</span> Kamera &nbsp;|&nbsp; <span class="text-sky-300 font-semibold">B</span> Blaupause</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       3. STATION-PLATZHALTER-MODAL
+       ========================================================= -->
+  <div id="station-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="glass-panel w-full max-w-lg rounded-2xl p-6 border-amber-400/40">
+      <div class="flex items-start justify-between gap-3 mb-3">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Minispiel-Station</span>
+          <h2 id="modal-station-title" class="text-xl font-extrabold text-white mt-0.5">Station</h2>
+        </div>
+        <button id="modal-close-x" type="button" class="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer">&times;</button>
+      </div>
+      <p id="modal-station-desc" class="text-sm text-slate-300 leading-relaxed mb-5"></p>
+      <div class="p-3.5 rounded-xl bg-slate-900/80 border border-slate-700/80 text-xs text-slate-400 mb-5">
+        <strong class="text-slate-200">Prototyp-Hinweis:</strong> Diese Station ist bereit für die spätere Minispiel-Logik. Dein Fahrzeug, Sprungrekord und Controller-Status bleiben erhalten.
+      </div>
+      <div class="flex justify-end">
+        <button
+          id="modal-close-btn"
+          type="button"
+          class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition cursor-pointer"
+        >
+          Weiterfahren [F / X]
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       4. HAUPT-LOGIK (THREE.JS + CUSTOM 3D PHYSICS ENGINE)
+       ========================================================= -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { MAP_CONFIG } from './src/map/mapConfig.js';
+    import { createLeutkirchMap } from './src/map/leutkirchMap.js';
+    import { createMapEditor } from './src/editor/mapEditor.js';
+
+    /* =====================================================================
+       A. KONFIGURATION & SPIELZUSTAND
+       ===================================================================== */
+    const DEFAULT_GLB_FILENAME = 'caddy-01.glb';
+    const DEFAULT_GLB_FALLBACK_URL = './assets/models/caddy-01.glb';
+    const TARGET_CADDY_LENGTH = 4.5; // Realistische Caddy-Länge in Metern
+
+    const VEHICLES = [
+      {
+        id: 'caddy',
+        name: 'VW Caddy (Rot)',
+        subtitle: 'Hochdachkombi-Dummy',
+        color: 0xdc2626,
+        accent: 0x991b1b,
+        dimensions: { w: 1.9, h: 1.6, l: 4.35, cabinL: 2.85, cabinH: 0.92 },
+        kittScanner: false,
+        buggyStyle: false,
+        defaultDriver: 'Caddy-Fahrer'
+      },
+      {
+        id: 'combo',
+        name: 'Opel Combo (Schwarz)',
+        subtitle: 'Hochdachkombi-Dummy',
+        color: 0x1e293b,
+        accent: 0x0f172a,
+        dimensions: { w: 1.95, h: 1.72, l: 4.45, cabinL: 3.0, cabinH: 1.02 },
+        kittScanner: false,
+        buggyStyle: false,
+        defaultDriver: 'Combo-Fahrer'
+      },
+      {
+        id: 'kitt',
+        name: 'Fiat-KITT Hybrid',
+        subtitle: 'Schwarz mit rotem LED-Scanner',
+        color: 0x111827,
+        accent: 0xef4444,
+        dimensions: { w: 1.85, h: 1.32, l: 4.3, cabinL: 2.1, cabinH: 0.65 },
+        kittScanner: true,
+        buggyStyle: false,
+        defaultDriver: 'Michael Wichtel'
+      },
+      {
+        id: 'gast',
+        name: 'Gast-Wichtel Buggy',
+        subtitle: 'Offroad-Winter-Buggy',
+        color: 0x0284c7,
+        accent: 0x38bdf8,
+        dimensions: { w: 1.82, h: 1.45, l: 3.85, cabinL: 1.7, cabinH: 0.78 },
+        kittScanner: false,
+        buggyStyle: true,
+        defaultDriver: 'Gast-Wichtel'
+      }
+    ];
+
+    const STATIONS = MAP_CONFIG.stations;
+
+    const GAME_STATE = {
+      isPlaying: false,
+      modalOpen: false,
+      selectedVehicleId: 'caddy',
+      playerName: 'Caddy-Fahrer',
+      avatarType: 'placeholder', // 'placeholder' | 'image' | 'glb'
+      avatarImageUrl: null,
+      avatarGlbUrl: null,
+      cameraMode: 'chase',
+      activeStation: null,
+      collisionTimer: 0,
+      lastJumpDist: 0,
+      lastAirtime: 0,
+      bestJumpDist: 0
+    };
+
+    // Zustand für das geladene 3D-Fahrzeug (beliebiges 4-rädriges GLB)
+    const GLB_CAR = {
+      loaded: false,
+      active: false,         // Steuert, ob das geladene GLB oder ein Dummy-Fahrzeug aktiv ist
+      fileName: '',
+      customName: '',
+      modelRoot: null,       // Normalisiertes 3D-Modell (Länge 4,5m, Räder auf y=0)
+      adjustGroup: null,     // Wrapper für Live-Tuning (Rotation, Scale, Y-Offset)
+      rotYDeg: 0,
+      scaleMult: 1.0,
+      offsetY: 0.0,
+      fixTransparency: true,
+      forceOpaque: false
+    };
+
+    function getGlbDisplayName() {
+      const custom = (GLB_CAR.customName || '').trim();
+      if (custom) return custom;
+      if (GLB_CAR.fileName) return GLB_CAR.fileName.replace(/\.(glb|gltf)$/i, '');
+      return 'Eigenes 3D-Fahrzeug';
+    }
+
+    const PLACEHOLDER_AVATAR_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+        <defs>
+          <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#1e293b"/>
+            <stop offset="100%" stop-color="#0f172a"/>
+          </linearGradient>
+        </defs>
+        <rect width="128" height="128" fill="url(#bg)"/>
+        <circle cx="64" cy="48" r="22" fill="#94a3b8"/>
+        <path d="M26 112 C26 84, 102 84, 102 112 Z" fill="#64748b"/>
+        <polygon points="42,32 64,6 86,32" fill="#ef4444"/>
+        <circle cx="64" cy="8" r="5" fill="#f8fafc"/>
+      </svg>
+    `)}`;
+
+    /* =====================================================================
+       B. INPUT-MANAGER (DUALSHOCK 4 / PS5 GAMEPAD API + TASTATUR)
+       ===================================================================== */
+    const keys = {};
+    const prevGamepadButtons = {};
+
+    const inputState = {
+      steer: 0,       // -1 (links) bis +1 (rechts)
+      throttle: 0,    // 0 bis 1
+      brake: 0,       // 0 bis 1
+      handbrake: false,
+      turbo: false,
+      gamepadConnected: false,
+      gamepadName: ''
+    };
+
+    window.addEventListener('keydown', (e) => {
+      const code = e.code;
+
+      // Beim Tippen in Textfeldern keine Fahrbefehle oder Hotkeys auslösen
+      if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+        if (!GAME_STATE.isPlaying && code === 'Enter') {
+          document.getElementById('start-drive-btn').click();
+        }
+        return;
+      }
+
+      keys[code] = true;
+
+      // Im Startmenü per Enter starten
+      if (!GAME_STATE.isPlaying) {
+        if (code === 'Enter') {
+          document.getElementById('start-drive-btn').click();
+        }
+        return;
+      }
+
+      // Taste E schaltet immer eindeutig zwischen Fahrmodus und Editor-Modus um
+      if (code === 'KeyE' && !GAME_STATE.modalOpen) {
+        if (mapEditor) mapEditor.toggleEditor();
+        return;
+      }
+
+      // Blaupause (Taste B) funktioniert im Fahrmodus und im Editor-Modus
+      if (code === 'KeyB' && !GAME_STATE.modalOpen) {
+        if (leutkirchMap) {
+          const bp = leutkirchMap.toggleBlueprint();
+          if (bp.available) {
+            showToast(bp.visible ? '🗺️ Blaupause (karte.gif) eingeblendet [B]' : '🗺️ Blaupause ausgeblendet [B]');
+          } else {
+            showToast('ℹ️ Keine Blaupause unter assets/ref/karte.gif gefunden.');
+          }
+        }
+        return;
+      }
+
+      // Im Editor-Modus gehen R (Drehen), Entf/Backspace (Löschen) & Esc an den Editor
+      if (mapEditor && mapEditor.isActive) {
+        mapEditor.handleEditorKeyDown(code);
+        return;
+      }
+
+      if (code === 'KeyF' || (code === 'Space' && GAME_STATE.activeStation)) {
+        handleInteractTrigger();
+      } else if (code === 'KeyC' && !GAME_STATE.modalOpen) {
+        toggleCameraMode();
+      } else if (code === 'KeyR' && !GAME_STATE.modalOpen) {
+        resetVehicle();
+      } else if (code === 'Escape' && GAME_STATE.modalOpen) {
+        closeStationModal();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    window.addEventListener('gamepadconnected', (e) => {
+      inputState.gamepadConnected = true;
+      inputState.gamepadName = e.gamepad.id || 'Controller';
+      updateGamepadStatusUI();
+    });
+
+    window.addEventListener('gamepaddisconnected', () => {
+      inputState.gamepadConnected = false;
+      inputState.gamepadName = '';
+      updateGamepadStatusUI();
+    });
+
+    function readInputs() {
+      // 1. Tastatur
+      let kbSteer = 0;
+      if (keys['KeyA'] || keys['ArrowLeft']) kbSteer -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) kbSteer += 1;
+
+      const kbThrottle = (keys['KeyW'] || keys['ArrowUp']) ? 1 : 0;
+      const kbBrake = (keys['KeyS'] || keys['ArrowDown']) ? 1 : 0;
+      const kbHandbrake = !!keys['Space'];
+      const kbTurbo = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+
+      // 2. Gamepad (Standard-Mapping für DualShock 4 & DualSense)
+      let gpSteer = 0;
+      let gpThrottle = 0;
+      let gpBrake = 0;
+      let gpHandbrake = false;
+      let gpTurbo = false;
+
+      const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const gp = Array.from(gamepads).find((g) => g && g.connected);
+
+      if (gp) {
+        if (!inputState.gamepadConnected) {
+          inputState.gamepadConnected = true;
+          inputState.gamepadName = gp.id || 'DualShock 4';
+          updateGamepadStatusUI();
+        }
+
+        const rawAxis0 = gp.axes[0] || 0;
+        const deadzone = 0.12;
+        if (Math.abs(rawAxis0) > deadzone) {
+          gpSteer = (rawAxis0 - Math.sign(rawAxis0) * deadzone) / (1 - deadzone);
+          gpSteer = Math.max(-1, Math.min(1, gpSteer));
+        }
+
+        // R2 (7) = Gas, L2 (6) = Bremse/Rückwärts
+        gpThrottle = gp.buttons[7] ? gp.buttons[7].value : 0;
+        gpBrake = gp.buttons[6] ? gp.buttons[6].value : 0;
+
+        // R1 (5) oder Kreis (1) = Turbo-Boost
+        gpTurbo = Boolean((gp.buttons[5] && gp.buttons[5].pressed) || (gp.buttons[1] && gp.buttons[1].pressed));
+
+        // Quadrat (2) = Handbremse
+        gpHandbrake = Boolean(gp.buttons[2] && gp.buttons[2].pressed);
+
+        const checkJustPressed = (idx) => {
+          const pressed = Boolean(gp.buttons[idx] && gp.buttons[idx].pressed);
+          const wasPressed = Boolean(prevGamepadButtons[idx]);
+          prevGamepadButtons[idx] = pressed;
+          return pressed && !wasPressed;
+        };
+
+        // X (0): Im Login starten, im Spiel Station betreten / Modal schließen
+        if (checkJustPressed(0)) {
+          if (!GAME_STATE.isPlaying) {
+            document.getElementById('start-drive-btn').click();
+          } else {
+            handleInteractTrigger();
+          }
+        }
+        // Dreieck (3): Reset
+        if (checkJustPressed(3) && GAME_STATE.isPlaying && !GAME_STATE.modalOpen) {
+          resetVehicle();
+        }
+        // Options (9): Kamera wechseln
+        if (checkJustPressed(9) && GAME_STATE.isPlaying && !GAME_STATE.modalOpen) {
+          toggleCameraMode();
+        }
+      } else if (inputState.gamepadConnected) {
+        inputState.gamepadConnected = false;
+        inputState.gamepadName = '';
+        updateGamepadStatusUI();
+      }
+
+      inputState.steer = Math.abs(gpSteer) > Math.abs(kbSteer) ? gpSteer : kbSteer;
+      inputState.throttle = Math.max(kbThrottle, gpThrottle);
+      inputState.brake = Math.max(kbBrake, gpBrake);
+      inputState.handbrake = kbHandbrake || gpHandbrake;
+      inputState.turbo = kbTurbo || gpTurbo;
+    }
+
+    /* =====================================================================
+       C. UNTERGRUND-HÖHENPROFIL (MODULARE LEUTKIRCH-MAP + SCHANZEN-HOOK)
+       ===================================================================== */
+    const FLAT_UP = new THREE.Vector3(0, 1, 0);
+    let leutkirchMap = null;
+    let mapEditor = null;
+    let externalRampSampler = null; // Erweiterungspunkt für Editor-Schanzen
+
+    function getGroundInfo(x, z) {
+      if (externalRampSampler) {
+        const rampHit = externalRampSampler(x, z);
+        if (rampHit) return rampHit;
+      }
+      const surface = leutkirchMap ? leutkirchMap.getSurface(x, z) : 'Asphalt';
+      return { height: 0, normal: FLAT_UP, surface, isRamp: false };
+    }
+
+    /* =====================================================================
+       D. THREE.JS SZENE, BELEUCHTUNG & MODULARE WELT („SPIELZEUG-LEUTKIRCH“)
+       ===================================================================== */
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(MAP_CONFIG.colors.skyAndFog);
+    scene.fog = new THREE.Fog(MAP_CONFIG.colors.skyAndFog, MAP_CONFIG.lighting.fogNear, MAP_CONFIG.lighting.fogFar);
+
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 780);
+    camera.position.set(
+      MAP_CONFIG.spawn.x - Math.sin(MAP_CONFIG.spawn.angle) * 14,
+      6.5,
+      MAP_CONFIG.spawn.z - Math.cos(MAP_CONFIG.spawn.angle) * 14
+    );
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const hemiLight = new THREE.HemisphereLight(MAP_CONFIG.colors.hemiSky, MAP_CONFIG.colors.hemiGround, MAP_CONFIG.lighting.hemiIntensity);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(MAP_CONFIG.colors.sunLight, MAP_CONFIG.lighting.sunIntensity);
+    dirLight.position.set(...MAP_CONFIG.lighting.sunPosition);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    scene.add(dirLight);
+
+    const colliders = [];
+    const smallStones = []; // Leer (altes Geröllfeld entfernt; updatePhysics bleibt unverändert)
+
+    function addBoxCollider(cx, cz, width, depth) {
+      colliders.push({
+        minX: cx - width / 2,
+        maxX: cx + width / 2,
+        minZ: cz - depth / 2,
+        maxZ: cz + depth / 2
+      });
+    }
+
+    function buildWorld() {
+      // Sicherstellen, dass keine alten Collider aus früheren Läufen übrig bleiben
+      colliders.length = 0;
+      smallStones.length = 0;
+
+      leutkirchMap = createLeutkirchMap({
+        scene,
+        hemiLight,
+        dirLight,
+        gltfLoader,
+        addBoxCollider
+      });
+      window.__wichtelMap = leutkirchMap;
+    }
+
+    /* =====================================================================
+       E. INTERAKTIVE STATIONEN & PARTIKEL-SYSTEM (STAUB / LANDUNG / TURBO)
+       ===================================================================== */
+    const stationVisuals = [];
+
+    function createLabelSprite(text, accentHex) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(12, 18, 488, 92, 24);
+      ctx.fill();
+      ctx.strokeStyle = '#' + accentHex.toString(16).padStart(6, '0');
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 256, 65);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+      sprite.scale.set(8.2, 2.05, 1);
+      return sprite;
+    }
+
+    function buildStations() {
+      STATIONS.forEach((st) => {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(st.radius - 0.38, st.radius, 40),
+          new THREE.MeshBasicMaterial({ color: st.color, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(st.x, 0.06, st.z);
+        scene.add(ring);
+
+        const fill = new THREE.Mesh(
+          new THREE.CircleGeometry(st.radius - 0.38, 36),
+          new THREE.MeshBasicMaterial({ color: st.color, transparent: true, opacity: 0.14 })
+        );
+        fill.rotation.x = -Math.PI / 2;
+        fill.position.set(st.x, 0.05, st.z);
+        scene.add(fill);
+
+        const label = createLabelSprite(st.shortLabel, st.color);
+        label.position.set(st.x, 5.2, st.z);
+        scene.add(label);
+
+        stationVisuals.push({ station: st, ring, label, baseY: 5.2 });
+      });
+    }
+
+    // Leichtgewichtiges Partikel-System für Staub, Landung & Turbo-Flammen
+    const particles = [];
+    const particleGeo = new THREE.BoxGeometry(0.35, 0.35, 0.35);
+
+    function spawnParticle(x, y, z, vx, vy, vz, colorHex, life = 0.55, scale = 1.0) {
+      if (particles.length > 140) return;
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85 });
+      const mesh = new THREE.Mesh(particleGeo, mat);
+      mesh.position.set(x, y, z);
+      mesh.scale.setScalar(scale);
+      scene.add(mesh);
+      particles.push({ mesh, vx, vy, vz, life, maxLife: life });
+    }
+
+    function spawnLandingBurst(x, y, z, intensity) {
+      const count = Math.min(22, Math.floor(8 + intensity * 1.4));
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 2 + Math.random() * 5;
+        spawnParticle(
+          x + (Math.random() - 0.5) * 1.8,
+          y + 0.3,
+          z + (Math.random() - 0.5) * 2.5,
+          Math.cos(a) * spd,
+          1.5 + Math.random() * 3.5,
+          Math.sin(a) * spd,
+          0xd6d3d1,
+          0.6 + Math.random() * 0.35,
+          1.1 + Math.random() * 0.9
+        );
+      }
+    }
+
+    function updateParticles(dt) {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          p.mesh.material.dispose();
+          particles.splice(i, 1);
+          continue;
+        }
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.vy -= 4.5 * dt;
+        const ratio = p.life / p.maxLife;
+        p.mesh.material.opacity = ratio * 0.85;
+        p.mesh.scale.multiplyScalar(1 + dt * 1.2);
+      }
+    }
+
+    /* =====================================================================
+       F. FAHRZEUG-DUMMY, TURBO-FLAMME & AVATAR-INTEGRATION
+       ===================================================================== */
+    const carRoot = new THREE.Group();
+    const carBodyTilt = new THREE.Group();
+    carRoot.add(carBodyTilt);
+    scene.add(carRoot);
+
+    let wheelMeshes = [];
+    let frontWheelPivots = [];
+    let brakeLightMat = null;
+    let kittLedMeshes = [];
+    let exhaustFlameMesh = null;
+    let avatarMountGroup = new THREE.Group();
+    carBodyTilt.add(avatarMountGroup);
+
+    // GLTFLoader mit DRACOLoader für komprimierte .glb-Dateien
+    const gltfLoader = new GLTFLoader();
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+    gltfLoader.setDRACOLoader(dracoLoader);
+
+    const GLASS_NAME_REGEX = /(glass|glas|window|windshield|scheibe|light)/i;
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById('toast-box');
+      box.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    function setGlbLoading(visible, title = 'Lade 3D-Fahrzeug...', sub = 'Bitte kurz warten (Mesh & Texturen werden verarbeitet)') {
+      const overlay = document.getElementById('glb-loading-overlay');
+      document.getElementById('glb-loading-title').textContent = title;
+      document.getElementById('glb-loading-sub').textContent = sub;
+      overlay.classList.toggle('hidden', !visible);
+    }
+
+    /**
+     * Wendet den intelligenten Transparenz-Fix auf das geladene GLB-Fahrzeug an.
+     * Speichert Originalwerte in userData.__origAlpha, damit Live-Umschalten sauber funktioniert.
+     */
+    function applyGlbTransparencySettings() {
+      if (!GLB_CAR.modelRoot) return;
+      GLB_CAR.modelRoot.traverse((child) => {
+        if (!child.isMesh || !child.material) return;
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        mats.forEach((m) => {
+          if (!m.userData.__origAlpha) {
+            m.userData.__origAlpha = {
+              transparent: m.transparent,
+              depthWrite: m.depthWrite,
+              alphaTest: m.alphaTest,
+              opacity: m.opacity
+            };
+          }
+          const orig = m.userData.__origAlpha;
+          const isGlass = GLASS_NAME_REGEX.test(m.name || '') || GLASS_NAME_REGEX.test(child.name || '') || orig.opacity < 0.92;
+
+          if (GLB_CAR.forceOpaque) {
+            m.transparent = false;
+            m.depthWrite = true;
+            m.alphaTest = 0;
+            m.opacity = 1.0;
+          } else if (GLB_CAR.fixTransparency) {
+            if (isGlass) {
+              m.transparent = orig.transparent;
+              m.depthWrite = orig.depthWrite;
+              m.alphaTest = orig.alphaTest;
+              m.opacity = orig.opacity;
+            } else {
+              m.transparent = false;
+              m.depthWrite = true;
+              m.alphaTest = 0;
+              m.opacity = 1.0;
+            }
+          } else {
+            m.transparent = orig.transparent;
+            m.depthWrite = orig.depthWrite;
+            m.alphaTest = orig.alphaTest;
+            m.opacity = orig.opacity;
+          }
+          m.needsUpdate = true;
+        });
+      });
+    }
+
+    function applyGlbTransforms() {
+      if (!GLB_CAR.adjustGroup) return;
+      GLB_CAR.adjustGroup.rotation.y = THREE.MathUtils.degToRad(GLB_CAR.rotYDeg);
+      GLB_CAR.adjustGroup.scale.setScalar(GLB_CAR.scaleMult);
+      GLB_CAR.adjustGroup.position.y = GLB_CAR.offsetY;
+
+      document.getElementById('glb-scale-val').textContent = `${GLB_CAR.scaleMult.toFixed(2)}x`;
+      document.getElementById('glb-offset-val').textContent = `${GLB_CAR.offsetY.toFixed(2)} m`;
+    }
+
+    function updateGlbStatusUI(customHint = null) {
+      const loginBox = document.getElementById('login-glb-box');
+      const loginDot = document.getElementById('login-glb-dot');
+      const loginStatus = document.getElementById('login-glb-status');
+      const loginToggleBtn = document.getElementById('login-glb-reset-btn');
+      const hudDot = document.getElementById('hud-glb-dot');
+      const hudStatus = document.getElementById('hud-glb-status');
+      const hudToggleBtn = document.getElementById('hud-glb-dummy-btn');
+      const activeVehicle = VEHICLES.find((v) => v.id === GAME_STATE.selectedVehicleId) || VEHICLES[0];
+
+      if (GLB_CAR.loaded && GLB_CAR.active) {
+        const displayName = getGlbDisplayName();
+        if (loginBox) loginBox.className = 'mt-3 p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-400/70 space-y-2.5 transition-colors';
+        loginDot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] shrink-0';
+        loginStatus.textContent = `Aktiv: ${displayName} (${GLB_CAR.fileName})`;
+        loginToggleBtn.textContent = 'Dummy nutzen';
+        loginToggleBtn.classList.remove('hidden');
+
+        hudDot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] shrink-0';
+        hudStatus.textContent = `3D: ${displayName}`;
+        hudToggleBtn.textContent = 'Zurück zu Dummy';
+        hudToggleBtn.disabled = false;
+        hudToggleBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+        document.getElementById('hud-vehicle-name').textContent = displayName;
+      } else if (GLB_CAR.loaded && !GLB_CAR.active) {
+        const displayName = getGlbDisplayName();
+        if (loginBox) loginBox.className = 'mt-3 p-3.5 rounded-xl bg-slate-900/75 border border-slate-700/80 space-y-2.5 transition-colors';
+        loginDot.className = 'w-2 h-2 rounded-full bg-sky-400 shrink-0';
+        loginStatus.textContent = `Bereit (Dummy aktiv): ${displayName}`;
+        loginToggleBtn.textContent = '3D-GLB aktivieren';
+        loginToggleBtn.classList.remove('hidden');
+
+        hudDot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+        hudStatus.textContent = `Dummy: ${activeVehicle.name}`;
+        hudToggleBtn.textContent = '3D-GLB aktivieren';
+        hudToggleBtn.disabled = false;
+        hudToggleBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+        document.getElementById('hud-vehicle-name').textContent = activeVehicle.name;
+      } else {
+        if (loginBox) loginBox.className = 'mt-3 p-3.5 rounded-xl bg-slate-900/75 border border-red-500/30 space-y-2.5 transition-colors';
+        loginDot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+        loginStatus.textContent = customHint || 'Ziehe eine beliebige .glb-Datei ins Fenster oder wähle sie aus';
+        loginToggleBtn.classList.add('hidden');
+
+        hudDot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+        hudStatus.textContent = 'Dummy-Fahrzeug aktiv';
+        hudToggleBtn.textContent = 'Zurück zu Dummy';
+        hudToggleBtn.disabled = true;
+        hudToggleBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        document.getElementById('hud-vehicle-name').textContent = activeVehicle.name;
+      }
+    }
+
+    /**
+     * Normalisiert ein beliebiges 4-rädriges Fahrzeug-GLB auf 4,5 m Länge, zentriert X/Z,
+     * setzt Räder auf y = 0, aktiviert Schatten und ersetzt das aktive Dummy-Fahrzeug.
+     */
+    function mountLoadedCarGlb(gltfScene, fileName) {
+      gltfScene.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+        }
+      });
+
+      gltfScene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(gltfScene);
+      const size = box.getSize(new THREE.Vector3());
+      const maxHoriz = Math.max(size.x, size.z) || 1;
+      const scaleFactor = TARGET_CADDY_LENGTH / maxHoriz;
+
+      gltfScene.scale.setScalar(scaleFactor);
+      gltfScene.updateMatrixWorld(true);
+
+      const scaledBox = new THREE.Box3().setFromObject(gltfScene);
+      const center = scaledBox.getCenter(new THREE.Vector3());
+      gltfScene.position.x -= center.x;
+      gltfScene.position.z -= center.z;
+      gltfScene.position.y -= scaledBox.min.y;
+
+      const normalizedRoot = new THREE.Group();
+      normalizedRoot.add(gltfScene);
+
+      GLB_CAR.loaded = true;
+      GLB_CAR.active = true;
+      GLB_CAR.fileName = fileName;
+      GLB_CAR.modelRoot = normalizedRoot;
+
+      // Falls noch kein eigener Name eingetippt wurde, Dateiname (ohne .glb) als Vorschlag vorbelegen
+      if (!GLB_CAR.customName.trim()) {
+        const cleanName = fileName.replace(/\.(glb|gltf)$/i, '');
+        GLB_CAR.customName = cleanName;
+        const loginInput = document.getElementById('login-glb-name-input');
+        const hudInput = document.getElementById('hud-glb-name-input');
+        if (loginInput) loginInput.value = cleanName;
+        if (hudInput) hudInput.value = cleanName;
+      }
+
+      applyGlbTransparencySettings();
+
+      const activeVehicle = VEHICLES.find((v) => v.id === GAME_STATE.selectedVehicleId) || VEHICLES[0];
+      buildVehicleMesh(activeVehicle);
+      updateGlbStatusUI();
+
+      // Fahrzeug-Karten im Login-Menü aktualisieren
+      window.dispatchEvent(new CustomEvent('wichtel-refresh-cards'));
+      showToast(`✅ "${getGlbDisplayName()}" geladen & auf 4,5 m skaliert!`);
+    }
+
+    function loadCarGlbFromFile(file) {
+      if (!file) return;
+      const lower = file.name.toLowerCase();
+      if (!lower.endsWith('.glb') && !lower.endsWith('.gltf')) {
+        showToast('⚠️ Bitte eine .glb oder .gltf Datei wählen.');
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      setGlbLoading(true, `Lade ${file.name}...`, `${(file.size / (1024 * 1024)).toFixed(1)} MB werden geparst`);
+
+      gltfLoader.load(
+        url,
+        (gltf) => {
+          mountLoadedCarGlb(gltf.scene, file.name);
+          setGlbLoading(false);
+          URL.revokeObjectURL(url);
+        },
+        undefined,
+        (err) => {
+          console.error('Fehler beim Laden des Fahrzeug-GLB:', err);
+          setGlbLoading(false);
+          showToast('❌ Fehler beim Laden der GLB-Datei.');
+          URL.revokeObjectURL(url);
+        }
+      );
+    }
+
+    function tryAutoLoadCaddyGlb() {
+      const proto = window.location.protocol;
+      if (proto !== 'http:' && proto !== 'https:') {
+        updateGlbStatusUI('Ziehe eine beliebige .glb-Datei ins Fenster (lokaler Modus)');
+        return;
+      }
+      // Leiser Auto-Load-Versuch über http(s) / localhost (erst Root, dann Fallback assets/models/)
+      const candidates = [`./${DEFAULT_GLB_FILENAME}`, DEFAULT_GLB_FALLBACK_URL];
+      const tryNext = (idx) => {
+        if (idx >= candidates.length) {
+          updateGlbStatusUI('Ziehe eine beliebige .glb-Datei ins Fenster');
+          return;
+        }
+        const candidateUrl = candidates[idx];
+        fetch(candidateUrl, { method: 'HEAD' })
+          .then((res) => {
+            if (!res.ok) {
+              tryNext(idx + 1);
+              return;
+            }
+            setGlbLoading(true, `Auto-Load: ${DEFAULT_GLB_FILENAME}...`, 'Gefunden im Projektordner');
+            gltfLoader.load(
+              candidateUrl,
+              (gltf) => {
+                mountLoadedCarGlb(gltf.scene, DEFAULT_GLB_FILENAME);
+                setGlbLoading(false);
+              },
+              undefined,
+              () => {
+                setGlbLoading(false);
+                tryNext(idx + 1);
+              }
+            );
+          })
+          .catch(() => {
+            tryNext(idx + 1);
+          });
+      };
+      tryNext(0);
+    }
+
+    function buildVehicleMesh(vehicleConfig) {
+      while (carBodyTilt.children.length > 0) {
+        carBodyTilt.remove(carBodyTilt.children[0]);
+      }
+      avatarMountGroup = new THREE.Group();
+      carBodyTilt.add(avatarMountGroup);
+
+      wheelMeshes = [];
+      frontWheelPivots = [];
+      kittLedMeshes = [];
+      exhaustFlameMesh = null;
+      brakeLightMat = null;
+      GLB_CAR.adjustGroup = null;
+
+      const { w, h, l, cabinL, cabinH } = vehicleConfig.dimensions;
+
+      // Nur wenn ein 3D-Fahrzeug (.glb) geladen UND aktiv geschaltet ist, ersetzt es den Dummy
+      if (GLB_CAR.loaded && GLB_CAR.active && GLB_CAR.modelRoot) {
+        const adjustGroup = new THREE.Group();
+        adjustGroup.add(GLB_CAR.modelRoot);
+        carBodyTilt.add(adjustGroup);
+        GLB_CAR.adjustGroup = adjustGroup;
+        applyGlbTransforms();
+
+        // Turbo-Auspuff-Flamme am Heck des 4,5m-Caddys
+        const flameGeo = new THREE.ConeGeometry(0.24, 1.15, 8);
+        flameGeo.rotateX(-Math.PI / 2);
+        const flameMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9 });
+        exhaustFlameMesh = new THREE.Mesh(flameGeo, flameMat);
+        exhaustFlameMesh.position.set(0, 0.48, -TARGET_CADDY_LENGTH / 2 - 0.55);
+        exhaustFlameMesh.visible = false;
+        carBodyTilt.add(exhaustFlameMesh);
+
+        // Avatar über dem Dach positionieren
+        avatarMountGroup.position.set(0, 1.95, -0.2);
+        updateVehicleAvatarVisual();
+        return;
+      }
+
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: vehicleConfig.color,
+        roughness: 0.35,
+        metalness: 0.25
+      });
+
+      const lowerH = h * 0.52;
+      const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, l), bodyMat);
+      bodyMesh.position.y = 0.48 + lowerH / 2;
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      carBodyTilt.add(bodyMesh);
+
+      // Kabine / Überrollbügel
+      const cabinMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.88, cabinH, cabinL),
+        vehicleConfig.buggyStyle
+          ? new THREE.MeshStandardMaterial({ color: vehicleConfig.accent, roughness: 0.45 })
+          : bodyMat
+      );
+      cabinMesh.position.set(0, 0.48 + lowerH + cabinH / 2 - 0.04, -0.25);
+      cabinMesh.castShadow = true;
+      carBodyTilt.add(cabinMesh);
+
+      // Front- & Heckscheibe
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.7 });
+      const frontWindshield = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, cabinH * 0.7, 0.08), glassMat);
+      frontWindshield.position.set(0, 0.48 + lowerH + cabinH * 0.48, -0.25 + cabinL / 2 + 0.01);
+      carBodyTilt.add(frontWindshield);
+
+      const rearWindshield = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, cabinH * 0.66, 0.08), glassMat);
+      rearWindshield.position.set(0, 0.48 + lowerH + cabinH * 0.48, -0.25 - cabinL / 2 - 0.01);
+      carBodyTilt.add(rearWindshield);
+
+      // Scheinwerfer (vorne = +Z)
+      const headLightMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 0.95 });
+      [-w * 0.34, w * 0.34].forEach((hx) => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.2, 0.08), headLightMat);
+        hl.position.set(hx, 0.48 + lowerH * 0.55, l / 2 + 0.02);
+        carBodyTilt.add(hl);
+      });
+
+      // Bremslichter (hinten = -Z)
+      brakeLightMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0xef4444, emissiveIntensity: 0.25 });
+      [-w * 0.35, w * 0.35].forEach((bx) => {
+        const bl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.08), brakeLightMat);
+        bl.position.set(bx, 0.48 + lowerH * 0.58, -l / 2 - 0.02);
+        carBodyTilt.add(bl);
+      });
+
+      // Turbo-Auspuff-Flamme (hinten = -Z)
+      const flameGeo = new THREE.ConeGeometry(0.24, 1.15, 8);
+      flameGeo.rotateX(-Math.PI / 2);
+      const flameMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9 });
+      exhaustFlameMesh = new THREE.Mesh(flameGeo, flameMat);
+      exhaustFlameMesh.position.set(0, 0.52, -l / 2 - 0.65);
+      exhaustFlameMesh.visible = false;
+      carBodyTilt.add(exhaustFlameMesh);
+
+      // Fiat-KITT LED-Lauflicht
+      if (vehicleConfig.kittScanner) {
+        const ledCount = 7;
+        for (let i = 0; i < ledCount; i++) {
+          const ledMat = new THREE.MeshStandardMaterial({ color: 0x450a0a, emissive: 0xff0000, emissiveIntensity: 0.1 });
+          const led = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.09), ledMat);
+          led.position.set((i - (ledCount - 1) / 2) * 0.17, 0.48 + lowerH * 0.55, l / 2 + 0.03);
+          carBodyTilt.add(led);
+          kittLedMeshes.push(led);
+        }
+      }
+
+      // 4 Räder
+      const wheelRadius = vehicleConfig.buggyStyle ? 0.48 : 0.42;
+      const tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+      const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.6, roughness: 0.3 });
+      const wheelPositions = [
+        { x: -w / 2 - 0.06, z: l * 0.32, front: true },
+        { x: w / 2 + 0.06, z: l * 0.32, front: true },
+        { x: -w / 2 - 0.06, z: -l * 0.32, front: false },
+        { x: w / 2 + 0.06, z: -l * 0.32, front: false }
+      ];
+
+      wheelPositions.forEach((wp) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(wp.x, wheelRadius, wp.z);
+
+        const wheel = new THREE.Group();
+        const tire = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.32, 18), tireMat);
+        tire.rotation.z = Math.PI / 2;
+        tire.castShadow = true;
+        wheel.add(tire);
+
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius * 0.52, wheelRadius * 0.52, 0.34, 12), rimMat);
+        rim.rotation.z = Math.PI / 2;
+        wheel.add(rim);
+
+        pivot.add(wheel);
+        carBodyTilt.add(pivot);
+        wheelMeshes.push(wheel);
+        if (wp.front) frontWheelPivots.push(pivot);
+      });
+
+      avatarMountGroup.position.set(0, 0.48 + lowerH + cabinH + 0.12, -0.25);
+      updateVehicleAvatarVisual();
+    }
+
+    function updateVehicleAvatarVisual() {
+      while (avatarMountGroup.children.length > 0) {
+        avatarMountGroup.remove(avatarMountGroup.children[0]);
+      }
+
+      if (GAME_STATE.avatarType === 'glb' && GAME_STATE.avatarGlbUrl) {
+        gltfLoader.load(
+          GAME_STATE.avatarGlbUrl,
+          (gltf) => {
+            const model = gltf.scene;
+            const box = new THREE.Box3().setFromObject(model);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            model.scale.setScalar(1.45 / maxDim);
+            const scaledBox = new THREE.Box3().setFromObject(model);
+            model.position.y = -scaledBox.min.y;
+            avatarMountGroup.add(model);
+          },
+          undefined,
+          (err) => console.error('Fehler beim Laden der 3D-Avatar-Datei:', err)
+        );
+      } else {
+        const imgUrl = GAME_STATE.avatarType === 'image' && GAME_STATE.avatarImageUrl
+          ? GAME_STATE.avatarImageUrl
+          : PLACEHOLDER_AVATAR_SVG;
+        new THREE.TextureLoader().load(imgUrl, (tex) => {
+          const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+          sprite.scale.set(1.3, 1.3, 1);
+          sprite.position.y = 0.85;
+          avatarMountGroup.add(sprite);
+        });
+      }
+    }
+
+    /* =====================================================================
+       G. VERBESSERTE 3D-FAHR-, SPRUNG- & FEDERUNGSPHYSIK
+       ===================================================================== */
+    const carPhysics = {
+      x: MAP_CONFIG.spawn.x,
+      y: 0,
+      z: MAP_CONFIG.spawn.z,
+      vy: 0,
+      angle: MAP_CONFIG.spawn.angle, // Start auf der Marktstraße Richtung Rathaus
+      speed: 0,
+      steerAngle: 0,
+      pitch: 0,
+      roll: 0,
+      // Federung (Einfedern / Nachwippen)
+      suspOffset: 0,
+      suspVel: 0,
+      // Status
+      grounded: true,
+      surface: 'Asphalt',
+      wasOnRamp: false,
+      lastSlopePitch: 0,
+      // Sprung-Messung
+      airtime: 0,
+      jumpStartX: 0,
+      jumpStartZ: 0,
+      // Konstanten
+      radius: 1.55,
+      gravity: 19.5,
+      maxForward: 32.5,     // ~117 km/h normal
+      maxTurboForward: 39,  // ~140 km/h mit Turbo
+      maxReverse: -11,
+      accel: 22,
+      turboAccel: 34,
+      brakePower: 30,
+      friction: 6.2
+    };
+
+    function resetVehicle() {
+      carPhysics.x = MAP_CONFIG.spawn.x;
+      carPhysics.y = 0;
+      carPhysics.z = MAP_CONFIG.spawn.z;
+      carPhysics.vy = 0;
+      carPhysics.angle = MAP_CONFIG.spawn.angle;
+      carPhysics.speed = 0;
+      carPhysics.steerAngle = 0;
+      carPhysics.pitch = 0;
+      carPhysics.roll = 0;
+      carPhysics.suspOffset = 0;
+      carPhysics.suspVel = 0;
+      carPhysics.grounded = true;
+      carPhysics.airtime = 0;
+      carRoot.position.set(carPhysics.x, 0, carPhysics.z);
+      carRoot.rotation.y = carPhysics.angle;
+    }
+
+    function triggerCollisionFeedback() {
+      GAME_STATE.collisionTimer = 0.45;
+      document.getElementById('collision-badge').classList.remove('hidden');
+      document.getElementById('collision-vignette').style.borderColor = 'rgba(239, 68, 68, 0.75)';
+    }
+
+    function updatePhysics(dt) {
+      if (!GAME_STATE.isPlaying || GAME_STATE.modalOpen) {
+        carPhysics.speed *= Math.max(0, 1 - dt * 5);
+        return;
+      }
+
+      const { steer, throttle, brake, handbrake, turbo } = inputState;
+      const onGravel = carPhysics.grounded && carPhysics.surface === 'Geröllfeld';
+
+      // 1. Beschleunigung, Turbo & Bremsen (nur mit Bodenkontakt)
+      const isTurboActive = turbo && throttle > 0.1 && carPhysics.speed >= 0;
+      if (carPhysics.grounded) {
+        const currentAccel = isTurboActive ? carPhysics.turboAccel : carPhysics.accel;
+        const currentMax = isTurboActive ? carPhysics.maxTurboForward : carPhysics.maxForward;
+
+        if (throttle > 0.05) {
+          carPhysics.speed += throttle * currentAccel * (onGravel ? 0.85 : 1.0) * dt;
+        }
+        if (brake > 0.05) {
+          if (carPhysics.speed > 0.5) {
+            carPhysics.speed -= brake * carPhysics.brakePower * dt;
+          } else {
+            carPhysics.speed -= brake * (carPhysics.accel * 0.65) * dt;
+          }
+        }
+        if (handbrake) {
+          carPhysics.speed *= Math.max(0, 1 - dt * 3.8);
+        }
+
+        // Rollwiderstand (im Geröllfeld etwas höher)
+        const dragBase = onGravel ? carPhysics.friction * 1.45 : carPhysics.friction;
+        if (throttle <= 0.05 && brake <= 0.05) {
+          const drag = dragBase * dt;
+          if (Math.abs(carPhysics.speed) <= drag) carPhysics.speed = 0;
+          else carPhysics.speed -= Math.sign(carPhysics.speed) * drag;
+        }
+
+        carPhysics.speed = Math.max(carPhysics.maxReverse, Math.min(currentMax, carPhysics.speed));
+      } else {
+        // In der Luft minimaler Luftwiderstand
+        carPhysics.speed *= Math.max(0, 1 - dt * 0.12);
+      }
+
+      // 2. Lenkung (in der Luft stark reduziert)
+      const speedFactor = Math.min(1, Math.abs(carPhysics.speed) / 6.0);
+      const airControl = carPhysics.grounded ? 1.0 : 0.18;
+      const driftBoost = handbrake && carPhysics.grounded ? 1.4 : 1.0;
+      const reverseSign = carPhysics.speed >= -0.05 ? 1 : -1;
+      carPhysics.angle -= steer * 2.3 * speedFactor * driftBoost * airControl * reverseSign * dt;
+      carPhysics.steerAngle = THREE.MathUtils.lerp(carPhysics.steerAngle, -steer * 0.45, Math.min(1, dt * 12));
+
+      // 3. Horizontale Bewegung
+      const forwardX = Math.sin(carPhysics.angle);
+      const forwardZ = Math.cos(carPhysics.angle);
+      carPhysics.x += forwardX * carPhysics.speed * dt;
+      carPhysics.z += forwardZ * carPhysics.speed * dt;
+
+      // 4. Kollisionsprüfung (Wände, Bäume, Kisten, Kuh, große Felsen)
+      let collided = false;
+      for (const box of colliders) {
+        const closestX = Math.max(box.minX, Math.min(carPhysics.x, box.maxX));
+        const closestZ = Math.max(box.minZ, Math.min(carPhysics.z, box.maxZ));
+        const dx = carPhysics.x - closestX;
+        const dz = carPhysics.z - closestZ;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq < carPhysics.radius * carPhysics.radius) {
+          const dist = Math.sqrt(distSq) || 0.0001;
+          const overlap = carPhysics.radius - dist;
+          carPhysics.x += (dx / dist) * overlap;
+          carPhysics.z += (dz / dist) * overlap;
+          if (Math.abs(carPhysics.speed) > 2.5) collided = true;
+          carPhysics.speed *= -0.25;
+        }
+      }
+      if (collided) triggerCollisionFeedback();
+
+      // 5. Vertikale Physik (Schanzen-Absprung, Schwerkraft, Landung)
+      const ground = getGroundInfo(carPhysics.x, carPhysics.z);
+      const prevGrounded = carPhysics.grounded;
+
+      // Lokale Steigung entlang der Fahrzeug-Fahrtrichtung berechnen
+      const aheadGround = getGroundInfo(carPhysics.x + forwardX * 0.8, carPhysics.z + forwardZ * 0.8);
+      const slopeDiff = aheadGround.height - ground.height;
+      const localSlopeAngle = Math.atan2(slopeDiff, 0.8);
+
+      if (carPhysics.grounded) {
+        // Prüfen, ob wir gerade über die Schanzenkante geschossen sind!
+        if (carPhysics.wasOnRamp && !ground.isRamp && carPhysics.y > ground.height + 0.35) {
+          carPhysics.grounded = false;
+          // Vertikale Absprung-Geschwindigkeit aus Geschwindigkeit & Rampenneigung
+          const launchSlope = Math.max(0.24, carPhysics.lastSlopePitch);
+          carPhysics.vy = Math.max(2.5, carPhysics.speed * Math.sin(launchSlope) * 1.15);
+          carPhysics.airtime = 0;
+          carPhysics.jumpStartX = carPhysics.x;
+          carPhysics.jumpStartZ = carPhysics.z;
+        } else {
+          // Bodenkontakt halten
+          carPhysics.y = ground.height;
+          carPhysics.vy = 0;
+          carPhysics.surface = ground.surface;
+          carPhysics.wasOnRamp = ground.isRamp;
+          if (ground.isRamp && slopeDiff > 0) {
+            carPhysics.lastSlopePitch = Math.atan2(slopeDiff, 0.8);
+          }
+        }
+      }
+
+      if (!carPhysics.grounded) {
+        // Flugphase mit Schwerkraft
+        carPhysics.vy -= carPhysics.gravity * dt;
+        carPhysics.y += carPhysics.vy * dt;
+        carPhysics.airtime += dt;
+        carPhysics.surface = 'IN DER LUFT!';
+
+        // Live-Weite während des Fluges aktualisieren
+        const curDist = Math.hypot(carPhysics.x - carPhysics.jumpStartX, carPhysics.z - carPhysics.jumpStartZ);
+        GAME_STATE.lastJumpDist = curDist;
+        GAME_STATE.lastAirtime = carPhysics.airtime;
+
+        // Landung prüfen
+        if (carPhysics.y <= ground.height) {
+          const impactSpeed = Math.abs(carPhysics.vy);
+          carPhysics.y = ground.height;
+          carPhysics.vy = 0;
+          carPhysics.grounded = true;
+          carPhysics.wasOnRamp = ground.isRamp;
+          carPhysics.surface = ground.surface;
+
+          // Federungs-Einfedern & Staubwolke beim Aufprall
+          carPhysics.suspVel -= Math.min(8.5, impactSpeed * 0.65);
+          spawnLandingBurst(carPhysics.x, carPhysics.y, carPhysics.z, impactSpeed);
+
+          // Rekord speichern (ab 0.25s Airtime)
+          if (carPhysics.airtime > 0.25 && curDist > GAME_STATE.bestJumpDist) {
+            GAME_STATE.bestJumpDist = curDist;
+          }
+        }
+      }
+
+      // 6. Geröllfeld-Steine (Hoppeln, Karosserie-Wackeln, Staub)
+      if (carPhysics.grounded && ground.surface === 'Geröllfeld' && Math.abs(carPhysics.speed) > 2.0) {
+        for (let i = 0; i < smallStones.length; i++) {
+          const s = smallStones[i];
+          const dx = carPhysics.x - s.x;
+          const dz = carPhysics.z - s.z;
+          const hitR = carPhysics.radius * 0.72 + s.r;
+          if (dx * dx + dz * dz < hitR * hitR) {
+            // Spürbarer vertikaler Stoß & kurzes Wackeln
+            carPhysics.suspVel += (Math.random() > 0.35 ? 2.4 : -2.0);
+            carPhysics.roll += (Math.random() - 0.5) * 0.12;
+            carPhysics.pitch += (Math.random() - 0.5) * 0.08;
+            carPhysics.speed *= 0.992;
+
+            if (Math.random() < 0.35) {
+              spawnParticle(
+                carPhysics.x + (Math.random() - 0.5) * 1.4,
+                carPhysics.y + 0.2,
+                carPhysics.z + (Math.random() - 0.5) * 1.4,
+                (Math.random() - 0.5) * 2,
+                1.5 + Math.random() * 1.8,
+                (Math.random() - 0.5) * 2,
+                0xa8a29e,
+                0.45,
+                0.85
+              );
+            }
+          }
+        }
+      }
+
+      // 7. Federungs-Simulation (gedämpfte Feder)
+      const springK = 55;
+      const damperC = 9.5;
+      const suspForce = -springK * carPhysics.suspOffset - damperC * carPhysics.suspVel;
+      carPhysics.suspVel += suspForce * dt;
+      carPhysics.suspOffset += carPhysics.suspVel * dt;
+      carPhysics.suspOffset = Math.max(-0.38, Math.min(0.38, carPhysics.suspOffset));
+
+      // 8. Karosserie-Neigung (Pitch & Roll)
+      let targetPitch = 0;
+      let targetRoll = steer * speedFactor * (handbrake ? 0.13 : 0.07);
+
+      if (carPhysics.grounded) {
+        // Exakt der Rampen- bzw. Gelände-Steigung folgen
+        targetPitch = -localSlopeAngle;
+        if (brake > 0.1) targetPitch += 0.045;
+        if (throttle > 0.1) targetPitch -= (isTurboActive ? 0.065 : 0.03);
+
+        // Querneigung im Geröllfeld aus Gelände-Normale
+        if (ground.surface === 'Geröllfeld') {
+          const rightX = Math.cos(carPhysics.angle);
+          const rightZ = -Math.sin(carPhysics.angle);
+          const sideSlope = ground.normal.x * rightX + ground.normal.z * rightZ;
+          targetRoll += sideSlope * 0.75;
+        }
+      } else {
+        // In der Luft: Nase neigt sich realistisch mit der Flugbahn (vy / speed)
+        const flightAngle = Math.atan2(carPhysics.vy, Math.max(8, Math.abs(carPhysics.speed)));
+        targetPitch = -THREE.MathUtils.clamp(flightAngle * 0.85, -0.42, 0.48);
+        targetRoll *= 0.35;
+      }
+
+      carPhysics.pitch = THREE.MathUtils.lerp(carPhysics.pitch, targetPitch, Math.min(1, dt * 9));
+      carPhysics.roll = THREE.MathUtils.lerp(carPhysics.roll, targetRoll, Math.min(1, dt * 10));
+
+      // 9. Transformation auf 3D-Fahrzeug anwenden
+      carRoot.position.set(carPhysics.x, carPhysics.y + carPhysics.suspOffset, carPhysics.z);
+      carRoot.rotation.y = carPhysics.angle;
+      carBodyTilt.rotation.x = carPhysics.pitch;
+      carBodyTilt.rotation.z = carPhysics.roll;
+
+      // Räder drehen & vorne einlenken
+      const wheelRotDelta = (carPhysics.speed * dt) / 0.42;
+      wheelMeshes.forEach((w) => { w.rotation.x += wheelRotDelta; });
+      frontWheelPivots.forEach((p) => { p.rotation.y = carPhysics.steerAngle; });
+
+      // Bremslichter & Turbo-Flamme
+      if (brakeLightMat) {
+        brakeLightMat.emissiveIntensity = (brake > 0.1 || handbrake) ? 2.5 : 0.25;
+      }
+      if (exhaustFlameMesh) {
+        exhaustFlameMesh.visible = isTurboActive && carPhysics.grounded;
+        if (exhaustFlameMesh.visible) {
+          exhaustFlameMesh.scale.set(
+            0.85 + Math.random() * 0.35,
+            0.85 + Math.random() * 0.35,
+            0.8 + Math.random() * 0.6
+          );
+          if (Math.random() < 0.45) {
+            spawnParticle(
+              carPhysics.x - forwardX * 2.4,
+              carPhysics.y + 0.45,
+              carPhysics.z - forwardZ * 2.4,
+              (Math.random() - 0.5) * 1.5,
+              0.5 + Math.random(),
+              (Math.random() - 0.5) * 1.5,
+              0xfb923c,
+              0.25,
+              0.65
+            );
+          }
+        }
+      }
+    }
+
+    /* =====================================================================
+       H. DYNAMISCHE KAMERA, STATION-TRIGGER & HUD-UPDATES
+       ===================================================================== */
+    const camTargetPos = new THREE.Vector3();
+    const camLookAt = new THREE.Vector3();
+
+    function toggleCameraMode() {
+      GAME_STATE.cameraMode = GAME_STATE.cameraMode === 'chase' ? 'topdown' : 'chase';
+      document.getElementById('camera-mode-label').textContent =
+        GAME_STATE.cameraMode === 'chase' ? 'Verfolger' : 'Vogelperspektive';
+    }
+
+    function updateCamera(dt) {
+      if (GAME_STATE.cameraMode === 'chase') {
+        const speedRatio = Math.min(1, Math.abs(carPhysics.speed) / carPhysics.maxTurboForward);
+        const airZoom = carPhysics.grounded ? 0 : 4.2;
+        const backDist = 10.5 + speedRatio * 3.5 + airZoom;
+        const height = 4.6 + speedRatio * 1.1 + (carPhysics.grounded ? 0 : 2.2);
+
+        camTargetPos.set(
+          carPhysics.x - Math.sin(carPhysics.angle) * backDist,
+          carPhysics.y + height,
+          carPhysics.z - Math.cos(carPhysics.angle) * backDist
+        );
+        camLookAt.set(
+          carPhysics.x + Math.sin(carPhysics.angle) * 4.0,
+          carPhysics.y + 1.5,
+          carPhysics.z + Math.cos(carPhysics.angle) * 4.0
+        );
+      } else {
+        camTargetPos.set(carPhysics.x, carPhysics.y + 42, carPhysics.z + 14);
+        camLookAt.set(carPhysics.x, carPhysics.y, carPhysics.z);
+      }
+
+      camera.position.lerp(camTargetPos, Math.min(1, dt * 6.0));
+      camera.lookAt(camLookAt);
+    }
+
+    function snapCameraToCar() {
+      updateCamera(1.0);
+    }
+
+    function checkStationTriggers(elapsed) {
+      let found = null;
+      for (const item of stationVisuals) {
+        item.label.position.y = item.baseY + Math.sin(elapsed * 2.2 + item.station.x) * 0.25;
+        const dx = carPhysics.x - item.station.x;
+        const dz = carPhysics.z - item.station.z;
+        if (dx * dx + dz * dz <= item.station.radius * item.station.radius && carPhysics.grounded) {
+          found = item.station;
+          item.ring.material.opacity = 1.0;
+        } else {
+          item.ring.material.opacity = 0.65;
+        }
+      }
+
+      GAME_STATE.activeStation = found;
+      const banner = document.getElementById('station-banner');
+      if (found && GAME_STATE.isPlaying && !GAME_STATE.modalOpen) {
+        document.getElementById('station-banner-title').textContent = found.title;
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function handleInteractTrigger() {
+      if (GAME_STATE.modalOpen) {
+        closeStationModal();
+        return;
+      }
+      if (GAME_STATE.activeStation) {
+        openStationModal(GAME_STATE.activeStation);
+      }
+    }
+
+    function openStationModal(station) {
+      GAME_STATE.modalOpen = true;
+      document.getElementById('modal-station-title').textContent = station.title;
+      document.getElementById('modal-station-desc').textContent = station.desc;
+      document.getElementById('station-modal').classList.remove('hidden');
+      document.getElementById('station-banner').classList.add('hidden');
+    }
+
+    function closeStationModal() {
+      GAME_STATE.modalOpen = false;
+      document.getElementById('station-modal').classList.add('hidden');
+    }
+
+    function updateGamepadStatusUI() {
+      const dot = document.getElementById('gamepad-dot');
+      const label = document.getElementById('gamepad-label');
+      if (inputState.gamepadConnected) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]';
+        label.textContent = 'Verbunden';
+        label.className = 'text-emerald-400';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        label.textContent = 'Getrennt';
+        label.className = 'text-slate-400';
+      }
+    }
+
+    function updateHUD(dt) {
+      const kmh = Math.round(Math.abs(carPhysics.speed) * 3.6);
+      document.getElementById('hud-speed').textContent = kmh;
+
+      const gearEl = document.getElementById('hud-gear');
+      if (carPhysics.speed > 0.4) {
+        gearEl.textContent = inputState.turbo ? 'T' : 'D';
+        gearEl.className = inputState.turbo ? 'text-lg font-bold text-orange-400' : 'text-lg font-bold text-emerald-400';
+      } else if (carPhysics.speed < -0.4) {
+        gearEl.textContent = 'R';
+        gearEl.className = 'text-lg font-bold text-amber-400';
+      } else {
+        gearEl.textContent = 'N';
+        gearEl.className = 'text-lg font-bold text-slate-400';
+      }
+
+      // Untergrund-Indikator
+      const surfEl = document.getElementById('hud-surface');
+      surfEl.textContent = carPhysics.surface;
+      if (carPhysics.surface === 'IN DER LUFT!') {
+        surfEl.className = 'text-xs font-black uppercase tracking-wide text-amber-400';
+      } else if (carPhysics.surface === 'Wiese') {
+        surfEl.className = 'text-xs font-extrabold uppercase tracking-wide text-emerald-400';
+      } else if (carPhysics.surface === 'Stadtbach') {
+        surfEl.className = 'text-xs font-extrabold uppercase tracking-wide text-cyan-300';
+      } else if (carPhysics.surface === 'Pflaster') {
+        surfEl.className = 'text-xs font-extrabold uppercase tracking-wide text-stone-300';
+      } else if (carPhysics.surface.includes('Schanze') || carPhysics.surface.includes('Rampe')) {
+        surfEl.className = 'text-xs font-extrabold uppercase tracking-wide text-rose-400';
+      } else {
+        surfEl.className = 'text-xs font-extrabold uppercase tracking-wide text-sky-300';
+      }
+
+      // Live-Sprunganzeige
+      document.getElementById('hud-jump-dist').textContent = `${GAME_STATE.lastJumpDist.toFixed(1)} m`;
+      document.getElementById('hud-jump-air').textContent = `${GAME_STATE.lastAirtime.toFixed(2)} s`;
+      document.getElementById('hud-jump-best').textContent = `${GAME_STATE.bestJumpDist.toFixed(1)} m`;
+
+      // Controller Live-Balken
+      const barSteer = document.getElementById('bar-steer');
+      const steerPct = Math.abs(inputState.steer) * 50;
+      if (inputState.steer >= 0) {
+        barSteer.style.left = '50%';
+        barSteer.style.width = `${steerPct}%`;
+      } else {
+        barSteer.style.left = `${50 - steerPct}%`;
+        barSteer.style.width = `${steerPct}%`;
+      }
+      document.getElementById('bar-throttle').style.width = `${Math.round(inputState.throttle * 100)}%`;
+      document.getElementById('bar-brake').style.width = `${Math.round(inputState.brake * 100)}%`;
+
+      if (GAME_STATE.collisionTimer > 0) {
+        GAME_STATE.collisionTimer -= dt;
+        if (GAME_STATE.collisionTimer <= 0) {
+          document.getElementById('collision-badge').classList.add('hidden');
+          document.getElementById('collision-vignette').style.borderColor = 'rgba(239, 68, 68, 0)';
+        }
+      }
+    }
+
+    /* =====================================================================
+       I. LOGIN-UI & EVENT-BINDINGS
+       ===================================================================== */
+    function initLoginUI() {
+      const grid = document.getElementById('vehicle-grid');
+      const nameInput = document.getElementById('player-name-input');
+      const previewImg = document.getElementById('avatar-preview-img');
+      const preview3d = document.getElementById('avatar-preview-3d');
+      const fileInput = document.getElementById('avatar-file-input');
+      const statusText = document.getElementById('avatar-status-text');
+      const clearBtn = document.getElementById('avatar-clear-btn');
+
+      previewImg.src = PLACEHOLDER_AVATAR_SVG;
+
+      function renderVehicleCards() {
+        grid.innerHTML = '';
+        const isGlbActive = GLB_CAR.loaded && GLB_CAR.active;
+        VEHICLES.forEach((v) => {
+          const card = document.createElement('button');
+          card.type = 'button';
+          const isSelected = !isGlbActive && v.id === GAME_STATE.selectedVehicleId;
+          card.className = `vehicle-card text-left p-3.5 rounded-xl border border-slate-700/80 bg-slate-900/60 hover:bg-slate-800/80 flex items-center gap-3.5 cursor-pointer ${isSelected ? 'selected' : ''}`;
+          const hex = '#' + v.color.toString(16).padStart(6, '0');
+          card.innerHTML = `
+            <div class="w-10 h-10 rounded-lg shrink-0 border border-white/15 flex items-center justify-center" style="background:${hex}">
+              ${v.kittScanner ? '<span class="w-6 h-1.5 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></span>' : ''}
+            </div>
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-white truncate">${v.name}</div>
+              <div class="text-xs text-slate-400 truncate">${v.subtitle}</div>
+            </div>
+          `;
+          card.addEventListener('click', () => {
+            // Klick auf eine Dummy-Karte schaltet automatisch vom GLB zurück auf das gewählte Dummy-Fahrzeug
+            GLB_CAR.active = false;
+            GAME_STATE.selectedVehicleId = v.id;
+            if (!nameInput.value.trim()) nameInput.placeholder = v.defaultDriver;
+            buildVehicleMesh(v);
+            updateGlbStatusUI();
+            renderVehicleCards();
+          });
+          grid.appendChild(card);
+        });
+      }
+
+      renderVehicleCards();
+      window.addEventListener('wichtel-refresh-cards', renderVehicleCards);
+
+      // Hybrid-GLB Upload & Drag-and-Drop Events
+      const glbInput = document.getElementById('glb-file-input');
+      const triggerGlbPick = () => glbInput.click();
+      document.getElementById('login-glb-upload-btn').addEventListener('click', triggerGlbPick);
+      document.getElementById('hud-glb-upload-btn').addEventListener('click', triggerGlbPick);
+
+      glbInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          loadCarGlbFromFile(e.target.files[0]);
+          glbInput.value = '';
+        }
+      });
+
+      const toggleGlbVsDummy = () => {
+        if (!GLB_CAR.loaded) return;
+        GLB_CAR.active = !GLB_CAR.active;
+        const vehicle = VEHICLES.find((v) => v.id === GAME_STATE.selectedVehicleId) || VEHICLES[0];
+        buildVehicleMesh(vehicle);
+        updateGlbStatusUI();
+        renderVehicleCards();
+        if (GLB_CAR.active) {
+          showToast(`✨ 3D-Modell "${getGlbDisplayName()}" aktiviert`);
+        } else {
+          showToast(`🚗 Zurück zum Dummy (${vehicle.name})`);
+        }
+      };
+      document.getElementById('login-glb-reset-btn').addEventListener('click', toggleGlbVsDummy);
+      document.getElementById('hud-glb-dummy-btn').addEventListener('click', toggleGlbVsDummy);
+
+      // Freie Namensvergabe für das geladene GLB-Fahrzeug (Login & HUD synchron halten)
+      const loginGlbNameInput = document.getElementById('login-glb-name-input');
+      const hudGlbNameInput = document.getElementById('hud-glb-name-input');
+      const syncGlbName = (val, sourceEl) => {
+        GLB_CAR.customName = val;
+        if (sourceEl !== loginGlbNameInput) loginGlbNameInput.value = val;
+        if (sourceEl !== hudGlbNameInput) hudGlbNameInput.value = val;
+        updateGlbStatusUI();
+      };
+      loginGlbNameInput.addEventListener('input', (e) => syncGlbName(e.target.value, loginGlbNameInput));
+      hudGlbNameInput.addEventListener('input', (e) => syncGlbName(e.target.value, hudGlbNameInput));
+
+      // Globales Drag-and-Drop (Startmenü & während der Fahrt)
+      const dropOverlay = document.getElementById('glb-drop-overlay');
+      let dragDepth = 0;
+      window.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        dragDepth++;
+        dropOverlay.classList.remove('hidden');
+      });
+      window.addEventListener('dragover', (e) => e.preventDefault());
+      window.addEventListener('dragleave', () => {
+        dragDepth--;
+        if (dragDepth <= 0) {
+          dragDepth = 0;
+          dropOverlay.classList.add('hidden');
+        }
+      });
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        dropOverlay.classList.add('hidden');
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          loadCarGlbFromFile(e.dataTransfer.files[0]);
+        }
+      });
+
+      // Einklappbares GLB-Tuning-Panel im HUD
+      const glbPanelBody = document.getElementById('glb-panel-body');
+      const glbChevron = document.getElementById('glb-panel-chevron');
+      document.getElementById('glb-panel-toggle').addEventListener('click', () => {
+        const isHidden = glbPanelBody.classList.toggle('hidden');
+        glbChevron.textContent = isHidden ? 'Tuning ▾' : 'Einklappen ▴';
+      });
+
+      document.querySelectorAll('.glb-rot-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          GLB_CAR.rotYDeg = Number(btn.dataset.deg);
+          document.querySelectorAll('.glb-rot-btn').forEach((b) => {
+            const active = Number(b.dataset.deg) === GLB_CAR.rotYDeg;
+            b.className = active
+              ? 'glb-rot-btn py-1.5 rounded-lg text-[11px] font-bold bg-red-500 text-white cursor-pointer'
+              : 'glb-rot-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer';
+          });
+          applyGlbTransforms();
+        });
+      });
+
+      const scaleSlider = document.getElementById('glb-scale-slider');
+      scaleSlider.addEventListener('input', (e) => {
+        GLB_CAR.scaleMult = parseFloat(e.target.value);
+        applyGlbTransforms();
+      });
+      document.getElementById('glb-scale-reset').addEventListener('click', () => {
+        GLB_CAR.scaleMult = 1.0;
+        scaleSlider.value = '1.0';
+        applyGlbTransforms();
+      });
+
+      document.getElementById('glb-offset-slider').addEventListener('input', (e) => {
+        GLB_CAR.offsetY = parseFloat(e.target.value);
+        applyGlbTransforms();
+      });
+
+      document.getElementById('glb-fix-trans').addEventListener('change', (e) => {
+        GLB_CAR.fixTransparency = e.target.checked;
+        applyGlbTransparencySettings();
+      });
+
+      document.getElementById('glb-force-opaque').addEventListener('change', (e) => {
+        GLB_CAR.forceOpaque = e.target.checked;
+        applyGlbTransparencySettings();
+      });
+
+      document.getElementById('glb-copy-json-btn').addEventListener('click', () => {
+        const jsonText = JSON.stringify({
+          customName: getGlbDisplayName(),
+          file: GLB_CAR.fileName || DEFAULT_GLB_FILENAME,
+          rotationYDeg: GLB_CAR.rotYDeg,
+          scaleMultiplier: GLB_CAR.scaleMult,
+          groundOffsetY: GLB_CAR.offsetY,
+          fixTransparency: GLB_CAR.fixTransparency,
+          forceOpaque: GLB_CAR.forceOpaque
+        }, null, 2);
+        const ta = document.createElement('textarea');
+        ta.value = jsonText;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('📋 GLB-Tuning als JSON kopiert!');
+        } catch (err) {
+          showToast('⚠️ Kopieren fehlgeschlagen.');
+        }
+        document.body.removeChild(ta);
+      });
+
+      document.getElementById('avatar-upload-btn').addEventListener('click', () => fileInput.click());
+
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const lower = file.name.toLowerCase();
+        const objectUrl = URL.createObjectURL(file);
+
+        if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+          GAME_STATE.avatarType = 'glb';
+          GAME_STATE.avatarGlbUrl = objectUrl;
+          GAME_STATE.avatarImageUrl = null;
+          previewImg.classList.add('hidden');
+          preview3d.classList.remove('hidden');
+          statusText.textContent = `3D-Avatar: ${file.name}`;
+        } else {
+          GAME_STATE.avatarType = 'image';
+          GAME_STATE.avatarImageUrl = objectUrl;
+          GAME_STATE.avatarGlbUrl = null;
+          previewImg.src = objectUrl;
+          previewImg.classList.remove('hidden');
+          preview3d.classList.add('hidden');
+          statusText.textContent = `Bild: ${file.name}`;
+        }
+        clearBtn.classList.remove('hidden');
+      });
+
+      clearBtn.addEventListener('click', () => {
+        GAME_STATE.avatarType = 'placeholder';
+        GAME_STATE.avatarImageUrl = null;
+        GAME_STATE.avatarGlbUrl = null;
+        fileInput.value = '';
+        previewImg.src = PLACEHOLDER_AVATAR_SVG;
+        previewImg.classList.remove('hidden');
+        preview3d.classList.add('hidden');
+        statusText.textContent = 'Standard-Platzhalter aktiv';
+        clearBtn.classList.add('hidden');
+      });
+
+      document.getElementById('start-drive-btn').addEventListener('click', () => {
+        const vehicle = VEHICLES.find((v) => v.id === GAME_STATE.selectedVehicleId) || VEHICLES[0];
+        GAME_STATE.playerName = nameInput.value.trim() || vehicle.defaultDriver;
+
+        document.getElementById('hud-player-name').textContent = GAME_STATE.playerName;
+        document.getElementById('hud-vehicle-name').textContent =
+          (GLB_CAR.loaded && GLB_CAR.active) ? getGlbDisplayName() : vehicle.name;
+        const hudImg = document.getElementById('hud-avatar-img');
+        const hud3d = document.getElementById('hud-avatar-3d');
+        if (GAME_STATE.avatarType === 'glb') {
+          hudImg.classList.add('hidden');
+          hud3d.classList.remove('hidden');
+        } else {
+          hudImg.src = GAME_STATE.avatarType === 'image' && GAME_STATE.avatarImageUrl
+            ? GAME_STATE.avatarImageUrl
+            : PLACEHOLDER_AVATAR_SVG;
+          hudImg.classList.remove('hidden');
+          hud3d.classList.add('hidden');
+        }
+
+        buildVehicleMesh(vehicle);
+        GAME_STATE.isPlaying = true;
+        document.getElementById('login-overlay').classList.add('hidden');
+        document.getElementById('hud-container').classList.remove('hidden');
+      });
+
+      document.getElementById('switch-player-btn').addEventListener('click', () => {
+        if (mapEditor && mapEditor.isActive) mapEditor.toggleEditor(false);
+        GAME_STATE.isPlaying = false;
+        closeStationModal();
+        document.getElementById('hud-container').classList.add('hidden');
+        document.getElementById('login-overlay').classList.remove('hidden');
+      });
+
+      document.getElementById('editor-toggle-btn').addEventListener('click', () => {
+        if (mapEditor) mapEditor.toggleEditor();
+      });
+      document.getElementById('camera-toggle-btn').addEventListener('click', toggleCameraMode);
+      document.getElementById('reset-car-btn').addEventListener('click', resetVehicle);
+      document.getElementById('modal-close-btn').addEventListener('click', closeStationModal);
+      document.getElementById('modal-close-x').addEventListener('click', closeStationModal);
+    }
+
+    /* =====================================================================
+       J. ANIMATION-LOOP & INITIALISIERUNG
+       ===================================================================== */
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      const editorActive = Boolean(mapEditor && mapEditor.isActive);
+      if (editorActive) {
+        mapEditor.updateEditorCamera(dt);
+        if (leutkirchMap) leutkirchMap.update(dt, elapsed);
+        mapEditor.updateGameplay(dt, elapsed, false);
+      } else {
+        readInputs();
+        updatePhysics(dt);
+        updateParticles(dt);
+        if (leutkirchMap) leutkirchMap.update(dt, elapsed);
+        if (mapEditor) mapEditor.updateGameplay(dt, elapsed, GAME_STATE.isPlaying);
+        updateCamera(dt);
+        checkStationTriggers(elapsed);
+        updateHUD(dt);
+      }
+
+      if (kittLedMeshes.length > 0) {
+        const activeIdx = ((Math.sin(elapsed * 5.2) + 1) / 2) * (kittLedMeshes.length - 1);
+        kittLedMeshes.forEach((led, idx) => {
+          const dist = Math.abs(idx - activeIdx);
+          led.material.emissiveIntensity = Math.max(0.08, 2.8 - dist * 1.4);
+        });
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function startApp() {
+      buildWorld();
+      buildStations();
+      buildVehicleMesh(VEHICLES[0]);
+      resetVehicle();
+      initLoginUI();
+
+      // In-Game-Map-Editor & interaktive Objekte initialisieren (Schritt 3)
+      mapEditor = createMapEditor({
+        scene,
+        camera,
+        renderer,
+        leutkirchMap,
+        colliders,
+        carPhysics,
+        keys,
+        showToast,
+        spawnParticle,
+        triggerCollisionFeedback,
+        onSnapCameraToCar: snapCameraToCar
+      });
+      externalRampSampler = (x, z) => mapEditor.sampleRamp(x, z);
+      window.__wichtelEditor = mapEditor;
+
+      tryAutoLoadCaddyGlb();
+      animate();
+    }
+
+    if (document.readyState === 'complete') {
+      startApp();
+    } else {
+      window.addEventListener('load', startApp);
+    }
+  </script>
+</body>
+</html>

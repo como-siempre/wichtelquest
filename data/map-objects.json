@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "map": "spielzeug-leutkirch",
+  "objects": [
+    { "type": "boost", "x": -44, "z": -18, "rotYDeg": 285, "variant": 0 },
+    { "type": "ramp", "x": 6, "z": -24, "rotYDeg": 270, "variant": 1 },
+    { "type": "collectible", "x": 26, "z": -24, "rotYDeg": 0, "variant": 2 },
+    { "type": "collectible", "x": 58, "z": -23, "rotYDeg": 0, "variant": 3 },
+    { "type": "collectible", "x": -34, "z": 44, "rotYDeg": 0, "variant": 4 },
+    { "type": "collectible", "x": 86, "z": 84, "rotYDeg": 0, "variant": 5 },
+    { "type": "collectible", "x": -52, "z": 112, "rotYDeg": 0, "variant": 6 },
+    { "type": "collectible", "x": -182, "z": 22, "rotYDeg": 0, "variant": 7 },
+    { "type": "boost", "x": 36, "z": 110, "rotYDeg": 75, "variant": 8 },
+    { "type": "ramp", "x": -4, "z": 114, "rotYDeg": 90, "variant": 9 },
+    { "type": "obstacle", "x": -22, "z": -95, "rotYDeg": 15, "variant": 0 },
+    { "type": "animal", "x": 124, "z": 22, "rotYDeg": 105, "variant": 0 },
+    { "type": "animal", "x": -108, "z": -52, "rotYDeg": 45, "variant": 1 },
+    { "type": "npcCar", "x": -118, "z": 48, "rotYDeg": 0, "variant": 0 },
+    { "type": "npcCar", "x": 96, "z": -102, "rotYDeg": 0, "variant": 1 }
+  ]
+}
