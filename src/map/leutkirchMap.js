@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { MAP_CONFIG } from './mapConfig.js';
 import { createFacadeWindowTexture } from './textures.js';
-import { buildRoadNetwork } from './roadNetwork.js';
-import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js';
-import { createTerrainSystem } from './terrainSystem.js';
+import { buildRoadNetwork } from './roadNetwork.js?v=130';
+import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=130';
+import { createTerrainSystem } from './terrainSystem.js?v=130';
+import { SVG_GREY_BUILDINGS } from './svgBuildingsData.js?v=130';
 
 /**
  * Deterministischer PRNG (Mulberry32) für reproduzierbare, ausgewogene Stadtbebauung.
@@ -372,8 +373,9 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
 
       if (roadNetwork.distanceToRoadEdge(wx, wz) < minRoadClearance) return false;
       if (roadNetwork.distanceToBachEdge(wx, wz) < 8.5) return false;
-      // Keine Kulissen-Häuser auf den ansteigenden Gänsbühl-Platz setzen
-      if (getTerrainHeight(wx, wz) > 0.25) return false;
+      // Keine Kulissen-Häuser auf dem ansteigenden Gänsbühl-Platz oder am steilen Wilhelmshöhe-Hang
+      const ty = getTerrainHeight(wx, wz);
+      if (ty > 0.35 || ty < -0.35) return false;
     }
 
     if (isInsideKeepOut(cx, cz, footprintRadius + 1.6)) return false;
@@ -501,28 +503,24 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     }
   }
 
-  // 1. Entlang der Marktstraße
-  collectCurveCandidates(roadNetwork.marktstrasseCurve, config.roadWidth, 14, [-1, 1], 1.0, 3.6);
-  // 2. Entlang Kornhausstraße / Bachstraße
-  collectCurveCandidates(roadNetwork.kornhausBachCurve, config.innerRoadWidth, 12, [-1, 1], 1.0, 3.6);
-  // 3. Entlang des äußeren Altstadt-Rings
-  collectCurveCandidates(roadNetwork.ringCurve, config.roadWidth, 36, [-1, 1], 1.2, 4.8);
-  // 4. Altstadt-Innenquartiere (gemäß map.svg zwischen Marktstraße, Kornhaus, Kirchen & Ring)
-  const infillCenters = [
-    [-112, -52], [-18, -78], [16, -78], [40, -56], [116, -54],
-    [16, 16], [52, 16], [92, 16], [118, 12],
-    [22, 48], [88, 52], [-66, 82], [-56, 114], [-28, 118], [92, -38]
-  ];
-  infillCenters.forEach(([ix, iz]) => {
+  // 0. Zuerst alle exakt aus assets/ref/map.svg extrahierten grauen Gebäude (Randgebäude + Altstadt-Blöcke)!
+  const outerSvg = SVG_GREY_BUILDINGS.filter((b) => b.zone === 'outer');
+  const innerSvg = SVG_GREY_BUILDINGS.filter((b) => b.zone === 'inner');
+  [...outerSvg, ...innerSvg].forEach((b) => {
     houseCandidates.push({
-      x: ix + (rng() - 0.5) * 5,
-      z: iz + (rng() - 0.5) * 5,
-      w: 7.4 + rng() * 4.2,
-      h: 4.8 + rng() * 3.8,
-      d: 6.4 + rng() * 3.0,
-      rotY: Math.floor(rng() * 4) * (Math.PI / 2) + (rng() - 0.5) * 0.22
+      x: b.x,
+      z: b.z,
+      w: b.w,
+      h: b.h,
+      d: b.d,
+      rotY: b.rotY
     });
   });
+
+  // 1. Ergänzende Lückenfüller entlang der Hauptachsen (nur falls noch freie Plätze bleiben)
+  collectCurveCandidates(roadNetwork.marktstrasseCurve, config.roadWidth, 12, [-1, 1], 1.0, 3.6);
+  collectCurveCandidates(roadNetwork.kornhausBachCurve, config.innerRoadWidth, 10, [-1, 1], 1.0, 3.6);
+  collectCurveCandidates(roadNetwork.ringCurve, config.roadWidth, 32, [-1, 1], 1.2, 4.8);
 
   for (let i = 0; i < houseCandidates.length && placedHouses.length < config.houseDensity; i++) {
     const c = houseCandidates[i];

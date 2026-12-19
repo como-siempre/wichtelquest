@@ -37,8 +37,8 @@ function buildRibbonGeometry(curve, width, segments, closed, tileLength = 14, he
 
   const points = [];
   for (let i = 0; i <= count; i++) {
-    const u = i / count;
-    points.push(curve.getPointAt(u % 1));
+    const u = closed ? (i / count) % 1 : i / count;
+    points.push(curve.getPointAt(u));
   }
 
   let accLen = 0;
@@ -91,11 +91,12 @@ function buildRibbonGeometry(curve, width, segments, closed, tileLength = 14, he
   return geo;
 }
 
-function sampleCurveSegments(curve, halfWidth, segments) {
+function sampleCurveSegments(curve, halfWidth, segments, closed = false) {
   const list = [];
   const pts = [];
   for (let i = 0; i <= segments; i++) {
-    pts.push(curve.getPointAt((i / segments) % 1));
+    const u = closed ? (i / segments) % 1 : i / segments;
+    pts.push(curve.getPointAt(u));
   }
   for (let i = 0; i < segments; i++) {
     list.push({
@@ -257,7 +258,7 @@ export function buildRoadNetwork(config) {
       roadsContainer.add(mesh);
 
       const sampleCount = def.closed ? 136 : Math.max(32, def.points.length * 12);
-      roadSegments.push(...sampleCurveSegments(curve, def.width / 2, sampleCount));
+      roadSegments.push(...sampleCurveSegments(curve, def.width / 2, sampleCount, Boolean(def.closed)));
 
       // Saubere runde Asphalt-Einmündung an flachen Anschlussstellen (Start/Ende)
       if (!def.closed) {
@@ -287,17 +288,19 @@ export function buildRoadNetwork(config) {
   // =========================================================================
   const stadtbachCurve = new THREE.CatmullRomCurve3(toVec3(config.stadtbach.points), false, 'centripetal', 0.5);
 
-  // Wasseroberfläche liegt realistisch vertieft im -2,15m Bachbett bei y = -1,05m!
-  const waterGeo = buildRibbonGeometry(stadtbachCurve, config.stadtbach.width + 1.6, 72, false, 20, null, 0);
+  // Wasseroberfläche liegt flach & leicht transparent im -2,45 m Bachbett bei y = -1,65 m,
+  // sodass der Caddy beim Durchfahren klar sichtbar im Wasser fährt!
+  const waterGeo = buildRibbonGeometry(stadtbachCurve, config.stadtbach.width + 2.2, 72, false, 20, null, 0);
   const waterMat = new THREE.MeshStandardMaterial({
     color: config.colors.stadtbachWater,
-    roughness: 0.35,
-    metalness: 0.12,
+    roughness: 0.28,
+    metalness: 0.14,
     transparent: true,
-    opacity: 0.88
+    opacity: 0.68,
+    depthWrite: false
   });
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.y = -1.05;
+  waterMesh.position.y = -1.65;
   waterMesh.receiveShadow = true;
   waterMesh.name = 'Stadtbach_Water';
   group.add(waterMesh);
@@ -321,23 +324,23 @@ export function buildRoadNetwork(config) {
     bGroup.position.set(p.x, 0, p.z);
     bGroup.rotation.y = angle;
 
-    const spanW = config.stadtbach.width + 6.5;
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.35, 3.4), bridgeMat);
-    deck.position.y = 0.22;
+    const spanW = config.stadtbach.width + 9.0;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.32, 3.6), bridgeMat);
+    deck.position.y = 0.85;
     deck.castShadow = true;
     deck.receiveShadow = true;
     bGroup.add(deck);
 
-    // Geländer links/rechts & Pfeiler ins Bachbett
-    [-1.55, 1.55].forEach((rz) => {
+    // Geländer links/rechts & Brückenpfeiler am äußeren Ufer (Durchfahrtshöhe ~3,1 m unter der Brücke!)
+    [-1.65, 1.65].forEach((rz) => {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.65, 0.16), railMat);
-      rail.position.set(0, 0.68, rz);
+      rail.position.set(0, 1.32, rz);
       rail.castShadow = true;
       bGroup.add(rail);
     });
-    [-spanW * 0.32, spanW * 0.32].forEach((px) => {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.5, 3.0), railMat);
-      post.position.set(px, -1.1, 0);
+    [-spanW * 0.45, spanW * 0.45].forEach((px) => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.2, 3.2), railMat);
+      post.position.set(px, -0.75, 0);
       bGroup.add(post);
     });
 

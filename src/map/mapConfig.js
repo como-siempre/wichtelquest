@@ -10,8 +10,8 @@ export const MAP_CONFIG = {
   innerRoadWidth: 9.8,          // Breite für Kornhausstraße / Bachstraße
   spurRoadWidth: 9.5,           // Breite für den Abzweiger zum Autokino
   curbWidth: 0.75,              // Dezente helle Randsteine links & rechts
-  houseOffsetFromRoad: 4.4,     // Garantierter Sicherheitsabstand zwischen Straßenrand und Hauswand
-  houseDensity: 54,             // Zielanzahl prozeduraler Kulissen-Häuser (45–60)
+  houseOffsetFromRoad: 4.0,     // Garantierter Sicherheitsabstand zwischen Straßenrand und Hauswand
+  houseDensity: 125,            // Zielanzahl der ausgegrauten SVG-Altstadt- & Randgebäude
   treeCount: 340,               // Anzahl Low-Poly-Bäume (Baumgürtel + Wilhelmshöhe, InstancedMesh)
   seed: 88299,                  // Deterministischer Seed (PLZ Leutkirch)
 
@@ -275,6 +275,95 @@ export const MAP_CONFIG = {
       z: -21,
       rotationY: 0.24,
       keepOutRadius: 16,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // --- Weitere markante illustrierte Altstadt-Gebäude aus assets/ref/map.svg ---
+    // Altes Kloster & Pfarrhaus (nordwestlich hinter St. Martin, geistliches Viertel)
+    altesKloster: {
+      id: 'hero_altes_kloster',
+      label: 'Altes Kloster & Pfarrhaus',
+      x: 52,
+      z: -98,
+      rotationY: -0.25,
+      keepOutRadius: 19,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // Pulverturm (mittelalterlicher Rundturm mit rotem Kegeldach an der Nordost-Mauer)
+    pulverturm: {
+      id: 'hero_pulverturm',
+      label: 'Pulverturm',
+      x: 106,
+      z: -110,
+      rotationY: 0,
+      keepOutRadius: 11,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // Gedächtniskirche / Altes Spital (östlich von St. Martin)
+    gedaechtniskirche: {
+      id: 'hero_gedaechtniskirche',
+      label: 'Gedächtniskirche & Altes Spital',
+      x: 114,
+      z: -68,
+      rotationY: -0.28,
+      keepOutRadius: 15,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // Großes Doppel-Giebelhaus am östlichen Marktstraßen-Ende
+    marktOsthaus: {
+      id: 'hero_markt_osthaus',
+      label: 'Patrizierhaus Marktstraße Ost',
+      x: 102,
+      z: -40,
+      rotationY: -0.15,
+      keepOutRadius: 16,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // Schloss- & Spitalensemble mit Schlossteich im Südwesten der Altstadt
+    schlossSued: {
+      id: 'hero_schloss_sued',
+      label: 'Altes Schloss & Spitalhof',
+      x: -52,
+      z: 108,
+      rotationY: 0.14,
+      keepOutRadius: 24,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // Hohes Bürgerhaus westlich neben dem Kornhaus (Paradiesgässle)
+    kornhausNachbar: {
+      id: 'hero_kornhaus_nachbar',
+      label: 'Bürgerhaus am Kornhaus',
+      x: -64,
+      z: 15,
+      rotationY: 0.22,
+      keepOutRadius: 15,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // Historisches Treppengiebelhaus an der Lammgasse
+    lammgasseHaus: {
+      id: 'hero_lammgasse_haus',
+      label: 'Treppengiebelhaus Lammgasse',
+      x: 24,
+      z: 24,
+      rotationY: 0.35,
+      keepOutRadius: 14,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // Weißes Doppelgiebel-Bürgerhaus direkt östlich neben dem Rathaus
+    rathausNachbar: {
+      id: 'hero_rathaus_nachbar',
+      label: 'Bürgerhaus am Rathaus',
+      x: -6,
+      z: -39,
+      rotationY: 0.08,
+      keepOutRadius: 13,
       glbPath: null,
       glbScale: 1.0
     },

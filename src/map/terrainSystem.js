@@ -65,11 +65,11 @@ export function createTerrainSystem({ config, stadtbachDistFn }) {
     // 3. Eingeschnittenes Stadtbach-Bachbett entlang der Unteren Grabenstraße
     if (typeof stadtbachDistFn === 'function') {
       const dEdge = stadtbachDistFn(x, z); // < 0 innerhalb Bach, > 0 außerhalb
-      const bankSlopeWidth = 5.5;
+      const bankSlopeWidth = 7.0;
       if (dEdge < bankSlopeWidth) {
-        // Tiefster Bereich im Bachbett (-2.15 m), weiche Uferböschung nach außen
-        const t = 1 - smoothstep(-1.5, bankSlopeWidth, dEdge);
-        h -= 2.15 * t;
+        // Klares 3D-Bachbett (-2.45 m tief) mit sichtbarer, sanft befahrbarer Uferböschung
+        const t = 1 - smoothstep(-1.0, bankSlopeWidth, dEdge);
+        h -= 2.45 * t;
       }
     }
 
@@ -150,20 +150,34 @@ export function createTerrainSystem({ config, stadtbachDistFn }) {
   mesh.castShadow = true;
   mesh.name = 'Leutkirch_3DTerrain';
 
-  // Äußere flache Ergänzungsebene bis zum Nebelhorizont
+  // Äußerer Horizont-Rahmen aus 4 separaten Streifen (garantiert 100 % offen über dem 3D-Terrain!)
   const outerMat = new THREE.MeshStandardMaterial({
     color: config.colors.groundGrass,
     roughness: config.materials.roughness,
     metalness: config.materials.metalness
   });
-  const outerGround = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1800), outerMat);
-  outerGround.rotation.x = -Math.PI / 2;
-  outerGround.position.y = -0.06;
-  outerGround.receiveShadow = true;
-  outerGround.name = 'Leutkirch_OuterGround';
+  const outerGroup = new THREE.Group();
+  outerGroup.name = 'Leutkirch_OuterGround';
+  const skirtW = 700;
+  const fullSpan = SIZE_X + skirtW * 2;
+  const strips = [
+    // Nord- & Süd-Streifen
+    { w: fullSpan, d: skirtW, x: CENTER_X, z: CENTER_Z - SIZE_Z / 2 - skirtW / 2 + 0.5 },
+    { w: fullSpan, d: skirtW, x: CENTER_X, z: CENTER_Z + SIZE_Z / 2 + skirtW / 2 - 0.5 },
+    // West- & Ost-Streifen
+    { w: skirtW, d: SIZE_Z, x: CENTER_X - SIZE_X / 2 - skirtW / 2 + 0.5, z: CENTER_Z },
+    { w: skirtW, d: SIZE_Z, x: CENTER_X + SIZE_X / 2 + skirtW / 2 - 0.5, z: CENTER_Z }
+  ];
+  strips.forEach((s) => {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.d), outerMat);
+    strip.rotation.x = -Math.PI / 2;
+    strip.position.set(s.x, -0.02, s.z);
+    strip.receiveShadow = true;
+    outerGroup.add(strip);
+  });
 
   const group = new THREE.Group();
-  group.add(outerGround);
+  group.add(outerGroup);
   group.add(mesh);
 
   const UP_VEC = new THREE.Vector3(0, 1, 0);
