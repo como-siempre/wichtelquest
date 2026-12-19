@@ -60,7 +60,7 @@ export function createMapEditor({
   // Transparentes Vorschau-Objekt unter dem Mauszeiger
   let ghostGroup = null;
 
-  // Auswahl-Markierung (leuchtender Ring um angeklicktes bestehendes Objekt)
+  // Auswahl-Markierung (leuchtender Ring um angeklicktes bestehendes Editor-Objekt)
   const selectionRing = new THREE.Mesh(
     new THREE.RingGeometry(2.6, 3.25, 32),
     new THREE.MeshBasicMaterial({
@@ -74,6 +74,17 @@ export function createMapEditor({
   selectionRing.position.y = 0.14;
   selectionRing.visible = false;
   scene.add(selectionRing);
+
+  // Auswahl-Rahmen für angeklicktes Gebäude (Hero-Spot oder Kulissen-Haus)
+  let buildingBoxHelper = null;
+  let inspectedBuilding = null;
+  let hoveredBuilding = null;
+
+  function getBaseY(x, z) {
+    return leutkirchMap && typeof leutkirchMap.getTerrainHeight === 'function'
+      ? leutkirchMap.getTerrainHeight(x, z)
+      : 0;
+  }
 
   // Dezenter WebAudio-Sound beim Stern-Einsammeln (ohne externe Dateien)
   let audioCtx = null;
@@ -162,7 +173,7 @@ export function createMapEditor({
           ${paletteButtonsHtml}
         </div>
 
-        <!-- Auswahl-Box für angeklicktes Objekt -->
+        <!-- Auswahl-Box für angeklicktes Editor-Objekt -->
         <div id="editor-selection-box" class="hidden p-2.5 rounded-xl bg-sky-950/60 border border-sky-400/50 space-y-2">
           <div class="flex items-center justify-between gap-2">
             <span id="editor-selected-label" class="text-[11px] font-bold text-sky-200 truncate">Objekt gewählt</span>
@@ -170,6 +181,19 @@ export function createMapEditor({
               Löschen [Entf]
             </button>
           </div>
+        </div>
+
+        <!-- Gebäude-ID-Inspektor (Hero-Spots & Kulissen-Häuser wie house_17) -->
+        <div id="editor-building-box" class="hidden p-2.5 rounded-xl bg-amber-950/55 border border-amber-400/50 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] uppercase tracking-wider font-bold text-amber-300">Gebäude-ID</span>
+            <button id="editor-copy-building-id" type="button" class="px-2 py-0.5 rounded-md bg-amber-500/25 hover:bg-amber-500/45 border border-amber-400/40 text-amber-200 text-[10px] font-bold cursor-pointer">
+              Kopieren
+            </button>
+          </div>
+          <div id="editor-building-id" class="text-xs font-mono font-extrabold text-white select-text">house_01</div>
+          <div id="editor-building-name" class="text-[11px] text-slate-300 truncate">Altstadthaus</div>
+          <div id="editor-building-coords" class="text-[10px] font-mono text-slate-400">x: 0 · z: 0</div>
         </div>
       </div>
 
@@ -257,12 +281,41 @@ export function createMapEditor({
 
     counterPill.querySelector('#collectible-reset-btn').addEventListener('click', resetCollectibles);
 
+    // 1d) Schwebender Gebäude-ID-Tooltip beim Überfahren mit der Maus im Editor
+    const buildingTooltip = document.createElement('div');
+    buildingTooltip.id = 'editor-building-tooltip';
+    buildingTooltip.className =
+      'hidden fixed z-40 pointer-events-none px-2.5 py-1 rounded-lg bg-slate-950/90 border border-amber-400/60 text-[11px] font-mono font-bold text-amber-200 shadow-lg whitespace-nowrap';
+    document.body.appendChild(buildingTooltip);
+
+    sidebar.querySelector('#editor-copy-building-id').addEventListener('click', () => {
+      if (!inspectedBuilding) return;
+      const ta = document.createElement('textarea');
+      ta.value = inspectedBuilding.buildingId;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(`📋 Gebäude-ID "${inspectedBuilding.buildingId}" kopiert!`);
+      } catch (_) {
+        showToast(`ID: ${inspectedBuilding.buildingId}`);
+      }
+      document.body.removeChild(ta);
+    });
+
     return {
       topBadge,
       sidebar,
       rotVal: sidebar.querySelector('#editor-rot-val'),
       selectionBox: sidebar.querySelector('#editor-selection-box'),
       selectedLabel: sidebar.querySelector('#editor-selected-label'),
+      buildingBox: sidebar.querySelector('#editor-building-box'),
+      buildingIdVal: sidebar.querySelector('#editor-building-id'),
+      buildingNameVal: sidebar.querySelector('#editor-building-name'),
+      buildingCoordsVal: sidebar.querySelector('#editor-building-coords'),
+      buildingTooltip,
       objectCount: sidebar.querySelector('#editor-object-count'),
       counterPill,
       counterVal: counterPill.querySelector('#collectible-counter-val')
@@ -372,7 +425,8 @@ export function createMapEditor({
     const rotY = THREE.MathUtils.degToRad(rotYDeg);
 
     const mesh = buildPlaceableMesh(type, assignedVariant);
-    mesh.position.set(x, 0, z);
+    const baseY = getBaseY(x, z);
+    mesh.position.set(x, baseY, z);
     mesh.rotation.y = rotY;
     mesh.userData.editorObjectId = assignedId;
     mesh.traverse((child) => {
@@ -435,8 +489,56 @@ export function createMapEditor({
     entry.mesh.rotation.y = Math.atan2(tan.x, tan.z);
   }
 
+  function inspectBuilding(buildingInfo, rootObject = null) {
+    if (buildingBoxHelper) {
+      scene.remove(buildingBoxHelper);
+      buildingBoxHelper = null;
+    }
+    inspectedBuilding = buildingInfo || null;
+    if (!buildingInfo) {
+      uiRefs.buildingBox.classList.add('hidden');
+      return;
+    }
+
+    selectObjectById(null);
+    uiRefs.buildingIdVal.textContent = buildingInfo.buildingId;
+    const prefix = buildingInfo.buildingKind === 'hero' ? '🏛️ Hero-Spot · ' : '🏠 ';
+    uiRefs.buildingNameVal.textContent = `${prefix}${buildingInfo.buildingName}`;
+    uiRefs.buildingCoordsVal.textContent = `x: ${Number(buildingInfo.x).toFixed(1)} · z: ${Number(buildingInfo.z).toFixed(1)}`;
+    uiRefs.buildingBox.classList.remove('hidden');
+
+    if (rootObject) {
+      const box = new THREE.Box3().setFromObject(rootObject);
+      buildingBoxHelper = new THREE.Box3Helper(box, 0xfbbf24);
+      scene.add(buildingBoxHelper);
+    }
+  }
+
+  function findBuildingHit() {
+    if (!leutkirchMap || !Array.isArray(leutkirchMap.buildingGroups)) return null;
+    const hits = raycaster.intersectObjects(leutkirchMap.buildingGroups, true);
+    for (let i = 0; i < hits.length; i++) {
+      let cur = hits[i].object;
+      while (cur && !cur.userData.buildingId && cur.parent) {
+        cur = cur.parent;
+      }
+      if (cur && cur.userData.buildingId) {
+        // Wurzel-Gruppe des Gebäudes finden (für saubere Box3-Markierung)
+        let rootObj = cur;
+        while (rootObj.parent && rootObj.parent.userData && rootObj.parent.userData.buildingId === cur.userData.buildingId) {
+          rootObj = rootObj.parent;
+        }
+        return { info: cur.userData, rootObject: rootObj };
+      }
+    }
+    return null;
+  }
+
   function selectObjectById(id) {
     state.selectedObjectId = id;
+    if (id) {
+      inspectBuilding(null);
+    }
     const entry = state.objects.find((o) => o.id === id);
     if (!entry) {
       selectionRing.visible = false;
@@ -449,7 +551,7 @@ export function createMapEditor({
     uiRefs.selectionBox.classList.remove('hidden');
 
     const pos = entry.mesh.position;
-    selectionRing.position.set(pos.x, 0.14, pos.z);
+    selectionRing.position.set(pos.x, pos.y + 0.14, pos.z);
     selectionRing.visible = state.isActive;
   }
 
@@ -585,6 +687,8 @@ export function createMapEditor({
     } else {
       if (ghostGroup) ghostGroup.visible = false;
       selectObjectById(null);
+      inspectBuilding(null);
+      uiRefs.buildingTooltip.classList.add('hidden');
       // Gesammelte Sterne im Fahrmodus wieder ausblenden
       for (const obj of state.objects) {
         if (obj.type === 'collectible' && obj.collected) obj.mesh.visible = false;
@@ -613,14 +717,31 @@ export function createMapEditor({
     if (!state.isActive) return;
     pointerOnCanvas = true;
     updatePointerRay(e);
+
+    // Gebäude-ID-Tooltip anzeigen, wenn Maus über einem Hero-Spot oder Kulissen-Haus schwebt
+    const bHit = findBuildingHit();
+    hoveredBuilding = bHit;
+    if (bHit) {
+      const icon = bHit.info.buildingKind === 'hero' ? '🏛️' : '🏠';
+      uiRefs.buildingTooltip.textContent = `${icon} ${bHit.info.buildingId} · ${bHit.info.buildingName}`;
+      uiRefs.buildingTooltip.style.left = `${e.clientX + 14}px`;
+      uiRefs.buildingTooltip.style.top = `${e.clientY - 12}px`;
+      uiRefs.buildingTooltip.classList.remove('hidden');
+      if (ghostGroup) ghostGroup.visible = false;
+      return;
+    }
+
+    uiRefs.buildingTooltip.classList.add('hidden');
     if (raycaster.ray.intersectPlane(groundPlane, hitPoint) && ghostGroup) {
-      ghostGroup.position.set(hitPoint.x, 0, hitPoint.z);
+      ghostGroup.position.set(hitPoint.x, getBaseY(hitPoint.x, hitPoint.z), hitPoint.z);
       ghostGroup.visible = true;
     }
   });
 
   canvasEl.addEventListener('pointerleave', () => {
     pointerOnCanvas = false;
+    hoveredBuilding = null;
+    uiRefs.buildingTooltip.classList.add('hidden');
     if (ghostGroup) ghostGroup.visible = false;
   });
 
@@ -628,7 +749,7 @@ export function createMapEditor({
     if (!state.isActive || e.button !== 0) return;
     updatePointerRay(e);
 
-    // 1. Zuerst prüfen, ob ein bestehendes Objekt angeklickt wurde -> Auswählen
+    // 1. Zuerst prüfen, ob ein bestehendes Editor-Objekt angeklickt wurde -> Auswählen
     const hits = raycaster.intersectObjects(placedRoot.children, true);
     if (hits.length > 0) {
       let cur = hits[0].object;
@@ -641,9 +762,17 @@ export function createMapEditor({
       }
     }
 
-    // 2. Ansonsten auf Boden/Straße platzieren
+    // 2. Prüfen, ob ein Gebäude (Hero-Spot oder Kulissen-Haus) angeklickt wurde -> Gebäude-ID anzeigen
+    const bHit = findBuildingHit();
+    if (bHit) {
+      inspectBuilding(bHit.info, bHit.rootObject);
+      return;
+    }
+
+    // 3. Ansonsten auf Boden/Straße platzieren
     if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
       selectObjectById(null);
+      inspectBuilding(null);
       const placed = spawnPlacedObject({
         type: state.selectedTool,
         x: hitPoint.x,
@@ -651,10 +780,9 @@ export function createMapEditor({
         rotYDeg: state.previewRotDeg
       });
       if (placed) {
-        // Variante fürs nächste Vorschau-Objekt leicht weiterschalten (z. B. Pylonen/Strohballen, Kuh/Biber, NPC-Farbe)
         rebuildGhostPreview();
         if (ghostGroup) {
-          ghostGroup.position.set(hitPoint.x, 0, hitPoint.z);
+          ghostGroup.position.set(hitPoint.x, getBaseY(hitPoint.x, hitPoint.z), hitPoint.z);
           ghostGroup.visible = true;
         }
       }
@@ -687,8 +815,9 @@ export function createMapEditor({
       return true;
     }
     if (code === 'Escape') {
-      if (state.selectedObjectId) {
+      if (state.selectedObjectId || inspectedBuilding) {
         selectObjectById(null);
+        inspectBuilding(null);
       } else {
         toggleEditor(false);
       }
@@ -711,8 +840,12 @@ export function createMapEditor({
       const obj = state.objects[i];
       if (obj.type !== 'ramp') continue;
       const hit = sampleRotatedRamp(obj, x, z);
-      if (hit && (!bestHit || hit.height > bestHit.height)) {
-        bestHit = hit;
+      if (hit) {
+        const baseY = getBaseY(obj.x, obj.z);
+        const totalH = hit.height + baseY;
+        if (!bestHit || totalH > bestHit.height) {
+          bestHit = { ...hit, height: totalH };
+        }
       }
     }
     return bestHit;

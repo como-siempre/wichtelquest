@@ -115,7 +115,7 @@
           <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Wichtel-Quest</h1>
         </div>
         <p class="text-xs sm:text-sm text-slate-400">
-          Spielzeug-Leutkirch, Altstadt-Ring, 5 Wahrzeichen &amp; 3D-Fahrzeug-Loader.
+          Spielzeug-Leutkirch (SVG-Altstadt, 8 Wahrzeichen, Gänsbühl, Wilhelmshöhe) &amp; 3D-Fahrzeug-Loader.
         </p>
       </div>
 
@@ -695,9 +695,9 @@
         if (leutkirchMap) {
           const bp = leutkirchMap.toggleBlueprint();
           if (bp.available) {
-            showToast(bp.visible ? '🗺️ Blaupause (karte.gif) eingeblendet [B]' : '🗺️ Blaupause ausgeblendet [B]');
+            showToast(bp.visible ? '🗺️ Blaupause (map.svg) eingeblendet [B]' : '🗺️ Blaupause ausgeblendet [B]');
           } else {
-            showToast('ℹ️ Keine Blaupause unter assets/ref/karte.gif gefunden.');
+            showToast('ℹ️ Keine Blaupause unter assets/ref/map.svg gefunden.');
           }
         }
         return;
@@ -830,8 +830,10 @@
         const rampHit = externalRampSampler(x, z);
         if (rampHit) return rampHit;
       }
-      const surface = leutkirchMap ? leutkirchMap.getSurface(x, z) : 'Asphalt';
-      return { height: 0, normal: FLAT_UP, surface, isRamp: false };
+      if (leutkirchMap && typeof leutkirchMap.getGroundInfo === 'function') {
+        return leutkirchMap.getGroundInfo(x, z);
+      }
+      return { height: 0, normal: FLAT_UP, surface: 'Asphalt', isRamp: false };
     }
 
     /* =====================================================================
@@ -842,7 +844,7 @@
     scene.background = new THREE.Color(MAP_CONFIG.colors.skyAndFog);
     scene.fog = new THREE.Fog(MAP_CONFIG.colors.skyAndFog, MAP_CONFIG.lighting.fogNear, MAP_CONFIG.lighting.fogFar);
 
-    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 780);
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.4, 780);
     camera.position.set(
       MAP_CONFIG.spawn.x - Math.sin(MAP_CONFIG.spawn.angle) * 14,
       6.5,

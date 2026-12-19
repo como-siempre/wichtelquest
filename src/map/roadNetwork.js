@@ -28,7 +28,7 @@ function pointToSegmentDistSq(px, pz, ax, az, bx, bz) {
  */
 function buildRibbonGeometry(curve, width, segments, closed, tileLength = 14) {
   const halfW = width / 2;
-  const count = closed ? segments : segments;
+  const count = segments;
   const positions = [];
   const normals = [];
   const uvs = [];
@@ -47,13 +47,11 @@ function buildRibbonGeometry(curve, width, segments, closed, tileLength = 14) {
       accLen += p.distanceTo(points[i - 1]);
     }
 
-    // Glatte Tangente über Vorgänger & Nachfolger
     const prev = i > 0 ? points[i - 1] : (closed ? points[count - 1] : points[0]);
     const next = i < count ? points[i + 1] : (closed ? points[1] : points[count]);
     const tx = next.x - prev.x;
     const tz = next.z - prev.z;
     const tLen = Math.hypot(tx, tz) || 1;
-    // Rechtsnormale in der XZ-Ebene
     const rx = -tz / tLen;
     const rz = tx / tLen;
 
@@ -87,14 +85,13 @@ function buildRibbonGeometry(curve, width, segments, closed, tileLength = 14) {
 /**
  * Samplet eine Kurve in Liniensegmente für schnelle Abstands- und Kollisionsprüfungen.
  */
-function sampleCurveSegments(curve, halfWidth, segments, closed) {
+function sampleCurveSegments(curve, halfWidth, segments) {
   const list = [];
   const pts = [];
   for (let i = 0; i <= segments; i++) {
     pts.push(curve.getPointAt((i / segments) % 1));
   }
-  const limit = closed ? segments : segments;
-  for (let i = 0; i < limit; i++) {
+  for (let i = 0; i < segments; i++) {
     list.push({
       ax: pts[i].x,
       az: pts[i].z,
@@ -107,8 +104,12 @@ function sampleCurveSegments(curve, halfWidth, segments, closed) {
 }
 
 /**
- * Erstellt das gesamte Spline-Straßennetz (Altstadt-Ring, Marktstraße, Autokino-Abzweiger)
- * sowie das stilisierte Stadtbach-Band.
+ * Erstellt das verfeinerte Leutkircher Straßennetz nach assets/ref/map.svg:
+ * - Äußerer Altstadt-Ring (Untere Grabenstraße)
+ * - Marktstraße (breite Hauptachse)
+ * - Bachstraße / Kornhausstraße / Lindenstraße (breite Innenstadt-Querverbindung)
+ * - Autokino-Abzweiger (westlicher Stadtrand)
+ * - Stadtbach entlang der Unteren Grabenstraße
  */
 export function buildRoadNetwork(config) {
   const group = new THREE.Group();
@@ -118,6 +119,7 @@ export function buildRoadNetwork(config) {
 
   const ringCurve = new THREE.CatmullRomCurve3(toVec3(config.roads.ringPoints), true, 'centripetal', 0.5);
   const marktstrasseCurve = new THREE.CatmullRomCurve3(toVec3(config.roads.marktstrassePoints), false, 'centripetal', 0.5);
+  const kornhausBachCurve = new THREE.CatmullRomCurve3(toVec3(config.roads.kornhausBachPoints), false, 'centripetal', 0.5);
   const autokinoSpurCurve = new THREE.CatmullRomCurve3(toVec3(config.roads.autokinoSpurPoints), false, 'centripetal', 0.5);
   const stadtbachCurve = new THREE.CatmullRomCurve3(toVec3(config.stadtbach.points), false, 'centripetal', 0.5);
 
@@ -127,57 +129,92 @@ export function buildRoadNetwork(config) {
     lineHex: config.colors.roadLine
   });
 
-  const roadMat = new THREE.MeshStandardMaterial({
+  const roadMatRing = new THREE.MeshStandardMaterial({
     map: roadTex,
     roughness: config.materials.roughness,
-    metalness: config.materials.metalness
+    metalness: config.materials.metalness,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4
+  });
+
+  const roadMatMarkt = new THREE.MeshStandardMaterial({
+    map: roadTex,
+    roughness: config.materials.roughness,
+    metalness: config.materials.metalness,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3
+  });
+
+  const roadMatInner = new THREE.MeshStandardMaterial({
+    map: roadTex,
+    roughness: config.materials.roughness,
+    metalness: config.materials.metalness,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
   });
 
   const junctionAsphaltMat = new THREE.MeshStandardMaterial({
     color: config.colors.roadAsphalt,
     roughness: config.materials.roughness,
-    metalness: config.materials.metalness
+    metalness: config.materials.metalness,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5
   });
 
-  // 1. Äußerer Altstadt-Ring
-  const ringGeo = buildRibbonGeometry(ringCurve, config.roadWidth, 160, true, 16);
-  const ringMesh = new THREE.Mesh(ringGeo, roadMat);
-  ringMesh.position.y = 0.055;
+  // 1. Äußerer Altstadt-Ring (Untere Grabenstraße)
+  const ringGeo = buildRibbonGeometry(ringCurve, config.roadWidth, 180, true, 16);
+  const ringMesh = new THREE.Mesh(ringGeo, roadMatRing);
+  ringMesh.position.y = 0.11;
   ringMesh.receiveShadow = true;
   ringMesh.name = 'Road_AltstadtRing';
   group.add(ringMesh);
 
-  // 2. Marktstraße (Hauptachse quer durch den Ring)
-  const marktGeo = buildRibbonGeometry(marktstrasseCurve, config.roadWidth * 0.96, 70, false, 16);
-  const marktMesh = new THREE.Mesh(marktGeo, roadMat);
-  marktMesh.position.y = 0.046;
+  // 2. Marktstraße (breite Hauptachse)
+  const marktGeo = buildRibbonGeometry(marktstrasseCurve, config.roadWidth * 0.96, 80, false, 16);
+  const marktMesh = new THREE.Mesh(marktGeo, roadMatMarkt);
+  marktMesh.position.y = 0.085;
   marktMesh.receiveShadow = true;
   marktMesh.name = 'Road_Marktstrasse';
   group.add(marktMesh);
 
-  // 3. Abzweiger zum Autokino-Areal (Stadtrand)
+  // 3. Bachstraße / Kornhausstraße (breite, gut drifbare Innenstadt-Achse)
+  const innerW = config.innerRoadWidth || 9.8;
+  const kornhausGeo = buildRibbonGeometry(kornhausBachCurve, innerW, 72, false, 15);
+  const kornhausMesh = new THREE.Mesh(kornhausGeo, roadMatInner);
+  kornhausMesh.position.y = 0.068;
+  kornhausMesh.receiveShadow = true;
+  kornhausMesh.name = 'Road_KornhausBachstrasse';
+  group.add(kornhausMesh);
+
+  // 4. Abzweiger zum Autokino-Areal (Stadtrand West)
   const spurGeo = buildRibbonGeometry(autokinoSpurCurve, config.spurRoadWidth, 36, false, 14);
-  const spurMesh = new THREE.Mesh(spurGeo, roadMat);
-  spurMesh.position.y = 0.042;
+  const spurMesh = new THREE.Mesh(spurGeo, roadMatInner);
+  spurMesh.position.y = 0.062;
   spurMesh.receiveShadow = true;
   spurMesh.name = 'Road_AutokinoSpur';
   group.add(spurMesh);
 
-  // Saubere Kreuzungs-Asphaltflächen an den Einmündungen (verhindert Bordstein-Linien quer über die Fahrbahn)
+  // Saubere Kreuzungs-Asphaltflächen an allen Einmündungen (keine harten Bordstein-Streifen quer über die Spur)
   const junctions = [
-    { pt: config.roads.marktstrassePoints[0], r: config.roadWidth * 0.62 },
-    { pt: config.roads.marktstrassePoints[config.roads.marktstrassePoints.length - 1], r: config.roadWidth * 0.62 }
+    { pt: config.roads.marktstrassePoints[0], r: config.roadWidth * 0.64 },
+    { pt: config.roads.marktstrassePoints[config.roads.marktstrassePoints.length - 1], r: config.roadWidth * 0.64 },
+    { pt: config.roads.kornhausBachPoints[0], r: config.roadWidth * 0.58 },
+    { pt: config.roads.kornhausBachPoints[config.roads.kornhausBachPoints.length - 1], r: config.roadWidth * 0.6 }
   ];
   junctions.forEach((j, idx) => {
     const disc = new THREE.Mesh(new THREE.CircleGeometry(j.r, 24), junctionAsphaltMat);
     disc.rotation.x = -Math.PI / 2;
-    disc.position.set(j.pt[0], 0.062, j.pt[1]);
+    disc.position.set(j.pt[0], 0.135, j.pt[1]);
     disc.receiveShadow = true;
     disc.name = `Road_Junction_${idx}`;
     group.add(disc);
   });
 
-  // 4. Stilisierter Stadtbach entlang der Unteren Grabenstraße
+  // 5. Stilisierter Stadtbach entlang der Unteren Grabenstraße (Ost/Südost)
   const bankGeo = buildRibbonGeometry(stadtbachCurve, config.stadtbach.width + 2.4, 72, false, 20);
   const bankMat = new THREE.MeshStandardMaterial({
     color: config.colors.stadtbachBank,
@@ -193,21 +230,24 @@ export function buildRoadNetwork(config) {
   const waterMat = new THREE.MeshStandardMaterial({
     color: config.colors.stadtbachWater,
     roughness: 0.55,
-    metalness: 0.08
+    metalness: 0.08,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
   });
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.y = 0.025;
+  waterMesh.position.y = 0.032;
   waterMesh.receiveShadow = true;
   waterMesh.name = 'Stadtbach_Water';
   group.add(waterMesh);
 
-  // Dezente dekorative Holzstege über den Stadtbach
+  // Zwei dekorative Holzstege über den Stadtbach
   const bridgeMat = new THREE.MeshStandardMaterial({
     color: '#A67C52',
     roughness: config.materials.roughness,
     metalness: config.materials.metalness
   });
-  [0.32, 0.68].forEach((t) => {
+  [0.34, 0.7].forEach((t) => {
     const p = stadtbachCurve.getPointAt(t);
     const tan = stadtbachCurve.getTangentAt(t);
     const angle = Math.atan2(tan.x, tan.z);
@@ -219,19 +259,16 @@ export function buildRoadNetwork(config) {
     group.add(bridge);
   });
 
-  // Vorberechnete Segmente für schnelle Abstandsabfragen
+  // Vorberechnete Segmente für schnelle Abstandsabfragen über ALLE Straßenachsen
   const roadSegments = [
-    ...sampleCurveSegments(ringCurve, config.roadWidth / 2, 120, true),
-    ...sampleCurveSegments(marktstrasseCurve, (config.roadWidth * 0.96) / 2, 56, false),
-    ...sampleCurveSegments(autokinoSpurCurve, config.spurRoadWidth / 2, 28, false)
+    ...sampleCurveSegments(ringCurve, config.roadWidth / 2, 136),
+    ...sampleCurveSegments(marktstrasseCurve, (config.roadWidth * 0.96) / 2, 64),
+    ...sampleCurveSegments(kornhausBachCurve, innerW / 2, 56),
+    ...sampleCurveSegments(autokinoSpurCurve, config.spurRoadWidth / 2, 28)
   ];
 
-  const bachSegments = sampleCurveSegments(stadtbachCurve, (config.stadtbach.width + 2.4) / 2, 60, false);
+  const bachSegments = sampleCurveSegments(stadtbachCurve, (config.stadtbach.width + 2.4) / 2, 60);
 
-  /**
-   * Liefert den signierten Abstand zum nächsten Straßenrand.
-   * < 0 bedeutet auf der Fahrbahn, > 0 bedeutet außerhalb der Fahrbahn.
-   */
   function distanceToRoadEdge(x, z) {
     let minEdgeDist = Infinity;
     for (let i = 0; i < roadSegments.length; i++) {
@@ -260,6 +297,7 @@ export function buildRoadNetwork(config) {
     group,
     ringCurve,
     marktstrasseCurve,
+    kornhausBachCurve,
     autokinoSpurCurve,
     stadtbachCurve,
     distanceToRoadEdge,

@@ -2,11 +2,10 @@ import * as THREE from 'three';
 import { MAP_CONFIG } from './mapConfig.js';
 import { createFacadeWindowTexture, createGrassTexture } from './textures.js';
 import { buildRoadNetwork } from './roadNetwork.js';
-import { buildHeroSpots, addArchitecturalEdges } from './heroSpots.js';
+import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js';
 
 /**
- * Deterministischer PRNG (Mulberry32), damit die Stadt bei jedem Laden
- * identisch, ausgewogen und ohne zufällige Lücken aufgebaut wird.
+ * Deterministischer PRNG (Mulberry32) für reproduzierbare, ausgewogene Stadtbebauung.
  */
 function createRng(seed) {
   let a = seed >>> 0;
@@ -17,6 +16,11 @@ function createRng(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
 }
 
 /**
@@ -39,14 +43,12 @@ function createGableRoofGeo(width, roofHeight, depth) {
 }
 
 /**
- * Baut die gesamte „Spielzeug-Leutkirch“-Map modular auf.
- *
- * @param {Object} params
- * @param {THREE.Scene} params.scene
- * @param {THREE.HemisphereLight} [params.hemiLight]
- * @param {THREE.DirectionalLight} [params.dirLight]
- * @param {Object} [params.gltfLoader]
- * @param {Function} params.addBoxCollider - (cx, cz, width, depth) => void
+ * Baut die verfeinerte „Spielzeug-Leutkirch“-Map (v1.1) modular auf:
+ * - Straßennetz nach assets/ref/map.svg (Ring, Marktstraße, Kornhaus-/Bachstraße, Autokino-Abzweiger)
+ * - Leicht ansteigender Gänsbühl mit echter Höhen-Topografie
+ * - Bewaldete Wilhelmshöhe als markanter Festberg im Nordost-Hintergrund
+ * - Alle 8 Leutkircher Hero-Spots + Steinkuh-Platz + Autokino
+ * - Eindeutige Gebäude-IDs (hero_* & house_01..house_N) für den In-Game-Editor
  */
 export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, addBoxCollider }) {
   const config = MAP_CONFIG;
@@ -57,7 +59,42 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   scene.add(mapRoot);
 
   // =========================================================================
-  // 1. ATMOSPHÄRE, LICHT & NEBEL (tiefstehende warme Nachmittagssonne)
+  // 1. TOPOGRAFIE: LEICHT ANSTEIGENDER GÄNSBÜHL (glatt & ohne Stufen befahrbar)
+  // =========================================================================
+  const gs = config.gaensbuehlSlope;
+  const UP_VEC = new THREE.Vector3(0, 1, 0);
+
+  function getTerrainHeight(x, z) {
+    // Seiten-Ausblendung in X
+    const dx = Math.abs(x - gs.centerX);
+    if (dx >= gs.halfWidth + gs.fadeMargin) return 0;
+    const xWeight = 1 - smoothstep(gs.halfWidth - 3, gs.halfWidth + gs.fadeMargin, dx);
+
+    // Z-Profil: steigt sanft von zBottom (-19, Höhe 0) bis zTop (-62, maxHeight),
+    // und fällt nördlich davon bis z = -86 sanft wieder auf 0 ab (damit der Nordring flach bleibt).
+    if (z >= gs.zBottom || z <= gs.zTop - 24) return 0;
+
+    let zWeight = 0;
+    if (z >= gs.zTop) {
+      zWeight = smoothstep(gs.zBottom, gs.zTop, z);
+    } else {
+      zWeight = 1 - smoothstep(gs.zTop, gs.zTop - 24, z);
+    }
+
+    return gs.maxHeight * xWeight * zWeight;
+  }
+
+  function getTerrainNormal(x, z) {
+    const h = getTerrainHeight(x, z);
+    if (h <= 0.0001) return UP_VEC;
+    const eps = 0.45;
+    const hx = getTerrainHeight(x + eps, z);
+    const hz = getTerrainHeight(x, z + eps);
+    return new THREE.Vector3(-(hx - h) / eps, 1, -(hz - h) / eps).normalize();
+  }
+
+  // =========================================================================
+  // 2. ATMOSPHÄRE, LICHT & NEBEL
   // =========================================================================
   const skyColor = new THREE.Color(config.colors.skyAndFog);
   scene.background = skyColor;
@@ -77,18 +114,18 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     dirLight.shadow.mapSize.width = 2048;
     dirLight.shadow.mapSize.height = 2048;
     dirLight.shadow.camera.near = 20;
-    dirLight.shadow.camera.far = 560;
-    dirLight.shadow.camera.left = -265;
-    dirLight.shadow.camera.right = 215;
-    dirLight.shadow.camera.top = 195;
-    dirLight.shadow.camera.bottom = -195;
+    dirLight.shadow.camera.far = 620;
+    dirLight.shadow.camera.left = -285;
+    dirLight.shadow.camera.right = 235;
+    dirLight.shadow.camera.top = 225;
+    dirLight.shadow.camera.bottom = -225;
     dirLight.shadow.bias = -0.0004;
     dirLight.shadow.normalBias = 0.04;
     dirLight.shadow.camera.updateProjectionMatrix();
   }
 
   // =========================================================================
-  // 2. BODEN, SANFTE HORIZONT-HÜGEL & DEKORATIVE LOW-POLY-WOLKEN
+  // 3. BODEN, WILHELMSHÖHE (BEWALDETER FESTBERG), HORIZONT-HÜGEL & WOLKEN
   // =========================================================================
   const grassTex = createGrassTexture(config.colors.groundGrass);
   const groundMat = new THREE.MeshStandardMaterial({
@@ -96,13 +133,69 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     roughness: config.materials.roughness,
     metalness: config.materials.metalness
   });
-  const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), groundMat);
+  const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), groundMat);
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.receiveShadow = true;
   groundMesh.name = 'Leutkirch_Ground';
   mapRoot.add(groundMesh);
 
-  // Sanfte Hügel-Kulisse am Horizont (Allgäu-Voralpen-Feeling)
+  // --- 9. Wilhelmshöhe: markanter grüner, bewaldeter Hügel oberhalb der Altstadt ---
+  const wh = config.wilhelmshoehe;
+  const whGroup = new THREE.Group();
+  whGroup.name = 'Wilhelmshoehe';
+
+  function sampleWilhelmshoeheY(wx, wz) {
+    const nx = (wx - wh.centerX) / wh.radiusX;
+    const nz = (wz - wh.centerZ) / wh.radiusZ;
+    const rSq = nx * nx + nz * nz;
+    if (rSq >= 1) return 0;
+    const dome = Math.pow(1 - rSq, 1.55);
+    const ridge = 1 + 0.14 * Math.sin(nx * 3.1) * Math.cos(nz * 2.4);
+    return Math.max(0, wh.height * dome * ridge);
+  }
+
+  const whGeo = new THREE.PlaneGeometry(wh.radiusX * 2.1, wh.radiusZ * 2.1, 28, 18);
+  whGeo.rotateX(-Math.PI / 2);
+  const whPos = whGeo.attributes.position;
+  for (let i = 0; i < whPos.count; i++) {
+    const wx = wh.centerX + whPos.getX(i);
+    const wz = wh.centerZ + whPos.getZ(i);
+    whPos.setY(i, sampleWilhelmshoeheY(wx, wz) - 0.15);
+  }
+  whGeo.computeVertexNormals();
+
+  const whMat = new THREE.MeshStandardMaterial({
+    color: config.colors.wilhelmshoeheGrass,
+    roughness: 0.92,
+    metalness: 0.02,
+    flatShading: true
+  });
+  const whMesh = new THREE.Mesh(whGeo, whMat);
+  whMesh.position.set(wh.centerX, 0, wh.centerZ);
+  whMesh.receiveShadow = true;
+  whMesh.castShadow = true;
+  whGroup.add(whMesh);
+
+  // Kleiner stilisierter Festplatz-Pavillon auf der Kuppe der Wilhelmshöhe
+  const summitY = sampleWilhelmshoeheY(wh.centerX, wh.centerZ);
+  const pavilionRoof = new THREE.Mesh(
+    new THREE.ConeGeometry(4.2, 2.4, 6),
+    new THREE.MeshStandardMaterial({ color: '#B85D43', roughness: 0.88, metalness: 0.05 })
+  );
+  pavilionRoof.position.set(wh.centerX, summitY + 3.4, wh.centerZ);
+  pavilionRoof.castShadow = true;
+  whGroup.add(pavilionRoof);
+  const pavilionBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.2, 3.4, 2.3, 6),
+    new THREE.MeshStandardMaterial({ color: '#EFECE6', roughness: 0.88, metalness: 0.05 })
+  );
+  pavilionBase.position.set(wh.centerX, summitY + 1.1, wh.centerZ);
+  pavilionBase.castShadow = true;
+  whGroup.add(pavilionBase);
+
+  mapRoot.add(whGroup);
+
+  // Sanfte Horizont-Hügel rundum (Allgäu-Kulisse)
   const hillsGroup = new THREE.Group();
   hillsGroup.name = 'HorizonHills';
   const hillMatNear = new THREE.MeshStandardMaterial({
@@ -118,28 +211,29 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     flatShading: true
   });
   const hillGeo = new THREE.ConeGeometry(1, 1, 7);
-  const hillCount = 28;
+  const hillCount = 26;
   for (let i = 0; i < hillCount; i++) {
     const angle = (i / hillCount) * Math.PI * 2 + (rng() - 0.5) * 0.14;
     const isFar = i % 2 === 0;
-    const dist = isFar ? 340 + rng() * 95 : 275 + rng() * 55;
-    const radius = isFar ? 75 + rng() * 55 : 55 + rng() * 40;
-    const height = isFar ? 28 + rng() * 28 : 16 + rng() * 16;
+    const dist = isFar ? 390 + rng() * 95 : 325 + rng() * 55;
+    const hx = -15 + Math.cos(angle) * dist;
+    const hz = Math.sin(angle) * dist * 0.86;
+    // Wilhelmshöhe nicht mit generischen Kegeln verdecken
+    if (Math.hypot(hx - wh.centerX, hz - wh.centerZ) < 125) continue;
+
+    const radius = isFar ? 78 + rng() * 52 : 56 + rng() * 38;
+    const height = isFar ? 30 + rng() * 26 : 16 + rng() * 16;
 
     const hill = new THREE.Mesh(hillGeo, isFar ? hillMatFar : hillMatNear);
     hill.scale.set(radius, height, radius * (0.85 + rng() * 0.35));
-    hill.position.set(
-      -20 + Math.cos(angle) * dist,
-      height * 0.42,
-      Math.sin(angle) * dist * 0.85
-    );
+    hill.position.set(hx, height * 0.42, hz);
     hill.rotation.y = rng() * Math.PI * 2;
     hill.receiveShadow = true;
     hillsGroup.add(hill);
   }
   mapRoot.add(hillsGroup);
 
-  // Dezente stilisierte Low-Poly-Wolken hoch am Himmel
+  // Helle Low-Poly-Wolken
   const cloudsGroup = new THREE.Group();
   cloudsGroup.name = 'ToyClouds';
   const cloudMat = new THREE.MeshStandardMaterial({
@@ -151,61 +245,66 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   });
   const puffGeo = new THREE.DodecahedronGeometry(1, 0);
   const cloudItems = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 11; i++) {
     const cg = new THREE.Group();
     const puffs = 3 + Math.floor(rng() * 3);
     for (let p = 0; p < puffs; p++) {
       const m = new THREE.Mesh(puffGeo, cloudMat);
-      const s = 4.2 + rng() * 3.8;
+      const s = 4.4 + rng() * 3.8;
       m.scale.set(s * 1.35, s * 0.62, s);
       m.position.set((p - (puffs - 1) / 2) * 5.2, (rng() - 0.5) * 1.4, (rng() - 0.5) * 2.6);
       cg.add(m);
     }
-    const cx = -240 + rng() * 460;
-    const cy = 62 + rng() * 26;
-    const cz = -210 + rng() * 420;
-    cg.position.set(cx, cy, cz);
+    cg.position.set(-260 + rng() * 500, 148 + rng() * 28, -230 + rng() * 440);
     cloudsGroup.add(cg);
     cloudItems.push({ group: cg, speed: 0.6 + rng() * 0.9 });
   }
   mapRoot.add(cloudsGroup);
 
   // =========================================================================
-  // 3. STRASSENNETZ & STADTBACH
+  // 4. STRASSENNETZ & STADTBACH
   // =========================================================================
   const roadNetwork = buildRoadNetwork(config);
   mapRoot.add(roadNetwork.group);
 
   // =========================================================================
-  // 4. BLAUPAUSEN-MODUS (assets/ref/karte.gif, per Taste B umschaltbar)
+  // 5. BLAUPAUSEN-MODUS (assets/ref/map.svg, Fallback karte.gif – Taste B)
   // =========================================================================
   let blueprintMesh = null;
   let blueprintAvailable = false;
 
   const bpLoader = new THREE.TextureLoader();
+  function attachBlueprintTexture(tex) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const bpGeo = new THREE.PlaneGeometry(config.blueprint.width, config.blueprint.height);
+    const bpMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity: config.blueprint.opacity,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -6
+    });
+    blueprintMesh = new THREE.Mesh(bpGeo, bpMat);
+    blueprintMesh.rotation.x = -Math.PI / 2;
+    blueprintMesh.position.set(config.blueprint.centerX, config.blueprint.y, config.blueprint.centerZ);
+    blueprintMesh.visible = false;
+    blueprintMesh.name = 'Blueprint_MapSvg';
+    mapRoot.add(blueprintMesh);
+    blueprintAvailable = true;
+  }
+
   bpLoader.load(
     config.blueprint.url,
-    (tex) => {
-      tex.colorSpace = THREE.SRGBColorSpace;
-      const bpGeo = new THREE.PlaneGeometry(config.blueprint.width, config.blueprint.height);
-      const bpMat = new THREE.MeshBasicMaterial({
-        map: tex,
-        transparent: true,
-        opacity: config.blueprint.opacity,
-        depthWrite: false
-      });
-      blueprintMesh = new THREE.Mesh(bpGeo, bpMat);
-      blueprintMesh.rotation.x = -Math.PI / 2;
-      blueprintMesh.position.set(config.blueprint.centerX, config.blueprint.y, config.blueprint.centerZ);
-      blueprintMesh.visible = false; // Standard: ausgeblendet
-      blueprintMesh.name = 'Blueprint_KarteGif';
-      mapRoot.add(blueprintMesh);
-      blueprintAvailable = true;
-    },
+    attachBlueprintTexture,
     undefined,
     () => {
-      // Kein Absturz, falls assets/ref/karte.gif fehlt!
-      blueprintAvailable = false;
+      if (config.blueprint.fallbackUrl) {
+        bpLoader.load(config.blueprint.fallbackUrl, attachBlueprintTexture, undefined, () => {
+          blueprintAvailable = false;
+        });
+      }
     }
   );
 
@@ -218,8 +317,13 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   }
 
   // =========================================================================
-  // 5. HERO-SPOTS (5 markante Wahrzeichen inkl. GLB-Austausch-Hooks)
+  // 6. ALLE 8 HERO-SPOTS + STEINKUH + AUTOKINO (mit Gebäude-ID-Registry)
   // =========================================================================
+  const buildings = [];
+  function registerBuilding(entry) {
+    buildings.push(entry);
+  }
+
   const edgeMaterial = new THREE.LineBasicMaterial({
     color: config.colors.edgeLine,
     transparent: true,
@@ -230,19 +334,19 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     config,
     edgeMaterial,
     gltfLoader,
-    addBoxCollider
+    addBoxCollider,
+    getTerrainHeight,
+    registerBuilding
   });
   mapRoot.add(heroResult.group);
 
-  // Sperrzonen rund um Hero-Spots, Plätze und Startpunkt
+  // Sperrzonen rund um alle 8 Hero-Spots, Gänsbühl-Platz, Steinkuh-Platz, Autokino & Spawn
   const keepOutZones = [
     ...Object.values(config.heroSpots).map((s) => ({ x: s.x, z: s.z, r: s.keepOutRadius })),
-    // Rathaus-Vorplatz freihalten
-    { x: config.heroSpots.rathaus.x, z: config.heroSpots.rathaus.z + 10, r: 14 },
-    // Autokino-Leinwand-Umfeld freihalten
-    { x: config.heroSpots.autokino.screenX, z: config.heroSpots.autokino.screenZ, r: 22 },
-    // Fahrzeug-Spawn großzügig freihalten
-    { x: config.spawn.x, z: config.spawn.z, r: 14 }
+    // Gesamten Gänsbühl-Platz freihalten (befahrbar zwischen Rathaus, Bockgebäude & Bockturm)
+    { x: gs.centerX, z: gs.centerZ, r: 22 },
+    { x: config.heroSpots.autokino.screenX, z: config.heroSpots.autokino.screenZ, r: 24 },
+    { x: config.spawn.x, z: config.spawn.z, r: 15 }
   ];
 
   function isInsideKeepOut(x, z, extraRadius = 0) {
@@ -257,13 +361,12 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   }
 
   // =========================================================================
-  // 6. PROZEDURALE KULISSEN-HÄUSER (45–60 matte Giebelhäuser, garantiert abseits der Straße)
+  // 7. PROZEDURALE KULISSEN-HÄUSER (mit eindeutigen IDs house_01..house_N)
   // =========================================================================
   const housesGroup = new THREE.Group();
   housesGroup.name = 'ProceduralHouses';
   mapRoot.add(housesGroup);
 
-  // Vorbereitete Fassaden- und Dachmaterialien (ruhig, matt, entsättigt)
   const facadeMaterials = [];
   config.colors.houseWalls.forEach((wallHex, wIdx) => {
     for (let v = 0; v < 2; v++) {
@@ -299,8 +402,8 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   const placedHouses = [];
 
   /**
-   * Prüft alle 4 Ecken, 4 Kantenmitten und das Zentrum eines gedrehten Hauses,
-   * damit kein einziges Haus jemals auf die Straße oder in ein anderes Objekt ragt.
+   * Strenge 9-Punkte-Prüfung über alle Straßenachsen, Stadtbach & Hero-Spots:
+   * garantiert null Häuser auf oder an der Fahrbahn!
    */
   function canPlaceHouse(cx, cz, w, d, rotY) {
     const halfW = w / 2;
@@ -310,7 +413,6 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     const minRoadClearance = config.houseOffsetFromRoad;
     const footprintRadius = Math.hypot(halfW, halfD);
 
-    // 9 Prüfpunkte der Grundfläche
     const localPts = [
       [0, 0],
       [-halfW, -halfD], [halfW, -halfD], [halfW, halfD], [-halfW, halfD],
@@ -324,17 +426,18 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
       const wz = cz - lx * sin + lz * cos;
 
       if (roadNetwork.distanceToRoadEdge(wx, wz) < minRoadClearance) return false;
-      if (roadNetwork.distanceToBachEdge(wx, wz) < 4.5) return false;
+      if (roadNetwork.distanceToBachEdge(wx, wz) < 8.5) return false;
+      // Keine Kulissen-Häuser auf den ansteigenden Gänsbühl-Platz setzen
+      if (getTerrainHeight(wx, wz) > 0.25) return false;
     }
 
-    if (isInsideKeepOut(cx, cz, footprintRadius + 1.5)) return false;
+    if (isInsideKeepOut(cx, cz, footprintRadius + 1.6)) return false;
 
-    // Abstand zu bereits platzierten Häusern
     for (let i = 0; i < placedHouses.length; i++) {
       const h = placedHouses[i];
       const dx = cx - h.x;
       const dz = cz - h.z;
-      const minDist = footprintRadius + h.radius + 1.4;
+      const minDist = footprintRadius + h.radius + 1.5;
       if (dx * dx + dz * dz < minDist * minDist) return false;
     }
 
@@ -342,18 +445,22 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   }
 
   function createHouseMesh(cx, cz, w, h, d, rotY) {
+    const houseIndex = placedHouses.length + 1;
+    const buildingId = `house_${String(houseIndex).padStart(2, '0')}`;
+
     const house = new THREE.Group();
-    house.position.set(cx, 0, cz);
+    const baseY = getTerrainHeight(cx, cz);
+    house.position.set(cx, baseY, cz);
     house.rotation.y = rotY;
 
     const palette = facadeMaterials[Math.floor(rng() * facadeMaterials.length)];
     const bodyMats = [
-      palette.sideMat,  // +X
-      palette.sideMat,  // -X
-      palette.solidMat, // +Y
-      palette.solidMat, // -Y
-      palette.sideMat,  // +Z
-      palette.sideMat   // -Z
+      palette.sideMat,
+      palette.sideMat,
+      palette.solidMat,
+      palette.solidMat,
+      palette.sideMat,
+      palette.sideMat
     ];
 
     const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bodyMats);
@@ -363,7 +470,6 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     addArchitecturalEdges(bodyMesh, edgeMaterial, config.colors.edgeThresholdDeg);
     house.add(bodyMesh);
 
-    // Satteldach (ca. 72 % Terrakotta, 28 % helles Schiefergrau)
     const roofMat = rng() < 0.72
       ? terracottaRoofMats[Math.floor(rng() * terracottaRoofMats.length)]
       : slateRoofMats[Math.floor(rng() * slateRoofMats.length)];
@@ -379,7 +485,6 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     addArchitecturalEdges(roofMesh, edgeMaterial, config.colors.edgeThresholdDeg);
     house.add(roofMesh);
 
-    // Gelegentlicher kleiner Schornstein für Spielzeugstadt-Charme
     if (rng() < 0.45) {
       const chimney = new THREE.Mesh(
         new THREE.BoxGeometry(0.65, 1.5, 0.65),
@@ -390,9 +495,18 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
       house.add(chimney);
     }
 
+    const meta = tagBuildingMetadata(house, {
+      id: buildingId,
+      name: `Altstadthaus ${houseIndex}`,
+      kind: 'house',
+      x: cx,
+      z: cz,
+      rotationY: rotY
+    });
+    registerBuilding({ ...meta, object: house });
+
     housesGroup.add(house);
 
-    // Exakte World-AABB für Kollisionserkennung berechnen
     house.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(house);
     const size = box.getSize(new THREE.Vector3());
@@ -400,16 +514,16 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     addBoxCollider(center.x, center.z, size.x, size.z);
 
     placedHouses.push({
+      id: buildingId,
       x: cx,
       z: cz,
       radius: Math.hypot(w / 2, d / 2)
     });
   }
 
-  // Kandidaten entlang der Straßen (Marktstraße + Altstadt-Ring innen/außen) sammeln
   const houseCandidates = [];
 
-  function collectCurveCandidates(curve, sampleCount, sides, extraOffsetMin, extraOffsetMax) {
+  function collectCurveCandidates(curve, roadW, sampleCount, sides, extraOffsetMin, extraOffsetMax) {
     for (let i = 0; i < sampleCount; i++) {
       const t = (i + 0.35 + rng() * 0.3) / sampleCount;
       const p = curve.getPointAt(t % 1);
@@ -420,11 +534,11 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
       const roadAngle = Math.atan2(tan.x, tan.z);
 
       for (const side of sides) {
-        const w = 7.2 + rng() * 4.4;
+        const w = 7.4 + rng() * 4.4;
         const d = 6.2 + rng() * 3.2;
         const h = 4.6 + rng() * 4.0;
         const distFromCenter =
-          config.roadWidth / 2 +
+          roadW / 2 +
           config.houseOffsetFromRoad +
           d / 2 +
           extraOffsetMin +
@@ -442,30 +556,30 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     }
   }
 
-  // 1. Entlang der Marktstraße (beide Seiten)
-  collectCurveCandidates(roadNetwork.marktstrasseCurve, 13, [-1, 1], 0.8, 3.2);
-  // 2. Entlang der Innenseite des Altstadt-Rings
-  collectCurveCandidates(roadNetwork.ringCurve, 34, [-1, 1], 1.0, 4.5);
-  // 3. Zweite Reihe / Altstadt-Gassen-Cluster im Inneren des Rings
+  // 1. Entlang der Marktstraße
+  collectCurveCandidates(roadNetwork.marktstrasseCurve, config.roadWidth, 14, [-1, 1], 1.0, 3.6);
+  // 2. Entlang Kornhausstraße / Bachstraße
+  collectCurveCandidates(roadNetwork.kornhausBachCurve, config.innerRoadWidth, 12, [-1, 1], 1.0, 3.6);
+  // 3. Entlang des äußeren Altstadt-Rings
+  collectCurveCandidates(roadNetwork.ringCurve, config.roadWidth, 36, [-1, 1], 1.2, 4.8);
+  // 4. Altstadt-Innenquartiere (gemäß map.svg zwischen Marktstraße, Kornhaus, Kirchen & Ring)
   const infillCenters = [
-    [-78, -42], [-50, -54], [-18, -68], [18, -66], [42, -52],
-    [-82, 22], [-76, 56], [-10, 12], [18, 12], [54, 14], [84, 12],
-    [-8, 48], [18, 52], [-12, 82], [18, 84], [-68, 82], [84, -36]
+    [-112, -52], [-18, -78], [16, -78], [40, -56], [116, -54],
+    [16, 16], [52, 16], [92, 16], [118, 12],
+    [22, 48], [88, 52], [-66, 82], [-56, 114], [-28, 118], [92, -38]
   ];
   infillCenters.forEach(([ix, iz]) => {
     houseCandidates.push({
-      x: ix + (rng() - 0.5) * 6,
-      z: iz + (rng() - 0.5) * 6,
+      x: ix + (rng() - 0.5) * 5,
+      z: iz + (rng() - 0.5) * 5,
       w: 7.4 + rng() * 4.2,
       h: 4.8 + rng() * 3.8,
       d: 6.4 + rng() * 3.0,
-      rotY: Math.floor(rng() * 4) * (Math.PI / 2) + (rng() - 0.5) * 0.25
+      rotY: Math.floor(rng() * 4) * (Math.PI / 2) + (rng() - 0.5) * 0.22
     });
   });
 
-  // Kandidaten platzieren bis Ziel-Dichte (z. B. 54 Häuser) erreicht ist
-  const targetHouses = config.houseDensity;
-  for (let i = 0; i < houseCandidates.length && placedHouses.length < targetHouses; i++) {
+  for (let i = 0; i < houseCandidates.length && placedHouses.length < config.houseDensity; i++) {
     const c = houseCandidates[i];
     if (canPlaceHouse(c.x, c.z, c.w, c.d, c.rotY)) {
       createHouseMesh(c.x, c.z, c.w, c.h, c.d, c.rotY);
@@ -473,15 +587,15 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   }
 
   // =========================================================================
-  // 7. GRÜNER BAUMGÜRTEL (InstancedMesh: Kegel & Kugel auf Stamm)
+  // 8. GRÜNER BAUMGÜRTEL + BEWALDUNG DER WILHELMSHÖHE (InstancedMesh)
   // =========================================================================
-  const treeCount = config.treeCount;
   const treeTransforms = [];
 
-  function canPlaceTree(tx, tz) {
+  function canPlaceFlatTree(tx, tz) {
     if (roadNetwork.distanceToRoadEdge(tx, tz) < 4.8) return false;
     if (roadNetwork.distanceToBachEdge(tx, tz) < 2.2) return false;
-    if (isInsideKeepOut(tx, tz, 4.0)) return false;
+    if (isInsideKeepOut(tx, tz, 4.2)) return false;
+    if (getTerrainHeight(tx, tz) > 0.2) return false;
 
     for (let i = 0; i < placedHouses.length; i++) {
       const h = placedHouses[i];
@@ -490,19 +604,18 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
       const minD = h.radius + 3.4;
       if (dx * dx + dz * dz < minD * minD) return false;
     }
-
     for (let i = 0; i < treeTransforms.length; i++) {
       const t = treeTransforms[i];
       const dx = tx - t.x;
       const dz = tz - t.z;
-      if (dx * dx + dz * dz < 18) return false; // Min. ~4,2 m Abstand zwischen Bäumen
+      if (dx * dx + dz * dz < 18) return false;
     }
     return true;
   }
 
-  // a) Allee entlang des Stadtbachs (Ost/Südost – wie auf karte.gif)
-  for (let i = 0; i < 42; i++) {
-    const u = i / 41;
+  // a) Allee entlang des Stadtbachs
+  for (let i = 0; i < 44; i++) {
+    const u = i / 43;
     const p = roadNetwork.stadtbachCurve.getPointAt(u);
     const tan = roadNetwork.stadtbachCurve.getTangentAt(u);
     const len = Math.hypot(tan.x, tan.z) || 1;
@@ -512,40 +625,62 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     const offset = config.stadtbach.width / 2 + 4.2 + rng() * 5.0;
     const tx = p.x + rx * side * offset;
     const tz = p.z + rz * side * offset;
-    if (canPlaceTree(tx, tz)) {
-      treeTransforms.push({ x: tx, z: tz, scale: 0.85 + rng() * 0.55, type: rng() < 0.55 ? 'deciduous' : 'conifer' });
+    if (canPlaceFlatTree(tx, tz)) {
+      treeTransforms.push({ x: tx, y: 0, z: tz, scale: 0.85 + rng() * 0.55, type: rng() < 0.55 ? 'deciduous' : 'conifer' });
     }
   }
 
-  // b) Breiter Baumgürtel rund um die Altstadt und den Stadtrand
+  // b) Lichter Baumbestand auf der Wilhelmshöhe (Foto 9!)
+  let whPlaced = 0;
+  let whAttempts = 0;
+  while (whPlaced < wh.treeCount && whAttempts < wh.treeCount * 10) {
+    whAttempts++;
+    const a = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng()) * 0.92;
+    const tx = wh.centerX + Math.cos(a) * wh.radiusX * r;
+    const tz = wh.centerZ + Math.sin(a) * wh.radiusZ * r;
+    // Pavillon-Kuppe leicht freilassen
+    if (Math.hypot(tx - wh.centerX, tz - wh.centerZ) < 10) continue;
+    const ty = sampleWilhelmshoeheY(tx, tz);
+    if (ty < 1.5) continue;
+
+    let tooClose = false;
+    for (let i = Math.max(0, treeTransforms.length - whPlaced); i < treeTransforms.length; i++) {
+      const t = treeTransforms[i];
+      if ((tx - t.x) * (tx - t.x) + (tz - t.z) * (tz - t.z) < 28) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (tooClose) continue;
+
+    treeTransforms.push({
+      x: tx,
+      y: ty - 0.3,
+      z: tz,
+      scale: 1.0 + rng() * 0.85,
+      type: rng() < 0.65 ? 'deciduous' : 'conifer'
+    });
+    whPlaced++;
+  }
+
+  // c) Breiter Baumgürtel rund um die Altstadt
   let attempts = 0;
-  while (treeTransforms.length < treeCount && attempts < treeCount * 14) {
+  const targetTotalTrees = config.treeCount;
+  while (treeTransforms.length < targetTotalTrees && attempts < targetTotalTrees * 14) {
     attempts++;
     const angle = rng() * Math.PI * 2;
-    const dist = 128 + rng() * 145;
-    const tx = -18 + Math.cos(angle) * dist * 1.15;
+    const dist = 158 + rng() * 140;
+    const tx = -12 + Math.cos(angle) * dist * 1.12;
     const tz = Math.sin(angle) * dist * 0.92;
-
-    if (canPlaceTree(tx, tz)) {
+    if (sampleWilhelmshoeheY(tx, tz) > 0.5) continue;
+    if (canPlaceFlatTree(tx, tz)) {
       treeTransforms.push({
         x: tx,
+        y: 0,
         z: tz,
         scale: 0.8 + rng() * 0.75,
-        type: rng() < 0.58 ? 'conifer' : 'deciduous'
-      });
-    }
-  }
-
-  // c) Ein paar lockere Stadt-Bäume an freien Plätzen innerhalb der Altstadt
-  for (let i = 0; i < 45 && treeTransforms.length < treeCount + 18; i++) {
-    const tx = -110 + rng() * 225;
-    const tz = -95 + rng() * 190;
-    if (canPlaceTree(tx, tz)) {
-      treeTransforms.push({
-        x: tx,
-        z: tz,
-        scale: 0.78 + rng() * 0.35,
-        type: 'deciduous'
+        type: rng() < 0.55 ? 'conifer' : 'deciduous'
       });
     }
   }
@@ -568,13 +703,12 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
 
-  // Alle Stämme in einem einzigen InstancedMesh
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 2.2, 6);
   const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeTransforms.length);
   trunkInst.castShadow = true;
   trunkInst.receiveShadow = true;
   treeTransforms.forEach((t, idx) => {
-    dummy.position.set(t.x, 1.1 * t.scale, t.z);
+    dummy.position.set(t.x, t.y + 1.1 * t.scale, t.z);
     dummy.rotation.set(0, rng() * Math.PI * 2, 0);
     dummy.scale.setScalar(t.scale);
     dummy.updateMatrix();
@@ -583,14 +717,13 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   trunkInst.instanceMatrix.needsUpdate = true;
   mapRoot.add(trunkInst);
 
-  // Nadelbäume (Kegel)
   if (conifers.length > 0) {
     const coneGeo = new THREE.ConeGeometry(2.1, 5.4, 7);
     const coneInst = new THREE.InstancedMesh(coneGeo, foliageMat, conifers.length);
     coneInst.castShadow = true;
     coneInst.receiveShadow = true;
     conifers.forEach((t, idx) => {
-      dummy.position.set(t.x, 4.3 * t.scale, t.z);
+      dummy.position.set(t.x, t.y + 4.3 * t.scale, t.z);
       dummy.rotation.set(0, rng() * Math.PI * 2, 0);
       dummy.scale.setScalar(t.scale);
       dummy.updateMatrix();
@@ -603,14 +736,13 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     mapRoot.add(coneInst);
   }
 
-  // Laubbäume (Low-Poly-Kugel)
   if (deciduous.length > 0) {
     const crownGeo = new THREE.IcosahedronGeometry(2.15, 0);
     const crownInst = new THREE.InstancedMesh(crownGeo, foliageMat, deciduous.length);
     crownInst.castShadow = true;
     crownInst.receiveShadow = true;
     deciduous.forEach((t, idx) => {
-      dummy.position.set(t.x, 3.8 * t.scale, t.z);
+      dummy.position.set(t.x, t.y + 3.8 * t.scale, t.z);
       dummy.rotation.set(rng() * 0.4, rng() * Math.PI * 2, rng() * 0.4);
       dummy.scale.set(t.scale * 1.05, t.scale * 0.95, t.scale);
       dummy.updateMatrix();
@@ -624,7 +756,7 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   }
 
   // =========================================================================
-  // 8. UNSICHTBARE AUSSENGRENZEN (weicher Horizont statt grauer Betonmauer)
+  // 9. UNSICHTBARE AUSSENGRENZEN
   // =========================================================================
   const { minX, maxX, minZ, maxZ } = config.worldBounds;
   const spanX = maxX - minX;
@@ -638,16 +770,14 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   addBoxCollider(maxX + wallT / 2, midZ, wallT, spanZ + wallT * 2);
 
   // =========================================================================
-  // 9. UNTERGRUND-ABFRAGE & SANFTE ANIMATION (WOLKEN)
+  // 10. UNTERGRUND- & HÖHENABFRAGE (GÄNSBÜHL-STEIGUNG + UNTERGRUND-TYP)
   // =========================================================================
   const kuhCfg = config.heroSpots.steinkuhPlatz;
   const kinoCfg = config.heroSpots.autokino;
-  const rathausCfg = config.heroSpots.rathaus;
 
   function getSurface(x, z) {
-    if (roadNetwork.isOnRoad(x, z, 0.2)) return 'Asphalt';
+    if (roadNetwork.isOnRoad(x, z, 0.25)) return 'Asphalt';
 
-    // Autokino-Asphaltplatz
     if (
       Math.abs(x - kinoCfg.x) <= kinoCfg.plazaWidth / 2 &&
       Math.abs(z - kinoCfg.z) <= kinoCfg.plazaDepth / 2
@@ -655,17 +785,16 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
       return 'Asphalt';
     }
 
-    // Steinkuh-Platz Pflaster
+    // Gänsbühl-Pflasterplatz
+    if (Math.abs(x - gs.centerX) <= 23 && Math.abs(z - gs.centerZ) <= 23) {
+      return 'Pflaster';
+    }
+
+    // Steinkuh-Platz
     if (Math.hypot(x - kuhCfg.x, z - kuhCfg.z) <= kuhCfg.plazaRadius) {
       return 'Pflaster';
     }
 
-    // Rathaus-Vorplatz
-    if (Math.abs(x - rathausCfg.x) <= 12 && Math.abs(z - (rathausCfg.z + 9)) <= 7) {
-      return 'Pflaster';
-    }
-
-    // Stadtbach
     if (roadNetwork.distanceToBachEdge(x, z) < -0.5) {
       return 'Stadtbach';
     }
@@ -673,12 +802,19 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     return 'Wiese';
   }
 
+  function getGroundInfo(x, z) {
+    const height = getTerrainHeight(x, z);
+    const normal = height > 0.0001 ? getTerrainNormal(x, z) : UP_VEC;
+    const surface = getSurface(x, z);
+    return { height, normal, surface, isRamp: false };
+  }
+
   function update(dt) {
     for (let i = 0; i < cloudItems.length; i++) {
       const c = cloudItems[i];
       c.group.position.x += c.speed * dt;
-      if (c.group.position.x > 260) {
-        c.group.position.x = -260;
+      if (c.group.position.x > 290) {
+        c.group.position.x = -290;
       }
     }
   }
@@ -688,9 +824,13 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
     config,
     roadNetwork,
     autokino: heroResult.autokino,
+    buildings,
+    buildingGroups: [heroResult.group, housesGroup],
     houseCount: placedHouses.length,
     treeCount: treeTransforms.length,
+    getTerrainHeight,
     getSurface,
+    getGroundInfo,
     toggleBlueprint,
     update
   };

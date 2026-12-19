@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import {
   createPlazaTexture,
   createRathausFacadeTexture,
+  createBockgebaeudeTexture,
+  createKornhausFacadeTexture,
+  createGotischesFachwerkTexture,
   createAutokinoStandbyTexture
 } from './textures.js';
 
@@ -36,13 +39,64 @@ function createGableRoofGeometry(width, height, depth) {
 }
 
 /**
- * Erstellt die 5 markanten Leutkirch-Hero-Spots.
- * Jeder Spot besitzt eine klare Hook-Stelle (`spotConfig.glbPath`),
- * um ihn später 1:1 durch ein eigenes .glb-Modell zu ersetzen.
+ * Erzeugt ein barockes Walmdach (abgeschrägt an allen 4 Seiten) für das Historische Rathaus.
  */
-export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollider }) {
+function createHippedRoofGeometry(width, height, depth, ridgeLength) {
+  const hw = width / 2;
+  const hd = depth / 2;
+  const hr = Math.min(hw - 0.5, ridgeLength / 2);
+
+  // 4 Basisecken + 2 Firstpunkte
+  const positions = new Float32Array([
+    // Süd-Fläche (+Z)
+    -hw, 0, hd,   hw, 0, hd,   hr, height, 0,
+    -hw, 0, hd,   hr, height, 0,  -hr, height, 0,
+    // Nord-Fläche (-Z)
+     hw, 0, -hd, -hw, 0, -hd, -hr, height, 0,
+     hw, 0, -hd, -hr, height, 0,   hr, height, 0,
+    // West-Walm (-X)
+    -hw, 0, -hd, -hw, 0, hd,  -hr, height, 0,
+    // Ost-Walm (+X)
+     hw, 0, hd,   hw, 0, -hd,  hr, height, 0
+  ]);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Kennzeichnet ein Gebäude und alle seine Kind-Meshes mit einer eindeutigen,
+ * im Editor inspizierbaren Gebäude-ID.
+ */
+export function tagBuildingMetadata(group, { id, name, kind, x, z, rotationY = 0 }) {
+  const meta = { buildingId: id, buildingName: name, buildingKind: kind, x, z, rotationY };
+  group.name = id;
+  Object.assign(group.userData, meta);
+  group.traverse((child) => {
+    Object.assign(child.userData, meta);
+  });
+  return meta;
+}
+
+/**
+ * Erstellt alle 8 architektonisch erkennbaren Leutkircher Hero-Spots
+ * sowie den erhaltenen Steinkuh-Platz und das Autokino-Areal.
+ * Jeder Spot besitzt eine eindeutige `buildingId` und einen 1:1-`.glb`-Austausch-Hook.
+ */
+export function buildHeroSpots({
+  config,
+  edgeMaterial,
+  gltfLoader,
+  addBoxCollider,
+  getTerrainHeight,
+  registerBuilding
+}) {
   const rootGroup = new THREE.Group();
   rootGroup.name = 'LeutkirchHeroSpots';
+
+  const sampleH = typeof getTerrainHeight === 'function' ? getTerrainHeight : () => 0;
 
   const matte = (color, extra = {}) =>
     new THREE.MeshStandardMaterial({
@@ -66,19 +120,34 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
 
   /**
    * Generischer Hero-Spot-Hook:
-   * Baut zuerst den Low-Poly-Platzhalter und ersetzt ihn automatisch 1:1,
-   * sobald in mapConfig.js `glbPath` hinterlegt ist.
+   * - setzt das Gebäude exakt auf die lokale Geländehöhe (z. B. Gänsbühl-Anstieg)
+   * - stempelt die eindeutige Gebäude-ID für den Editor auf
+   * - registriert den Welt-AABB-Collider
+   * - tauscht 1:1 gegen ein eigenes .glb aus, sobald `spotCfg.glbPath` gesetzt ist
    */
   function mountHeroSpot(spotCfg, buildPlaceholderFn, colliderSize) {
+    const baseY = sampleH(spotCfg.x, spotCfg.z);
     const anchor = new THREE.Group();
-    anchor.name = `HeroSpot_${spotCfg.id}`;
-    anchor.position.set(spotCfg.x, 0, spotCfg.z);
+    anchor.position.set(spotCfg.x, baseY, spotCfg.z);
     anchor.rotation.y = spotCfg.rotationY || 0;
 
-    const placeholder = buildPlaceholderFn();
+    const placeholder = buildPlaceholderFn(baseY);
     placeholder.name = `Placeholder_${spotCfg.id}`;
     anchor.add(placeholder);
     rootGroup.add(anchor);
+
+    const meta = tagBuildingMetadata(anchor, {
+      id: spotCfg.id,
+      name: spotCfg.label,
+      kind: 'hero',
+      x: spotCfg.x,
+      z: spotCfg.z,
+      rotationY: spotCfg.rotationY || 0
+    });
+
+    if (typeof registerBuilding === 'function') {
+      registerBuilding({ ...meta, object: anchor });
+    }
 
     if (colliderSize) {
       addBoxCollider(spotCfg.x, spotCfg.z, colliderSize.w, colliderSize.d);
@@ -104,6 +173,7 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
 
           anchor.remove(placeholder);
           anchor.add(model);
+          tagBuildingMetadata(anchor, meta);
         },
         undefined,
         (err) => {
@@ -116,86 +186,302 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
   }
 
   // =========================================================================
-  // 1. HISTORISCHES RATHAUS (zentral an der Marktstraße – rötliche Fassade + Treppengiebel)
+  // 1. GÄNSBÜHL – Zentraler, leicht ansteigender Pflasterplatz + Gänsebrunnen
   // =========================================================================
-  const rathausCfg = config.heroSpots.rathaus;
-  // Kleiner Pflaster-Vorplatz vor dem Rathaus (befahrbar)
-  const rathausPlaza = new THREE.Mesh(
-    new THREE.PlaneGeometry(24, 14),
-    matte('#FFFFFF', { map: createPlazaTexture(config.colors.plazaStone) })
-  );
-  rathausPlaza.rotation.x = -Math.PI / 2;
-  rathausPlaza.position.set(rathausCfg.x, 0.028, rathausCfg.z + 9);
-  rathausPlaza.receiveShadow = true;
-  rathausPlaza.userData.noEdges = true;
-  rootGroup.add(rathausPlaza);
+  const gaensCfg = config.heroSpots.gaensbuehl;
+  const slopeCfg = config.gaensbuehlSlope;
 
+  // Leicht ansteigendes 3D-Pflaster-Mesh exakt passend zu getTerrainHeight(x, z)
+  const plazaW = 48;
+  const plazaL = 48;
+  const plazaGeo = new THREE.PlaneGeometry(plazaW, plazaL, 20, 20);
+  plazaGeo.rotateX(-Math.PI / 2);
+  const pPos = plazaGeo.attributes.position;
+  for (let i = 0; i < pPos.count; i++) {
+    const wx = slopeCfg.centerX + pPos.getX(i);
+    const wz = slopeCfg.centerZ + pPos.getZ(i);
+    pPos.setY(i, sampleH(wx, wz) + 0.045);
+  }
+  plazaGeo.computeVertexNormals();
+
+  const gaensPlazaMesh = new THREE.Mesh(
+    plazaGeo,
+    matte('#FFFFFF', { map: createPlazaTexture(config.colors.gaensbuehlStone, 7) })
+  );
+  gaensPlazaMesh.position.set(slopeCfg.centerX, 0, slopeCfg.centerZ);
+  gaensPlazaMesh.receiveShadow = true;
+  gaensPlazaMesh.userData.noEdges = true;
+  rootGroup.add(gaensPlazaMesh);
+
+  // Gänsebrunnen / Gänse-Statue auf dem Gänsbühl (wie auf Foto 1!)
   mountHeroSpot(
-    rathausCfg,
+    { ...gaensCfg, x: -54, z: -38 },
     () => {
       const g = new THREE.Group();
-      const facadeTex = createRathausFacadeTexture();
-      const wallMat = new THREE.MeshStandardMaterial({
-        map: facadeTex,
-        roughness: config.materials.roughness,
-        metalness: config.materials.metalness
-      });
-      const redSolidMat = matte('#B84B3E');
-      const slateMat = matte('#525A63');
-      const creamTrimMat = matte('#F2ECE1');
+      const stoneMat = matte('#B7B1A4');
+      const bronzeMat = matte('#5A635D', { roughness: 0.65, metalness: 0.25 });
+      const waterMat = matte('#6BAED6', { roughness: 0.4 });
 
-      const w = 15.5;
-      const h = 9.2;
-      const d = 10.5;
+      // Kleiner abgeschrägter Sockel (reicht leicht ins Gefälle)
+      const base = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.9, 2.6), stoneMat);
+      base.position.y = 0.2;
+      g.add(base);
 
-      // Hauptkörper
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
-      body.position.y = h / 2;
-      g.add(body);
+      // Brunnenwasser-Streifen
+      const water = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, 2.0), waterMat);
+      water.position.y = 0.64;
+      water.userData.noEdges = true;
+      g.add(water);
 
-      // Steiles Schiefer-Satteldach
-      const roofH = 6.2;
-      const roof = new THREE.Mesh(createGableRoofGeometry(d + 0.8, roofH, w - 0.6), slateMat);
-      roof.rotation.y = Math.PI / 2;
-      roof.position.y = h;
-      g.add(roof);
-
-      // Markante Treppengiebel links und rechts
-      const steps = 5;
-      [-w / 2 - 0.15, w / 2 + 0.15].forEach((gx) => {
-        for (let s = 0; s < steps; s++) {
-          const frac = s / steps;
-          const stepW = (d + 0.4) * (1 - frac * 0.82);
-          const stepH = (roofH / steps) * 1.15;
-          const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(0.65, stepH, stepW), redSolidMat);
-          stepMesh.position.set(gx, h + stepH * 0.5 + s * (roofH / steps) * 0.92, 0);
-          g.add(stepMesh);
-        }
+      // 4 stilisierte Low-Poly-Gänse (Wahrzeichen am Gänsbühl!)
+      [-1.3, -0.5, 0.3, 1.1].forEach((gx, idx) => {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.68), bronzeMat);
+        body.position.set(gx, 0.95, (idx % 2 === 0 ? 0.1 : -0.1));
+        g.add(body);
+        const neck = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.14), bronzeMat);
+        neck.position.set(gx, 1.24, 0.22);
+        g.add(neck);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.26), bronzeMat);
+        head.position.set(gx, 1.44, 0.3);
+        g.add(head);
       });
 
-      // Kleiner Dachreiter / Glockentürmchen
-      const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 2.8, 8), creamTrimMat);
-      turret.position.set(0, h + roofH + 0.8, 0);
-      g.add(turret);
-
-      const turretCap = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.3, 8), slateMat);
-      turretCap.position.set(0, h + roofH + 3.2, 0);
-      g.add(turretCap);
-
-      // Kleine Rathaus-Uhr an der Marktstraßen-Front
-      const clock = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.18, 16), creamTrimMat);
-      clock.rotation.x = Math.PI / 2;
-      clock.position.set(0, h - 1.1, d / 2 + 0.1);
-      g.add(clock);
+      // Kleiner Gänsehirte seitlich
+      const shepherd = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.45, 7), bronzeMat);
+      shepherd.position.set(1.75, 1.38, -0.1);
+      g.add(shepherd);
+      const sHead = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), bronzeMat);
+      sHead.position.set(1.75, 2.25, -0.1);
+      g.add(sHead);
 
       addEdgesRecursive(g);
       return g;
     },
-    { w: 16.5, d: 11.5 }
+    { w: 4.5, d: 2.8 }
   );
 
   // =========================================================================
-  // 2. ST. MARTIN KIRCHE (Nordost – groß, weiß, hoher Turm, rotes Dach)
+  // 2. HISTORISCHES RATHAUS (Barocker Profanbau, rötlich-terrakotta, Wappen, Walmdach)
+  // =========================================================================
+  const rathausCfg = config.heroSpots.rathaus;
+  mountHeroSpot(
+    rathausCfg,
+    () => {
+      const g = new THREE.Group();
+      const facadeMat = new THREE.MeshStandardMaterial({
+        map: createRathausFacadeTexture(),
+        roughness: config.materials.roughness,
+        metalness: config.materials.metalness
+      });
+      const sideRedMat = matte('#B54B43');
+      const creamMat = matte('#EFE9DD');
+      const darkRoofMat = matte('#454C55');
+      const goldMat = matte('#D4A94E', { roughness: 0.65 });
+
+      const w = 17.5;
+      const h = 10.6;
+      const d = 11.2;
+
+      // Fundamentsockel (reicht nach unten, damit nichts am Gänsbühl-Hang schwebt)
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 2.0, d + 0.4), matte('#D9D3C7'));
+      skirt.position.y = -0.9;
+      skirt.userData.noEdges = true;
+      g.add(skirt);
+
+      // Barocker Hauptkörper mit Arkaden, 2 symmetrischen Fensterreihen & Wappen-Textur
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        [facadeMat, facadeMat, sideRedMat, sideRedMat, facadeMat, facadeMat]
+      );
+      body.position.y = h / 2;
+      g.add(body);
+
+      // Umlaufendes barockes Traufgesims
+      const cornice = new THREE.Mesh(new THREE.BoxGeometry(w + 0.7, 0.55, d + 0.7), creamMat);
+      cornice.position.y = h + 0.15;
+      g.add(cornice);
+
+      // 3D-Wappen-Plakette mittig an der Front
+      const crest = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.7, 0.25), goldMat);
+      crest.position.set(0, h * 0.64, d / 2 + 0.12);
+      g.add(crest);
+
+      // Dunkles barockes Walmdach (wie Foto 2!)
+      const roofH = 5.6;
+      const roof = new THREE.Mesh(createHippedRoofGeometry(w + 1.0, roofH, d + 1.0, w * 0.52), darkRoofMat);
+      roof.position.y = h + 0.4;
+      g.add(roof);
+
+      // Symmetrische Dachgauben an der Front
+      [-4.4, 0, 4.4].forEach((dx) => {
+        const dormer = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.5, 1.8), creamMat);
+        dormer.position.set(dx, h + 1.9, d / 2 - 1.3);
+        g.add(dormer);
+        const dRoof = new THREE.Mesh(createGableRoofGeometry(2.1, 1.0, 2.1), darkRoofMat);
+        dRoof.position.set(dx, h + 2.65, d / 2 - 1.3);
+        g.add(dRoof);
+      });
+
+      // Zierlicher Dachfirst-Knauf / Glockentürmchen
+      const finial = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.1, 6), darkRoofMat);
+      finial.position.set(0, h + roofH + 1.3, 0);
+      g.add(finial);
+
+      addEdgesRecursive(g);
+      return g;
+    },
+    { w: 18.2, d: 12.2 }
+  );
+
+  // =========================================================================
+  // 3. BOCKGEBÄUDE (Spätgotisches Haus am Gänsbühl, heller Putz, steiles rotes Satteldach)
+  // =========================================================================
+  const bockGebCfg = config.heroSpots.bockgebaeude;
+  mountHeroSpot(
+    bockGebCfg,
+    () => {
+      const g = new THREE.Group();
+      const wallTexMat = new THREE.MeshStandardMaterial({
+        map: createBockgebaeudeTexture(),
+        roughness: config.materials.roughness,
+        metalness: config.materials.metalness
+      });
+      const wallSolid = matte('#F1EEE7');
+      const redRoofMat = matte('#C3553B');
+
+      const w = 13.8;
+      const h = 9.4;
+      const d = 10.6;
+
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 2.0, d + 0.3), matte('#D5CFC3'));
+      skirt.position.y = -0.95;
+      skirt.userData.noEdges = true;
+      g.add(skirt);
+
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        [wallTexMat, wallTexMat, wallSolid, wallSolid, wallTexMat, wallTexMat]
+      );
+      body.position.y = h / 2;
+      g.add(body);
+
+      // Steiles rotes spätgotisches Satteldach
+      const roofH = 7.4;
+      const roof = new THREE.Mesh(createGableRoofGeometry(d + 0.9, roofH, w + 0.8), redRoofMat);
+      roof.rotation.y = Math.PI / 2;
+      roof.position.y = h - 0.04;
+      g.add(roof);
+
+      // Helle Giebeldreiecke links & rechts (mit kleinen Dachboden-Fenstern)
+      const gableGeo = createGableRoofGeometry(d - 0.1, roofH - 0.15, 0.35);
+      [-w / 2 - 0.05, w / 2 + 0.05].forEach((gx) => {
+        const gable = new THREE.Mesh(gableGeo, wallSolid);
+        gable.rotation.y = Math.PI / 2;
+        gable.position.set(gx, h - 0.04, 0);
+        g.add(gable);
+      });
+
+      // Historisches Wirtshaus-/Museums-Auslegerschild an der Ecke
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.12), matte('#3E3A37'));
+      arm.position.set(w / 2 + 0.65, 5.2, d / 2 - 0.3);
+      g.add(arm);
+      const sign = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.1, 8), matte('#D9A64A'));
+      sign.rotation.x = Math.PI / 2;
+      sign.position.set(w / 2 + 1.05, 4.7, d / 2 - 0.3);
+      g.add(sign);
+
+      addEdgesRecursive(g);
+      return g;
+    },
+    { w: 14.5, d: 12.2 }
+  );
+
+  // =========================================================================
+  // 4. BOCKTURM (~30 m hoher schlanker weißer Wehrturm, abgesetztes Obergeschoss, spitzes rotes Dach)
+  // =========================================================================
+  const bockTurmCfg = config.heroSpots.bockturm;
+  mountHeroSpot(
+    bockTurmCfg,
+    () => {
+      const g = new THREE.Group();
+      const whiteMat = matte('#F5F4F0');
+      const stonePlinthMat = matte('#B8B2A6');
+      const redRoofMat = matte('#C84D37');
+      const darkWinMat = matte('#3E4852');
+      const clockGoldMat = matte('#E8C468');
+
+      // Sockelbereich (ehemaliges Gefängnis)
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(5.2, 5.2, 5.2), stonePlinthMat);
+      plinth.position.y = 1.6;
+      g.add(plinth);
+
+      // Schlanker weißer mittelalterlicher Turmschaft (bis ~19.5 m)
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(4.6, 16.0, 4.6), whiteMat);
+      shaft.position.y = 4.0 + 8.0;
+      g.add(shaft);
+
+      // Kleine Schießscharten / schmale Turmfenster
+      [9.0, 14.2].forEach((wy) => {
+        const slitFront = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.35, 0.14), darkWinMat);
+        slitFront.position.set(0, wy, 2.32);
+        slitFront.userData.noEdges = true;
+        g.add(slitFront);
+        const slitRight = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.35, 0.42), darkWinMat);
+        slitRight.position.set(2.32, wy, 0);
+        slitRight.userData.noEdges = true;
+        g.add(slitRight);
+      });
+
+      // Abgesetztes, leicht auskragendes oberes Turmgeschoss (Bläser-Wachstube, ~19.5–23.8 m)
+      const corbel = new THREE.Mesh(new THREE.BoxGeometry(5.35, 0.65, 5.35), stonePlinthMat);
+      corbel.position.y = 19.8;
+      g.add(corbel);
+
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(5.15, 3.9, 5.15), whiteMat);
+      upper.position.y = 22.0;
+      g.add(upper);
+
+      // Markante goldene Turmuhr & Wachfenster an allen 4 Seiten
+      const sides = [
+        { x: 0, z: 2.6, ry: 0 },
+        { x: 0, z: -2.6, ry: Math.PI },
+        { x: 2.6, z: 0, ry: Math.PI / 2 },
+        { x: -2.6, z: 0, ry: -Math.PI / 2 }
+      ];
+      sides.forEach((s) => {
+        const clock = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 0.12), clockGoldMat);
+        clock.position.set(s.x, 22.4, s.z);
+        clock.rotation.y = s.ry;
+        clock.userData.noEdges = true;
+        g.add(clock);
+
+        const watchWin = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.0, 0.12), darkWinMat);
+        watchWin.position.set(s.x * 0.99, 20.9, s.z * 0.99);
+        watchWin.rotation.y = s.ry;
+        watchWin.userData.noEdges = true;
+        g.add(watchWin);
+      });
+
+      // Steiles spitzes rotes Dachaufsatz (~24–31 m -> gesamt ca. 30–31 m hoch!)
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(3.85, 7.2, 4), redRoofMat);
+      spire.rotation.y = Math.PI / 4;
+      spire.position.y = 23.95 + 3.6;
+      g.add(spire);
+
+      // Kleine Wetterfahne / Spitze
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.5, 5), darkWinMat);
+      tip.position.y = 31.6;
+      tip.userData.noEdges = true;
+      g.add(tip);
+
+      addEdgesRecursive(g);
+      return g;
+    },
+    { w: 6.0, d: 6.0 }
+  );
+
+  // =========================================================================
+  // 5. KATH. PFARRKIRCHE ST. MARTIN (Nordost – weiß, langes rotes Satteldach, barocke Zwiebelhaube)
   // =========================================================================
   const stMartinCfg = config.heroSpots.stMartin;
   mountHeroSpot(
@@ -203,69 +489,109 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
     () => {
       const g = new THREE.Group();
       const whiteMat = matte('#F7F6F2');
-      const redRoofMat = matte('#C84D37');
-      const domeMat = matte('#4F665D'); // Klassische Patina-Haube
-      const windowMat = matte('#5A6875');
+      const redRoofMat = matte('#C95137');
+      const onionDomeMat = matte('#49665C'); // Barocke Kupfer-Patina-Zwiebelhaube
+      const windowMat = matte('#54626F');
+      const stoneTrimMat = matte('#DBD5C9');
 
-      // Kirchenschiff
-      const naveW = 14.0;
-      const naveH = 11.2;
-      const naveL = 24.0;
+      // Langes Kirchenschiff
+      const naveW = 14.2;
+      const naveH = 11.4;
+      const naveL = 26.5;
       const nave = new THREE.Mesh(new THREE.BoxGeometry(naveW, naveH, naveL), whiteMat);
       nave.position.y = naveH / 2;
       g.add(nave);
 
-      // Hohes rotes Satteldach
-      const roofH = 7.4;
+      // Langes rotes Satteldach
+      const roofH = 7.8;
       const roof = new THREE.Mesh(createGableRoofGeometry(naveW + 1.0, roofH, naveL + 0.8), redRoofMat);
-      roof.position.y = naveH;
+      roof.position.y = naveH - 0.05;
       g.add(roof);
 
-      // Chor-Anbau
-      const choir = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.2, 9.2, 6), whiteMat);
-      choir.position.set(0, 4.6, -naveL / 2 - 2.2);
+      // Weiße Giebelwand vorn & hinten + kleine Eingangs-Vorhalle
+      const frontGable = new THREE.Mesh(createGableRoofGeometry(naveW - 0.1, roofH - 0.1, 0.4), whiteMat);
+      frontGable.position.set(0, naveH - 0.05, naveL / 2 + 0.15);
+      g.add(frontGable);
+
+      const porch = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.6, 2.2), whiteMat);
+      porch.position.set(0, 1.8, naveL / 2 + 1.0);
+      g.add(porch);
+      const porchRoof = new THREE.Mesh(createGableRoofGeometry(4.8, 1.6, 2.5), redRoofMat);
+      porchRoof.position.set(0, 3.55, naveL / 2 + 1.0);
+      g.add(porchRoof);
+
+      // Polygonaler Chor-Anbau
+      const choir = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 9.6, 6), whiteMat);
+      choir.position.set(0, 4.8, -naveL / 2 - 2.4);
       g.add(choir);
-      const choirRoof = new THREE.Mesh(new THREE.ConeGeometry(5.6, 4.8, 6), redRoofMat);
-      choirRoof.position.set(0, 9.2 + 2.4, -naveL / 2 - 2.2);
+      const choirRoof = new THREE.Mesh(new THREE.ConeGeometry(6.0, 5.0, 6), redRoofMat);
+      choirRoof.position.set(0, 9.6 + 2.5, -naveL / 2 - 2.4);
       g.add(choirRoof);
 
-      // Hoher weißer Kirchturm
-      const towerBase = new THREE.Mesh(new THREE.BoxGeometry(6.2, 23.5, 6.2), whiteMat);
-      towerBase.position.set(-4.5, 11.75, naveL / 2 - 2.5);
-      g.add(towerBase);
-
-      // Achteckiges Glockengeschoss + markante Haube
-      const belfry = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 5.5, 8), whiteMat);
-      belfry.position.set(-4.5, 23.5 + 2.75, naveL / 2 - 2.5);
-      g.add(belfry);
-
-      const capLower = new THREE.Mesh(new THREE.SphereGeometry(3.35, 8, 6), domeMat);
-      capLower.scale.set(1, 0.72, 1);
-      capLower.position.set(-4.5, 29.8, naveL / 2 - 2.5);
-      g.add(capLower);
-
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(1.7, 5.2, 8), domeMat);
-      spire.position.set(-4.5, 33.8, naveL / 2 - 2.5);
-      g.add(spire);
-
-      // Stilisierte Kirchenfenster seitlich
-      [-naveW / 2 - 0.06, naveW / 2 + 0.06].forEach((sideX) => {
+      // Gotische Fenster-Andeutungen & Strebepfeiler an beiden Längsseiten
+      [-1, 1].forEach((side) => {
+        const sx = side * (naveW / 2);
         for (let i = -2; i <= 2; i++) {
-          const win = new THREE.Mesh(new THREE.BoxGeometry(0.12, 4.4, 1.4), windowMat);
-          win.position.set(sideX, 5.8, i * 4.2);
+          const lz = i * 4.6;
+          // Hohes gotisches Spitzbogen-Fenster
+          const win = new THREE.Mesh(new THREE.BoxGeometry(0.16, 4.8, 1.35), windowMat);
+          win.position.set(sx + side * 0.05, 6.0, lz);
           win.userData.noEdges = true;
           g.add(win);
+
+          const arch = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.2, 4), windowMat);
+          arch.rotation.y = Math.PI / 4;
+          arch.position.set(sx + side * 0.05, 8.95, lz);
+          arch.userData.noEdges = true;
+          g.add(arch);
+
+          // Strebepfeiler zwischen den Fenstern
+          if (i < 2) {
+            const buttress = new THREE.Mesh(new THREE.BoxGeometry(0.95, 9.0, 0.85), stoneTrimMat);
+            buttress.position.set(sx + side * 0.35, 4.5, lz + 2.3);
+            g.add(buttress);
+          }
         }
       });
+
+      // Hoher weißer Kirchturm mit achteckigem Glockengeschoss & BAROCKER ZWIEBELHAUBE
+      const tx = -5.0;
+      const tz = -naveL / 2 + 4.5;
+      const towerBase = new THREE.Mesh(new THREE.BoxGeometry(6.0, 23.0, 6.0), whiteMat);
+      towerBase.position.set(tx, 11.5, tz);
+      g.add(towerBase);
+
+      // Achteckiges Glockengeschoss
+      const belfry = new THREE.Mesh(new THREE.CylinderGeometry(3.15, 3.35, 5.6, 8), whiteMat);
+      belfry.position.set(tx, 23.0 + 2.8, tz);
+      g.add(belfry);
+
+      // Barocke Zwiebelhaube (gestaffelt aus bauchigem Unterteil + tailliertem Aufsatz + Laterne + Spitze)
+      const onionBelly = new THREE.Mesh(new THREE.SphereGeometry(3.45, 10, 8), onionDomeMat);
+      onionBelly.scale.set(1.0, 0.78, 1.0);
+      onionBelly.position.set(tx, 30.2, tz);
+      g.add(onionBelly);
+
+      const onionNeck = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 2.35, 2.4, 8), onionDomeMat);
+      onionNeck.position.set(tx, 33.0, tz);
+      g.add(onionNeck);
+
+      const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 1.8, 8), whiteMat);
+      lantern.position.set(tx, 34.8, tz);
+      g.add(lantern);
+
+      const onionCap = new THREE.Mesh(new THREE.ConeGeometry(1.35, 3.4, 8), onionDomeMat);
+      onionCap.position.set(tx, 37.3, tz);
+      g.add(onionCap);
 
       addEdgesRecursive(g);
       return g;
     },
-    { w: 18, d: 26 }
+    { w: 19, d: 29 }
   );
 
   // =========================================================================
-  // 3. DREIFALTIGKEITSKIRCHE (Südost am Ring – weiß mit spitzem Turm)
+  // 6. EVANG. DREIFALTIGKEITSKIRCHE (Südost am Ring – weiß, rotes Dach, sehr schlanker spitzer grauer Turm)
   // =========================================================================
   const dreifCfg = config.heroSpots.dreifaltigkeitskirche;
   mountHeroSpot(
@@ -274,57 +600,195 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
       const g = new THREE.Group();
       const whiteMat = matte('#F7F6F2');
       const redRoofMat = matte('#C84D37');
-      const spireMat = matte('#5A636E');
-      const windowMat = matte('#5A6875');
+      const spireGreyMat = matte('#4A535E');
+      const windowMat = matte('#54626F');
 
-      const naveW = 11.5;
-      const naveH = 9.5;
-      const naveL = 19.5;
+      const naveW = 11.4;
+      const naveH = 9.4;
+      const naveL = 20.0;
       const nave = new THREE.Mesh(new THREE.BoxGeometry(naveW, naveH, naveL), whiteMat);
       nave.position.y = naveH / 2;
       g.add(nave);
 
       const roofH = 6.2;
       const roof = new THREE.Mesh(createGableRoofGeometry(naveW + 0.9, roofH, naveL + 0.6), redRoofMat);
-      roof.position.y = naveH;
+      roof.position.y = naveH - 0.04;
       g.add(roof);
 
-      // Schlanker weißer Turm mit markanter, spitzer Schiefer-Haube
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(5.0, 19.5, 5.0), whiteMat);
-      tower.position.set(0, 9.75, naveL / 2 + 1.8);
-      g.add(tower);
-
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(3.2, 13.5, 8), spireMat);
-      spire.position.set(0, 19.5 + 6.75, naveL / 2 + 1.8);
-      g.add(spire);
-
-      // Seitliche Kirchenfenster
-      [-naveW / 2 - 0.06, naveW / 2 + 0.06].forEach((sideX) => {
-        for (let i = -1.5; i <= 1.5; i += 1) {
-          const win = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.8, 1.2), windowMat);
-          win.position.set(sideX, 5.0, i * 4.2);
+      // Neugotische Spitzbogen-Fenster an den Seiten
+      [-1, 1].forEach((side) => {
+        for (let i = -2; i <= 2; i++) {
+          const win = new THREE.Mesh(new THREE.BoxGeometry(0.14, 4.2, 1.1), windowMat);
+          win.position.set(side * (naveW / 2 + 0.04), 5.2, i * 3.5);
           win.userData.noEdges = true;
           g.add(win);
         }
       });
 
+      // Sehr schlanker weißer Turm + extra spitzer dunkler/grauer Kirchturmhelm (wie Foto 6!)
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(4.4, 20.5, 4.4), whiteMat);
+      tower.position.set(0, 10.25, naveL / 2 + 1.8);
+      g.add(tower);
+
+      const belfryOct = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 4.2, 8), whiteMat);
+      belfryOct.position.set(0, 20.5 + 2.1, naveL / 2 + 1.8);
+      g.add(belfryOct);
+
+      const tallSpire = new THREE.Mesh(new THREE.ConeGeometry(2.35, 16.5, 8), spireGreyMat);
+      tallSpire.position.set(0, 24.7 + 8.25, naveL / 2 + 1.8);
+      g.add(tallSpire);
+
       addEdgesRecursive(g);
       return g;
     },
-    { w: 14, d: 24 }
+    { w: 14.5, d: 25 }
   );
 
   // =========================================================================
-  // 4. STEINKUH-PLATZ (freier Platz + Low-Poly-Kuh-Platzhalter auf Sockel)
+  // 7. KORNHAUS (Repräsentatives Gebäude in hellem Ocker/Beige, markanter Giebel, steiles Ziegeldach)
+  // =========================================================================
+  const kornhausCfg = config.heroSpots.kornhaus;
+  mountHeroSpot(
+    kornhausCfg,
+    () => {
+      const g = new THREE.Group();
+      const facadeTexMat = new THREE.MeshStandardMaterial({
+        map: createKornhausFacadeTexture(),
+        roughness: config.materials.roughness,
+        metalness: config.materials.metalness
+      });
+      const ochreSolid = matte('#DEC99D');
+      const timberMat = matte('#634736');
+      const tileRoofMat = matte('#C1573B');
+      const winMat = matte('#4A5761');
+
+      const w = 14.2;
+      const h = 10.2;
+      const d = 16.5;
+
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        [facadeTexMat, facadeTexMat, ochreSolid, ochreSolid, facadeTexMat, facadeTexMat]
+      );
+      body.position.y = h / 2;
+      g.add(body);
+
+      // Hohes, sehr steiles historisches Ziegeldach
+      const roofH = 8.4;
+      const roof = new THREE.Mesh(createGableRoofGeometry(w + 1.0, roofH, d + 0.9), tileRoofMat);
+      roof.position.y = h - 0.04;
+      g.add(roof);
+
+      // Markante ockerfarbene Giebelfronten vorne & hinten mit Dachboden-Fenstern
+      const gableGeo = createGableRoofGeometry(w - 0.1, roofH - 0.15, 0.45);
+      [-d / 2 - 0.05, d / 2 + 0.05].forEach((gz) => {
+        const gable = new THREE.Mesh(gableGeo, ochreSolid);
+        gable.position.set(0, h - 0.04, gz);
+        g.add(gable);
+      });
+
+      // Charakteristische mittige Holz-Loggia / Balkon am Giebel (Foto 7!)
+      [-d / 2 - 0.55, d / 2 + 0.55].forEach((gz) => {
+        const loggia = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.0, 0.9), timberMat);
+        loggia.position.set(0, 6.8, gz);
+        g.add(loggia);
+
+        const gableWin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.8, 0.2), winMat);
+        gableWin.position.set(0, h + 3.2, gz * 0.97);
+        gableWin.userData.noEdges = true;
+        g.add(gableWin);
+      });
+
+      addEdgesRecursive(g);
+      return g;
+    },
+    { w: 15.2, d: 17.5 }
+  );
+
+  // =========================================================================
+  // 8. GOTISCHES HAUS (Ältestes Haus: heller Sockel, dunkles Fachwerk-OG, steiles Dach)
+  // =========================================================================
+  const gotischCfg = config.heroSpots.gotischesHaus;
+  mountHeroSpot(
+    gotischCfg,
+    () => {
+      const g = new THREE.Group();
+      const whiteBaseMat = matte('#F3F0E8');
+      const fachwerkTexMat = new THREE.MeshStandardMaterial({
+        map: createGotischesFachwerkTexture(),
+        roughness: config.materials.roughness,
+        metalness: config.materials.metalness
+      });
+      const darkWoodMat = matte('#4A3224');
+      const steepRoofMat = matte('#B35139');
+      const doorMat = matte('#3E2B20');
+
+      const baseW = 11.4;
+      const baseH = 3.6;
+      const baseD = 11.2;
+
+      // Helles verputztes Erdgeschoss-Sockelgeschoss (Foto 8!)
+      const groundFloor = new THREE.Mesh(new THREE.BoxGeometry(baseW, baseH, baseD), whiteBaseMat);
+      groundFloor.position.y = baseH / 2;
+      g.add(groundFloor);
+
+      // Historische Eingangstür & Erdgeschoss-Fenster
+      const door = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.3, 0.2), doorMat);
+      door.position.set(-2.2, 1.15, baseD / 2 + 0.05);
+      door.userData.noEdges = true;
+      g.add(door);
+
+      [1.2, 3.6].forEach((fx) => {
+        const wMesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.5, 0.16), matte('#46535E'));
+        wMesh.position.set(fx, 1.8, baseD / 2 + 0.05);
+        wMesh.userData.noEdges = true;
+        g.add(wMesh);
+      });
+
+      // Leicht vorkragendes, dunkles Fachwerk-Obergeschoss (2 Etagen) + 3D-Balkenkranz
+      const beamBand = new THREE.Mesh(new THREE.BoxGeometry(baseW + 0.9, 0.42, baseD + 0.9), darkWoodMat);
+      beamBand.position.y = baseH + 0.18;
+      g.add(beamBand);
+
+      const upperW = baseW + 0.65;
+      const upperH = 5.4;
+      const upperD = baseD + 0.65;
+      const upperFloor = new THREE.Mesh(
+        new THREE.BoxGeometry(upperW, upperH, upperD),
+        [fachwerkTexMat, fachwerkTexMat, darkWoodMat, darkWoodMat, fachwerkTexMat, fachwerkTexMat]
+      );
+      upperFloor.position.y = baseH + 0.35 + upperH / 2;
+      g.add(upperFloor);
+
+      // Steiles historisches Satteldach + dunkler Holzgiebel
+      const roofH = 6.8;
+      const roof = new THREE.Mesh(createGableRoofGeometry(upperW + 0.9, roofH, upperD + 0.9), steepRoofMat);
+      roof.position.y = baseH + 0.35 + upperH - 0.04;
+      g.add(roof);
+
+      const gableGeo = createGableRoofGeometry(upperW - 0.1, roofH - 0.15, 0.4);
+      [-upperD / 2 - 0.05, upperD / 2 + 0.05].forEach((gz) => {
+        const gable = new THREE.Mesh(gableGeo, darkWoodMat);
+        gable.position.set(0, baseH + 0.35 + upperH - 0.04, gz);
+        g.add(gable);
+      });
+
+      addEdgesRecursive(g);
+      return g;
+    },
+    { w: 12.8, d: 12.6 }
+  );
+
+  // =========================================================================
+  // ERHALTEN: STEINKUH-PLATZ (freier Platz + Low-Poly-Kuh auf Sockel)
   // =========================================================================
   const kuhCfg = config.heroSpots.steinkuhPlatz;
-  // Freier gepflasterter Platz zum Anfahren / Driften / späteres Minigame
   const kuhPlaza = new THREE.Mesh(
     new THREE.CircleGeometry(kuhCfg.plazaRadius, 32),
-    matte('#FFFFFF', { map: createPlazaTexture(config.colors.plazaStone) })
+    matte('#FFFFFF', { map: createPlazaTexture(config.colors.plazaStone, 4) })
   );
   kuhPlaza.rotation.x = -Math.PI / 2;
-  kuhPlaza.position.set(kuhCfg.x, 0.032, kuhCfg.z);
+  kuhPlaza.position.set(kuhCfg.x, 0.036, kuhCfg.z);
   kuhPlaza.receiveShadow = true;
   kuhPlaza.userData.noEdges = true;
   rootGroup.add(kuhPlaza);
@@ -334,7 +798,7 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
     matte(config.colors.roadCurb)
   );
   kuhBorder.rotation.x = -Math.PI / 2;
-  kuhBorder.position.set(kuhCfg.x, 0.038, kuhCfg.z);
+  kuhBorder.position.set(kuhCfg.x, 0.042, kuhCfg.z);
   kuhBorder.receiveShadow = true;
   kuhBorder.userData.noEdges = true;
   rootGroup.add(kuhBorder);
@@ -347,7 +811,6 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
       const stoneMat = matte('#ACA89F');
       const hornMat = matte('#D9D3C7');
 
-      // Zweistufiger Sockel
       const base1 = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.55, 3.6), plinthMat);
       base1.position.y = 0.275;
       g.add(base1);
@@ -356,7 +819,6 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
       base2.position.y = 0.55 + 0.325;
       g.add(base2);
 
-      // Low-Poly Steinkuh
       const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.35, 1.25), stoneMat);
       body.position.set(0, 2.45, 0);
       g.add(body);
@@ -369,7 +831,6 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
       snout.position.set(2.2, 2.68, 0);
       g.add(snout);
 
-      // Hörner
       [-0.36, 0.36].forEach((hz) => {
         const horn = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.5, 6), hornMat);
         horn.position.set(1.55, 3.45, hz);
@@ -378,7 +839,6 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
         g.add(horn);
       });
 
-      // 4 Beine
       [[-0.9, -0.4], [-0.9, 0.4], [0.9, -0.4], [0.9, 0.4]].forEach(([lx, lz]) => {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.0, 0.36), stoneMat);
         leg.position.set(lx, 1.65, lz);
@@ -392,43 +852,34 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
   );
 
   // =========================================================================
-  // 5. AUTOKINO-AREAL (am Stadtrand – Leinwand vorbereitet für THREE.VideoTexture)
+  // ERHALTEN: AUTOKINO-AREAL (am westlichen Stadtrand mit VideoTexture-Hook)
   // =========================================================================
   const kinoCfg = config.heroSpots.autokino;
 
-  // Befahrbare Autokino-Platzfläche
   const kinoPad = new THREE.Mesh(
     new THREE.PlaneGeometry(kinoCfg.plazaWidth, kinoCfg.plazaDepth),
     matte(config.colors.roadAsphalt)
   );
   kinoPad.rotation.x = -Math.PI / 2;
-  kinoPad.position.set(kinoCfg.x, 0.036, kinoCfg.z);
+  kinoPad.position.set(kinoCfg.x, 0.038, kinoCfg.z);
   kinoPad.receiveShadow = true;
   kinoPad.userData.noEdges = true;
   rootGroup.add(kinoPad);
 
-  // Dezente Stellplatz-Linien auf dem Autokino-Platz
   const stripeMat = matte(config.colors.roadLine);
   for (let row = -1; row <= 1; row++) {
     const line = new THREE.Mesh(new THREE.PlaneGeometry(0.25, kinoCfg.plazaDepth - 8), stripeMat);
     line.rotation.x = -Math.PI / 2;
-    line.position.set(kinoCfg.x - 4 + row * 11, 0.044, kinoCfg.z);
+    line.position.set(kinoCfg.x - 4 + row * 11, 0.046, kinoCfg.z);
     line.userData.noEdges = true;
     rootGroup.add(line);
   }
 
-  // Kino-Leinwand-Referenz für spätere THREE.VideoTexture
   let autokinoScreenMesh = null;
   const standbyTex = createAutokinoStandbyTexture();
 
-  const screenAnchorCfg = {
-    ...kinoCfg,
-    x: kinoCfg.screenX,
-    z: kinoCfg.screenZ
-  };
-
   mountHeroSpot(
-    screenAnchorCfg,
+    { ...kinoCfg, x: kinoCfg.screenX, z: kinoCfg.screenZ },
     () => {
       const g = new THREE.Group();
       const frameMat = matte('#3E444D');
@@ -439,30 +890,25 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
       const screenH = 10.5;
       const bottomY = 3.2;
 
-      // 2 Stützpfeiler + Querträger
       [-screenW * 0.36, screenW * 0.36].forEach((px) => {
         const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, bottomY + screenH, 1.3), pillarMat);
         pillar.position.set(px, (bottomY + screenH) / 2, -0.6);
         g.add(pillar);
 
-        // Hintere Diagonal-Stütze
         const brace = new THREE.Mesh(new THREE.BoxGeometry(0.65, 8.5, 0.65), pillarMat);
         brace.position.set(px, 3.8, -2.6);
         brace.rotation.x = 0.48;
         g.add(brace);
       });
 
-      // Rahmen der Leinwand
       const frame = new THREE.Mesh(new THREE.BoxGeometry(screenW + 1.4, screenH + 1.4, 0.9), frameMat);
       frame.position.set(0, bottomY + screenH / 2, 0);
       g.add(frame);
 
-      // Retro-Farbstreifen oben
       const crown = new THREE.Mesh(new THREE.BoxGeometry(screenW + 1.8, 0.9, 1.05), accentMat);
       crown.position.set(0, bottomY + screenH + 0.9, 0);
       g.add(crown);
 
-      // Leinwand-Fläche (technisch vorbereitet für THREE.VideoTexture)
       const screenMat = new THREE.MeshBasicMaterial({
         map: standbyTex,
         toneMapped: false
@@ -479,19 +925,29 @@ export function buildHeroSpots({ config, edgeMaterial, gltfLoader, addBoxCollide
     { w: 4.5, d: 22 }
   );
 
-  // Kleines Projektor-Häuschen am gegenüberliegenden Rand des Autokinos (dekorativ)
-  const booth = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.2, 5.2), matte('#EAE4D3'));
-  booth.position.set(kinoCfg.x + kinoCfg.plazaWidth / 2 - 2.6, 1.6, kinoCfg.z - 12);
-  booth.castShadow = true;
-  booth.receiveShadow = true;
-  addArchitecturalEdges(booth, edgeMaterial, config.colors.edgeThresholdDeg);
-  rootGroup.add(booth);
-  addBoxCollider(booth.position.x, booth.position.z, 4.4, 5.4);
+  // Kleines Projektor-Häuschen (ebenfalls mit Gebäude-ID!)
+  const boothGroup = new THREE.Group();
+  const boothMesh = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.2, 5.2), matte('#EAE4D3'));
+  boothMesh.position.y = 1.6;
+  boothMesh.castShadow = true;
+  boothMesh.receiveShadow = true;
+  addArchitecturalEdges(boothMesh, edgeMaterial, config.colors.edgeThresholdDeg);
+  boothGroup.add(boothMesh);
+  boothGroup.position.set(kinoCfg.x + kinoCfg.plazaWidth / 2 - 2.6, 0, kinoCfg.z - 12);
+  const boothMeta = tagBuildingMetadata(boothGroup, {
+    id: 'hero_autokino_booth',
+    name: 'Autokino Projektorhaus',
+    kind: 'hero',
+    x: boothGroup.position.x,
+    z: boothGroup.position.z,
+    rotationY: 0
+  });
+  if (typeof registerBuilding === 'function') {
+    registerBuilding({ ...boothMeta, object: boothGroup });
+  }
+  rootGroup.add(boothGroup);
+  addBoxCollider(boothGroup.position.x, boothGroup.position.z, 4.4, 5.4);
 
-  /**
-   * Direkter Hook, um später ein HTMLVideoElement oder eine THREE.VideoTexture
-   * auf der Autokino-Leinwand abzuspielen.
-   */
   function setAutokinoVideoTexture(videoTextureOrElement) {
     if (!autokinoScreenMesh) return false;
     const tex = videoTextureOrElement && videoTextureOrElement.isTexture

@@ -261,16 +261,16 @@ export function buildPlaceableMesh(type, variant = 0) {
       roughness: 0.45,
       metalness: 0.1
     });
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(width, 0.14, length), padMat);
-    pad.position.y = 0.09;
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, length), padMat);
+    pad.position.y = 0.18;
     pad.receiveShadow = true;
     group.add(pad);
 
     // Seitliche kleine Leucht-Leisten
     const stripMat = new THREE.MeshBasicMaterial({ color: '#FDE047' });
     [-width / 2 - 0.14, width / 2 + 0.14].forEach((sx) => {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, length), stripMat);
-      strip.position.set(sx, 0.12, 0);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, length), stripMat);
+      strip.position.set(sx, 0.21, 0);
       group.add(strip);
     });
   } else if (type === 'obstacle') {

@@ -1,45 +1,47 @@
 /**
- * Zentrale Konfiguration für „Spielzeug-Leutkirch“.
- * Alle Farben, Materialien, Straßenbreiten, Bebauungsdichte, Baumzahl
- * sowie die 5 Hero-Spots inkl. späterer .glb-Austausch-Pfade werden hier gesteuert.
+ * Zentrale Konfiguration für „Spielzeug-Leutkirch“ (v1.1 – SVG-Grundriss & 8 Hero-Spots).
+ * Koordinaten sind direkt aus assets/ref/map.svg (1920x1920, Maßstab 0.21 m/px, Zentrum 960/960)
+ * abgeleitet, mit breiten Arcade-Straßen für flüssiges Fahren und Driften.
  */
 
 export const MAP_CONFIG = {
-  // --- Parametrisierbare Layout-Knöpfe (per Spec direkt anpassbar) ---
-  roadWidth: 11.5,              // Breite Arcade-Straßen (~4+ Fahrzeugbreiten)
+  // --- Parametrisierbare Layout-Knöpfe (einfach anpassbar) ---
+  roadWidth: 11.5,              // Breite Arcade-Hauptstraßen (Altstadt-Ring & Marktstraße)
+  innerRoadWidth: 9.8,          // Breite für Kornhausstraße / Bachstraße
   spurRoadWidth: 9.5,           // Breite für den Abzweiger zum Autokino
   curbWidth: 0.75,              // Dezente helle Randsteine links & rechts
-  houseOffsetFromRoad: 4.5,     // Garantierter Sicherheitsabstand zwischen Straßenrand und Hauswand
+  houseOffsetFromRoad: 4.4,     // Garantierter Sicherheitsabstand zwischen Straßenrand und Hauswand
   houseDensity: 54,             // Zielanzahl prozeduraler Kulissen-Häuser (45–60)
-  treeCount: 280,               // Anzahl Low-Poly-Bäume im grünen Baumgürtel (InstancedMesh)
-  seed: 88299,                  // Deterministischer Seed (Postleitzahl Leutkirch!)
+  treeCount: 340,               // Anzahl Low-Poly-Bäume (Baumgürtel + Wilhelmshöhe, InstancedMesh)
+  seed: 88299,                  // Deterministischer Seed (PLZ Leutkirch)
 
   // --- Weltgrenzen & Fahrzeug-Startpunkt ---
   worldBounds: {
-    minX: -270,
-    maxX: 215,
-    minZ: -185,
-    maxZ: 185
+    minX: -295,
+    maxX: 235,
+    minZ: -215,
+    maxZ: 215
   },
   spawn: {
-    x: -72,
-    z: -10,
-    // Blickrichtung entlang der Marktstraße Richtung Osten / Historisches Rathaus
-    angle: 1.81
+    // Start auf der westlichen Marktstraße mit Blick auf Gotisches Haus, Gänsbühl, Rathaus & St. Martin
+    x: -116,
+    z: 2,
+    angle: 1.82
   },
 
-  // --- Blaupausen-Modus (Taste B) ---
+  // --- Blaupausen-Modus (Taste B) – nutzt jetzt direkt assets/ref/map.svg ---
   blueprint: {
-    url: './assets/ref/karte.gif',
-    width: 420,
-    height: 300,
-    centerX: -45,
+    url: './assets/ref/map.svg',
+    fallbackUrl: './assets/ref/karte.gif',
+    width: 403.2,               // 1920 px * 0.21 m/px
+    height: 403.2,
+    centerX: 0,
     centerZ: 0,
-    y: 0.09,
+    y: 0.19,
     opacity: 0.62
   },
 
-  // --- Material- & Farbregeln (matt, kein Plastikglanz) ---
+  // --- Material- & Farbregeln (durchgehend matt, kein Plastikglanz) ---
   materials: {
     roughness: 0.88,
     metalness: 0.05
@@ -52,9 +54,11 @@ export const MAP_CONFIG = {
     sunLight: '#FFF2DC',
 
     groundGrass: '#9BC472',
-    groundHillNear: '#8EB867',
-    groundHillFar: '#A3C48A',
-    plazaStone: '#D9D4C7',
+    groundHillNear: '#8CB665',
+    groundHillFar: '#A0C287',
+    wilhelmshoeheGrass: '#7EA959',
+    plazaStone: '#DDD7CA',
+    gaensbuehlStone: '#E2DCCE',
 
     roadAsphalt: '#4A4E54',
     roadCurb: '#D9D6CE',
@@ -65,66 +69,98 @@ export const MAP_CONFIG = {
 
     // Kulissen-Häuser: ruhige, entsättigte Putztöne
     houseWalls: ['#F4F1EA', '#EAE4D3', '#E8DFCA', '#DFE5DC', '#EFECE6'],
-    // Satteldächer: Terrakotta/Ziegelrot oder helles Schiefergrau
+    // Satteldächer: warmes Terrakotta/Ziegelrot oder helles Schiefergrau
     houseRoofsTerracotta: ['#C86D51', '#B85D43'],
     houseRoofsSlate: ['#6E757C'],
 
-    // Architekturmodell-Kantenlinien
+    // Dezente Architekturmodell-Kantenlinien
     edgeLine: '#3A3532',
     edgeOpacity: 0.18,
     edgeThresholdDeg: 28,
 
     // Bäume
     treeTrunk: '#8A6B52',
-    treeFoliageConifer: ['#629457', '#55864D', '#6E9E5E'],
-    treeFoliageDeciduous: ['#7EB05B', '#8DBD64', '#6FA353']
+    treeFoliageConifer: ['#5E8F54', '#52824A', '#6A9A5B'],
+    treeFoliageDeciduous: ['#7EB05B', '#8DBD64', '#6DA152']
   },
 
   // --- Beleuchtung & Nebel ---
   lighting: {
     hemiIntensity: 1.45,
     sunIntensity: 2.05,
-    sunPosition: [145, 118, 125], // Tiefstehende, warme Nachmittagssonne
-    fogNear: 180,
-    fogFar: 490
+    sunPosition: [155, 128, 135],
+    fogNear: 205,
+    fogFar: 560
   },
 
-  // --- Straßen-Splines (grob orientiert an Leutkirchs Altstadt-Ring / karte.gif) ---
+  // --- Leicht ansteigende Topografie am Gänsbühl (1) ---
+  gaensbuehlSlope: {
+    centerX: -54,
+    centerZ: -44,
+    halfWidth: 20,      // Breite X (sanft nach außen auslaufend)
+    zBottom: -19,       // Anschluss auf Höhe 0 an der Marktstraße
+    zTop: -62,          // Oberer Platzbereich Richtung Bockturm
+    maxHeight: 1.75,    // Sanfter, gut fahrbarer Anstieg (~3°)
+    fadeMargin: 8.5     // Weicher Randübergang ohne Stufen
+  },
+
+  // --- Wilhelmshöhe (9): grüner, bewaldeter Hügel oberhalb der Nordost-Altstadt ---
+  wilhelmshoehe: {
+    centerX: 78,
+    centerZ: -215,
+    radiusX: 118,
+    radiusZ: 68,
+    height: 46,
+    treeCount: 115
+  },
+
+  // --- Straßen-Splines direkt aus assets/ref/map.svg abgeleitet ---
   roads: {
-    // Geschlossener, leicht D-förmiger Altstadt-Ring (Untere Grabenstraße / Graben / Altstadtring)
+    // 1. Äußerer Altstadt-Ring (Untere Grabenstraße / Altstadtring)
     ringPoints: [
-      [-124, 8],
-      [-114, -42],
-      [-74, -74],
-      [-22, -92],
-      [40, -106],
-      [96, -102],
-      [130, -68],
-      [132, -8],
-      [114, 48],
-      [78, 92],
-      [22, 114],
-      [-48, 112],
-      [-98, 86],
-      [-118, 48]
+      [-156, 14],
+      [-146, -42],
+      [-110, -88],
+      [-52, -118],
+      [18, -134],
+      [96, -136],
+      [148, -94],
+      [158, -22],
+      [142, 46],
+      [108, 104],
+      [52, 144],
+      [-10, 154],
+      [-78, 140],
+      [-128, 102],
+      [-150, 56]
     ],
 
-    // Marktstraße: breite Querverbindung mitten durch den Altstadt-Ring
+    // 2. Marktstraße (breite Hauptachse quer durch die Altstadt)
     marktstrassePoints: [
-      [-124, 8],
-      [-74, -10],
-      [-16, -24],
-      [44, -24],
-      [98, -20],
-      [132, -8]
+      [-156, 14],
+      [-104, 0],
+      [-54, -14],
+      [12, -18],
+      [78, -18],
+      [158, -22]
     ],
 
-    // Abzweiger vom westlichen Ring hinaus zum Autokino-Areal am Stadtrand
+    // 3. Bachstraße -> Kornhausstraße -> Lindenstraße (breite Innenstadt-Querverbindung)
+    kornhausBachPoints: [
+      [-150, 52],
+      [-92, 46],
+      [-40, 42],
+      [-16, 68],
+      [0, 110],
+      [12, 152]
+    ],
+
+    // 4. Abzweiger vom westlichen Ring hinaus zum Autokino-Areal am Stadtrand
     autokinoSpurPoints: [
-      [-124, 8],
-      [-154, 15],
-      [-182, 22],
-      [-206, 26]
+      [-156, 14],
+      [-186, 18],
+      [-216, 22],
+      [-232, 24]
     ]
   },
 
@@ -132,85 +168,144 @@ export const MAP_CONFIG = {
   stadtbach: {
     width: 6.8,
     points: [
-      [172, -118],
-      [162, -58],
-      [152, 4],
-      [134, 62],
-      [102, 110],
-      [54, 142],
-      [-4, 162],
-      [-64, 174]
+      [190, -112],
+      [180, -34],
+      [164, 42],
+      [130, 108],
+      [76, 158],
+      [16, 184],
+      [-42, 198]
     ]
   },
 
-  // --- 5 Markante Hero-Spots (jeweils mit glbPath-Hook für späteren 1:1-Tausch) ---
+  // --- Alle 8 Leutkircher Hero-Spots + Steinkuh-Platz + Autokino (jeweils mit glbPath-Hook!) ---
   heroSpots: {
-    rathaus: {
-      id: 'rathaus',
-      label: 'Historisches Rathaus',
-      x: -14,
-      z: -44,
-      rotationY: 0.14,
+    // 1 – Gänsbühl (leicht ansteigender Platz + Gänsebrunnen)
+    gaensbuehl: {
+      id: 'hero_gaensbuehl',
+      label: 'Gänsbühl',
+      x: -54,
+      z: -41,
+      rotationY: 0.16,
       keepOutRadius: 19,
-      glbPath: null,      // z. B. './assets/models/rathaus.glb'
+      glbPath: null,
       glbScale: 1.0
     },
+    // 2 – Historisches Rathaus (Barocker Profanbau, rötlich-terrakotta, Wappen, dunkles Dach)
+    rathaus: {
+      id: 'hero_rathaus',
+      label: 'Historisches Rathaus',
+      x: -29,
+      z: -39,
+      rotationY: 0.18,
+      keepOutRadius: 18,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // 3 – Bockgebäude (Spätgotisches Heimatmuseum am Gänsbühl, helle Fassade, steiles rotes Dach)
+    bockgebaeude: {
+      id: 'hero_bockgebaeude',
+      label: 'Bockgebäude',
+      x: -82,
+      z: -56,
+      rotationY: 0.45,
+      keepOutRadius: 16,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // 4 – Bockturm (ca. 30 m hoher schlanker weißer Wehrturm mit abgesetztem Obergeschoss & rotem Spitzdach)
+    bockturm: {
+      id: 'hero_bockturm',
+      label: 'Bockturm',
+      x: -72,
+      z: -77,
+      rotationY: 0.35,
+      keepOutRadius: 12,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // 5 – Kath. Pfarrkirche St. Martin (Nordost, groß, weiß, rotes Satteldach, barocke Zwiebelhaube)
     stMartin: {
-      id: 'stMartin',
-      label: 'St. Martin Kirche',
+      id: 'hero_st_martin',
+      label: 'Kath. Pfarrkirche St. Martin',
       x: 78,
-      z: -68,
-      rotationY: -0.35,
-      keepOutRadius: 24,
-      glbPath: null,      // z. B. './assets/models/st-martin.glb'
+      z: -80,
+      rotationY: -0.34,
+      keepOutRadius: 25,
+      glbPath: null,
       glbScale: 1.0
     },
+    // 6 – Evang. Dreifaltigkeitskirche (Südost am Ring, weiß, rotes Dach, sehr schlanker spitzer grauer Turm)
     dreifaltigkeitskirche: {
-      id: 'dreifaltigkeitskirche',
-      label: 'Dreifaltigkeitskirche',
-      x: 56,
-      z: 62,
-      rotationY: 0.52,
-      keepOutRadius: 21,
-      glbPath: null,      // z. B. './assets/models/dreifaltigkeit.glb'
+      id: 'hero_dreifaltigkeitskirche',
+      label: 'Evang. Dreifaltigkeitskirche',
+      x: 52,
+      z: 86,
+      rotationY: 0.48,
+      keepOutRadius: 23,
+      glbPath: null,
       glbScale: 1.0
     },
+    // 7 – Kornhaus (Ocker/Beige, markanter Giebel, steiles Ziegeldach, südlich Marktstraße)
+    kornhaus: {
+      id: 'hero_kornhaus',
+      label: 'Kornhaus',
+      x: -36,
+      z: 14,
+      rotationY: 0.16,
+      keepOutRadius: 18,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // 8 – Gotisches Haus (Ältestes Haus: heller Sockel, dunkles Fachwerk-Obergeschoss, steiles Dach)
+    gotischesHaus: {
+      id: 'hero_gotisches_haus',
+      label: 'Gotisches Haus',
+      x: -102,
+      z: -21,
+      rotationY: 0.24,
+      keepOutRadius: 16,
+      glbPath: null,
+      glbScale: 1.0
+    },
+    // Steinkuh-Spot (erhalten, freier Platz im Südwesten der Altstadt)
     steinkuhPlatz: {
-      id: 'steinkuhPlatz',
+      id: 'hero_steinkuh',
       label: 'Steinkuh-Platz',
-      x: -44,
-      z: 44,
-      rotationY: 0.25,
-      plazaRadius: 17,
-      keepOutRadius: 21,
-      glbPath: null,      // z. B. './assets/models/steinkuh.glb'
+      x: -108,
+      z: 82,
+      rotationY: 0.28,
+      plazaRadius: 16,
+      keepOutRadius: 20,
+      glbPath: null,
       glbScale: 1.0
     },
+    // Autokino-Areal (erhalten, am westlichen Stadtrand mit VideoTexture-Hook)
     autokino: {
-      id: 'autokino',
+      id: 'hero_autokino',
       label: 'Autokino-Areal',
-      x: -216,
-      z: 28,
-      screenX: -242,
-      screenZ: 28,
+      x: -242,
+      z: 24,
+      screenX: -268,
+      screenZ: 24,
       rotationY: Math.PI / 2,
       plazaWidth: 48,
       plazaDepth: 36,
       keepOutRadius: 34,
-      glbPath: null,      // z. B. './assets/models/autokino.glb'
+      glbPath: null,
       glbScale: 1.0
     }
   },
 
-  // --- Interaktive Minispiel-Stationen auf der Leutkirch-Map ---
+  // --- Interaktive Minispiel-Stationen auf der verfeinerten Leutkirch-Map ---
   stations: [
     {
       id: 'kuh',
       title: 'Leutkirch: Kuh aus Stein',
       shortLabel: 'Steinkuh-Platz',
       desc: 'Hier entsteht das Physik-Wurfspiel vor der berühmten Leutkircher Kuh aus Stein: Flaschen oder Lasso werfen, Kollisionen treffen und Punkte sammeln!',
-      x: -36,
-      z: 44,
+      x: -98,
+      z: 82,
       radius: 7.5,
       color: 0x38bdf8
     },
@@ -219,28 +314,28 @@ export const MAP_CONFIG = {
       title: 'Autokino Leutkirch',
       shortLabel: 'Autokino',
       desc: 'Parke direkt vor der großen Leinwand am Stadtrand und schau dir später Familien- und Wichtel-Kurzfilme per VideoTexture an.',
-      x: -214,
-      z: 28,
+      x: -240,
+      z: 24,
       radius: 8.5,
       color: 0xa855f7
     },
     {
-      id: 'rathaus',
-      title: 'Historisches Rathaus & Marktstraße',
-      shortLabel: 'Rathausplatz',
-      desc: 'Das Herz der Leutkircher Altstadt. Perfekter Treffpunkt für Stadtrallyes, Zeitrennen und spätere Minispiele.',
-      x: -14,
-      z: -32,
-      radius: 7.0,
+      id: 'gaensbuehl',
+      title: 'Gänsbühl & Historisches Rathaus',
+      shortLabel: 'Gänsbühl',
+      desc: 'Das mittelalterliche Herz Leutkirchs – umrahmt von Rathaus (1740/41), Bockgebäude und dem 30 m hohen Bockturm.',
+      x: -54,
+      z: -30,
+      radius: 7.5,
       color: 0xf97316
     },
     {
       id: 'wald',
-      title: 'Stadtbach & Baumgürtel',
+      title: 'Stadtbach & Wilhelmshöhe-Blick',
       shortLabel: 'Am Stadtbach',
       desc: 'Am grünen Rand der Unteren Grabenstraße warten später Brennholz- und Biber-Abenteuer.',
-      x: 112,
-      z: 48,
+      x: 142,
+      z: 46,
       radius: 7.0,
       color: 0x22c55e
     }
