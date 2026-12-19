@@ -970,22 +970,22 @@ export function buildHeroSpots({
       config.heroSpots.pulverturm,
       () => {
         const g = new THREE.Group();
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.5, 4.0, 10), matte('#C2BBB0'));
-        base.position.y = 2.0;
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 3.05, 2.0, 10), matte('#C2BBB0'));
+        base.position.y = 1.0;
         g.add(base);
 
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.15, 13.5, 10), whiteSolid);
-        shaft.position.y = 4.0 + 6.75;
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.75, 6.4, 10), whiteSolid);
+        shaft.position.y = 2.0 + 3.2;
         g.add(shaft);
 
         // Kleiner umlaufender Holz-Wehrgang unter dem Dach
-        const gallery = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.2, 1.5, 10), matte('#6D523E'));
-        gallery.position.y = 18.0;
+        const gallery = new THREE.Mesh(new THREE.CylinderGeometry(2.95, 2.8, 0.9, 10), matte('#6D523E'));
+        gallery.position.y = 8.4 + 0.45;
         g.add(gallery);
 
-        // Steiles rotes Kegeldach
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(3.85, 6.2, 10), brickRoof);
-        cone.position.y = 18.75 + 3.1;
+        // Rotes Kegeldach (Gesamthöhe jetzt ~12,7 m – halb so hoch wie zuvor)
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(3.35, 3.5, 10), brickRoof);
+        cone.position.y = 9.3 + 1.75;
         g.add(cone);
 
         addEdgesRecursive(g);

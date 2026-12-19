@@ -314,6 +314,7 @@ export function createMapEditor({
             <div id="editor-building-actions" class="hidden grid grid-cols-2 gap-1.5 pt-1">
               <button id="editor-copy-building-id" type="button" class="py-1.5 px-2 rounded-lg bg-amber-500/25 hover:bg-amber-500/45 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer">📋 ID kopieren</button>
               <button id="editor-reset-building" type="button" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-bold cursor-pointer">↺ Reset Pos</button>
+              <button id="editor-copy-ai-prompt" type="button" class="col-span-2 py-2 px-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 border border-violet-400/50 text-white text-[11px] font-extrabold transition cursor-pointer">✨ KI-Prompt kopieren</button>
             </div>
           </div>
 
@@ -494,6 +495,56 @@ export function createMapEditor({
       document.body.removeChild(ta);
     });
     sidebar.querySelector('#editor-reset-building').addEventListener('click', resetInspectedBuilding);
+
+    const copyAiPromptBtn = sidebar.querySelector('#editor-copy-ai-prompt');
+    let copyAiPromptTimer = null;
+    copyAiPromptBtn.addEventListener('click', () => {
+      if (!inspectedBuilding || !inspectedBuildingRoot) return;
+      const id = inspectedBuilding.buildingId;
+      const x = inspectedBuildingRoot.position.x.toFixed(1);
+      const z = inspectedBuildingRoot.position.z.toFixed(1);
+      const rot = normalizeDeg(inspectedBuildingRoot.rotation.y);
+      const sx = inspectedBuildingRoot.scale.x.toFixed(2);
+      const sy = inspectedBuildingRoot.scale.y.toFixed(2);
+      const sz = inspectedBuildingRoot.scale.z.toFixed(2);
+
+      const promptText = `Ersetze das Gebäude mit der ID "${id}" (Position: X=${x}, Z=${z}, Rotation: ${rot}°, Skalierung: [${sx}, ${sy}, ${sz}]) dauerhaft im Code durch ein individuelles Low-Poly-Modell nach den angehängten Fotos (Bild 1 = Straßenseite). Stil: matte Materialien, dezente EdgesGeometry-Kanten, passend zu Spielzeug-Leutkirch. AABB-Kollision bitte passend zur neuen Form aktualisieren.`;
+
+      const showCopiedFeedback = () => {
+        copyAiPromptBtn.textContent = 'Prompt kopiert ✓';
+        copyAiPromptBtn.classList.remove('bg-violet-600', 'hover:bg-violet-500');
+        copyAiPromptBtn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+        showToast('Prompt kopiert ✓');
+        clearTimeout(copyAiPromptTimer);
+        copyAiPromptTimer = setTimeout(() => {
+          copyAiPromptBtn.textContent = '✨ KI-Prompt kopieren';
+          copyAiPromptBtn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+          copyAiPromptBtn.classList.add('bg-violet-600', 'hover:bg-violet-500');
+        }, 2000);
+      };
+
+      const fallbackCopy = () => {
+        const ta = document.createElement('textarea');
+        ta.value = promptText;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showCopiedFeedback();
+        } catch (_) {
+          showToast('⚠️ Kopieren fehlgeschlagen.');
+        }
+        document.body.removeChild(ta);
+      };
+
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(promptText).then(showCopiedFeedback).catch(fallbackCopy);
+      } else {
+        fallbackCopy();
+      }
+    });
 
     sidebar.querySelectorAll('.editor-tool-btn').forEach((btn) => {
       btn.addEventListener('click', () => {

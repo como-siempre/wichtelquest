@@ -5,6 +5,7 @@ import { buildRoadNetwork } from './roadNetwork.js?v=130';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=130';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { SVG_GREY_BUILDINGS } from './svgBuildingsData.js?v=130';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js';
 
 /**
  * Deterministischer PRNG (Mulberry32) für reproduzierbare, ausgewogene Stadtbebauung.
@@ -289,6 +290,7 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   // Sperrzonen rund um alle 8 Hero-Spots, Gänsbühl-Platz, Steinkuh-Platz, Autokino & Spawn
   const keepOutZones = [
     ...Object.values(config.heroSpots).map((s) => ({ x: s.x, z: s.z, r: s.keepOutRadius })),
+    ...Object.values(CUSTOM_BUILDING_OVERRIDES).map((c) => ({ x: c.x, z: c.z, r: c.keepOutRadius || 10 })),
     // Gesamten Gänsbühl-Platz freihalten (befahrbar zwischen Rathaus, Bockgebäude & Bockturm)
     { x: gs.centerX, z: gs.centerZ, r: 22 },
     { x: config.heroSpots.autokino.screenX, z: config.heroSpots.autokino.screenZ, r: 24 },
@@ -394,61 +396,86 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
   function createHouseMesh(cx, cz, w, h, d, rotY) {
     const houseIndex = placedHouses.length + 1;
     const buildingId = `house_${String(houseIndex).padStart(2, '0')}`;
+    const customSpec = CUSTOM_BUILDING_OVERRIDES[buildingId];
 
-    const house = new THREE.Group();
-    const baseY = getTerrainHeight(cx, cz);
-    house.position.set(cx, baseY, cz);
-    house.rotation.y = rotY;
-
+    // PRNG-Verbrauch konstant halten, damit alle nachfolgenden Häuser ihre Farben/Formen exakt behalten
     const palette = facadeMaterials[Math.floor(rng() * facadeMaterials.length)];
-    const bodyMats = [
-      palette.sideMat,
-      palette.sideMat,
-      palette.solidMat,
-      palette.solidMat,
-      palette.sideMat,
-      palette.sideMat
-    ];
-
-    const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bodyMats);
-    bodyMesh.position.y = h / 2;
-    bodyMesh.castShadow = true;
-    bodyMesh.receiveShadow = true;
-    addArchitecturalEdges(bodyMesh, edgeMaterial, config.colors.edgeThresholdDeg);
-    house.add(bodyMesh);
-
-    const roofMat = rng() < 0.72
+    const isTerracotta = rng() < 0.72;
+    const roofMat = isTerracotta
       ? terracottaRoofMats[Math.floor(rng() * terracottaRoofMats.length)]
       : slateRoofMats[Math.floor(rng() * slateRoofMats.length)];
-
     const roofH = 2.6 + rng() * 2.2;
-    const roofOverhang = 0.55;
-    const roofGeo = createGableRoofGeo(d + roofOverhang, roofH, w + roofOverhang);
-    const roofMesh = new THREE.Mesh(roofGeo, roofMat);
-    roofMesh.rotation.y = Math.PI / 2;
-    roofMesh.position.y = h - 0.02;
-    roofMesh.castShadow = true;
-    roofMesh.receiveShadow = true;
-    addArchitecturalEdges(roofMesh, edgeMaterial, config.colors.edgeThresholdDeg);
-    house.add(roofMesh);
+    const hasChimney = rng() < 0.45;
+    const chimneyRand = hasChimney ? rng() : 0;
 
-    if (rng() < 0.45) {
-      const chimney = new THREE.Mesh(
-        new THREE.BoxGeometry(0.65, 1.5, 0.65),
-        palette.solidMat
-      );
-      chimney.position.set((rng() - 0.5) * (w * 0.45), h + roofH * 0.68, d * 0.18);
-      chimney.castShadow = true;
-      house.add(chimney);
+    let house;
+    let finalX = cx;
+    let finalZ = cz;
+    let finalRotY = rotY;
+    let buildingName = `Altstadthaus ${houseIndex}`;
+
+    if (customSpec && typeof customSpec.build === 'function') {
+      finalX = typeof customSpec.x === 'number' ? customSpec.x : cx;
+      finalZ = typeof customSpec.z === 'number' ? customSpec.z : cz;
+      finalRotY = typeof customSpec.rotYDeg === 'number' ? THREE.MathUtils.degToRad(customSpec.rotYDeg) : rotY;
+      buildingName = customSpec.name || buildingName;
+
+      house = customSpec.build({ config, edgeMaterial });
+      house.position.set(finalX, getTerrainHeight(finalX, finalZ), finalZ);
+      house.rotation.y = finalRotY;
+      if (Array.isArray(customSpec.scale) && customSpec.scale.length === 3) {
+        house.scale.set(customSpec.scale[0], customSpec.scale[1], customSpec.scale[2]);
+      }
+    } else {
+      house = new THREE.Group();
+      const baseY = getTerrainHeight(cx, cz);
+      house.position.set(cx, baseY, cz);
+      house.rotation.y = rotY;
+
+      const bodyMats = [
+        palette.sideMat,
+        palette.sideMat,
+        palette.solidMat,
+        palette.solidMat,
+        palette.sideMat,
+        palette.sideMat
+      ];
+
+      const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bodyMats);
+      bodyMesh.position.y = h / 2;
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      addArchitecturalEdges(bodyMesh, edgeMaterial, config.colors.edgeThresholdDeg);
+      house.add(bodyMesh);
+
+      const roofOverhang = 0.55;
+      const roofGeo = createGableRoofGeo(d + roofOverhang, roofH, w + roofOverhang);
+      const roofMesh = new THREE.Mesh(roofGeo, roofMat);
+      roofMesh.rotation.y = Math.PI / 2;
+      roofMesh.position.y = h - 0.02;
+      roofMesh.castShadow = true;
+      roofMesh.receiveShadow = true;
+      addArchitecturalEdges(roofMesh, edgeMaterial, config.colors.edgeThresholdDeg);
+      house.add(roofMesh);
+
+      if (hasChimney) {
+        const chimney = new THREE.Mesh(
+          new THREE.BoxGeometry(0.65, 1.5, 0.65),
+          palette.solidMat
+        );
+        chimney.position.set((chimneyRand - 0.5) * (w * 0.45), h + roofH * 0.68, d * 0.18);
+        chimney.castShadow = true;
+        house.add(chimney);
+      }
     }
 
     const meta = tagBuildingMetadata(house, {
       id: buildingId,
-      name: `Altstadthaus ${houseIndex}`,
-      kind: 'house',
-      x: cx,
-      z: cz,
-      rotationY: rotY
+      name: buildingName,
+      kind: customSpec ? 'hero' : 'house',
+      x: finalX,
+      z: finalZ,
+      rotationY: finalRotY
     });
     registerBuilding({ ...meta, object: house });
 
@@ -462,9 +489,9 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
 
     placedHouses.push({
       id: buildingId,
-      x: cx,
-      z: cz,
-      radius: Math.hypot(w / 2, d / 2)
+      x: finalX,
+      z: finalZ,
+      radius: Math.hypot(size.x / 2, size.z / 2)
     });
   }
 
@@ -528,6 +555,47 @@ export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, add
       createHouseMesh(c.x, c.z, c.w, c.h, c.d, c.rotY);
     }
   }
+
+  // Sicherstellen, dass jedes explizit definierte Custom-Gebäude (z. B. house_72)
+  // garantiert an seiner Zielposition steht – auch wenn weniger reguläre Häuser platziert wurden.
+  Object.entries(CUSTOM_BUILDING_OVERRIDES).forEach(([customId, customSpec]) => {
+    if (placedHouses.some((h) => h.id === customId)) return;
+    if (!customSpec || typeof customSpec.build !== 'function') return;
+
+    const finalX = customSpec.x;
+    const finalZ = customSpec.z;
+    const finalRotY = THREE.MathUtils.degToRad(customSpec.rotYDeg || 0);
+    const house = customSpec.build({ config, edgeMaterial });
+    house.position.set(finalX, getTerrainHeight(finalX, finalZ), finalZ);
+    house.rotation.y = finalRotY;
+    if (Array.isArray(customSpec.scale) && customSpec.scale.length === 3) {
+      house.scale.set(customSpec.scale[0], customSpec.scale[1], customSpec.scale[2]);
+    }
+
+    const meta = tagBuildingMetadata(house, {
+      id: customId,
+      name: customSpec.name || customId,
+      kind: 'hero',
+      x: finalX,
+      z: finalZ,
+      rotationY: finalRotY
+    });
+    registerBuilding({ ...meta, object: house });
+    housesGroup.add(house);
+
+    house.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(house);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    addBoxCollider(center.x, center.z, size.x, size.z, customId);
+
+    placedHouses.push({
+      id: customId,
+      x: finalX,
+      z: finalZ,
+      radius: Math.hypot(size.x / 2, size.z / 2)
+    });
+  });
 
   // =========================================================================
   // 8. GRÜNER BAUMGÜRTEL + BEWALDUNG DER WILHELMSHÖHE (InstancedMesh)
