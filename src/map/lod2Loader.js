@@ -223,7 +223,9 @@ export function buildLod2Buildings({ config, getTerrainHeight, addBoxCollider })
 
     buildings.push({
       id,
+      buildingId: id,
       name,
+      buildingName: name,
       category: isImportant ? 'hero' : 'house',
       object: bGroup,
       collider: primaryCollider

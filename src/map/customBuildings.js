@@ -649,6 +649,463 @@ function buildAmtsgerichtBuilding({ config, edgeMaterial }) {
 }
 
 /**
+ * Prozedurale Jugendstil-Tafel „Grundschule Oberer Graben“ (Foto 1 & 3)
+ * mit hellblau-grünem Rankenrahmen, orangefarbenen Blüten und blauer Schrift.
+ */
+function createGrundschuleSignTexture() {
+  const w = 512;
+  const h = 320;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  // Sandstein-Rahmen außen
+  ctx.fillStyle = '#D7CFC0';
+  ctx.fillRect(0, 0, w, h);
+
+  // Hellblauer Jugendstil-Bogenhintergrund
+  ctx.fillStyle = '#7AA7D9';
+  ctx.beginPath();
+  ctx.moveTo(22, h - 18);
+  ctx.lineTo(22, 130);
+  ctx.quadraticCurveTo(22, 48, 155, 52);
+  ctx.quadraticCurveTo(256, 8, 357, 52);
+  ctx.quadraticCurveTo(w - 22, 48, w - 22, 130);
+  ctx.lineTo(w - 22, h - 18);
+  ctx.closePath();
+  ctx.fill();
+
+  // Grüne Ranken-Akzente rundherum
+  ctx.strokeStyle = '#4B9B64';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.roundRect(36, 62, w - 72, h - 92, 42);
+  ctx.stroke();
+
+  // Orangefarbene Jugendstil-Mohnblüten am Rand
+  const flowers = [
+    [256, 36], [140, 62], [372, 62],
+    [48, 125], [464, 125], [46, 215], [466, 215],
+    [115, 282], [256, 286], [397, 282]
+  ];
+  flowers.forEach(([fx, fy]) => {
+    ctx.fillStyle = '#D46E44';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#E89668';
+    ctx.beginPath();
+    ctx.arc(fx, fy - 4, 8, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Cremeweiße Innenkartusche mit Terrakotta-Kontur
+  ctx.fillStyle = '#F2E7DA';
+  ctx.strokeStyle = '#B8643D';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(78, h - 48);
+  ctx.lineTo(78, 118);
+  ctx.quadraticCurveTo(165, 92, 256, 68);
+  ctx.quadraticCurveTo(347, 92, w - 78, 118);
+  ctx.lineTo(w - 78, h - 48);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Kleines Jugendstil-Ornament oben in der Kartusche
+  ctx.fillStyle = '#C96F47';
+  ctx.beginPath();
+  ctx.arc(256, 98, 16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Kräftige blaue Jugendstil-Schrift „Grundschule / Oberer Graben“
+  ctx.fillStyle = '#3C64B8';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 46px Georgia, serif';
+  ctx.fillText('Grundschule', 256, 166);
+  ctx.font = 'bold 42px Georgia, serif';
+  ctx.fillText('Oberer Graben', 256, 224);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Prozedurale Fassadentextur für die Grundschule Oberer Graben (Foto 2 & 3):
+ * Lachs-Altrosa Putz (#DA9F8B), cremeweiße Lisenen & Gesimsbänder (#F3EDE4),
+ * 3 Obergeschosse mit sprossengegliederten Schulfenstern + Sockelgeschoss mit Holzläden.
+ */
+function createGrundschuleFacadeTexture(colsCount = 6, isSideWing = false) {
+  const w = 512;
+  const h = 384;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  // Altrosa-Aprikose Putzgrund
+  ctx.fillStyle = '#DA9F8B';
+  ctx.fillRect(0, 0, w, h);
+
+  // Cremeweiße horizontale Gesimsbänder (Traufe, über 2. OG, über 1. OG, über Sockel)
+  ctx.fillStyle = '#F3EDE4';
+  ctx.fillRect(0, 0, w, 14);
+  ctx.fillRect(0, 96, w, 12);
+  ctx.fillRect(0, 196, w, 10);
+  ctx.fillRect(0, 296, w, 14);
+
+  // Vertikale cremeweiße Pilaster / Lisenen zwischen den Fensterachsen
+  const marginX = isSideWing ? 28 : 16;
+  const usableW = w - marginX * 2;
+  const stepX = usableW / colsCount;
+
+  ctx.fillStyle = '#F3EDE4';
+  ctx.fillRect(0, 0, marginX * 0.65, 306);
+  ctx.fillRect(w - marginX * 0.65, 0, marginX * 0.65, 306);
+  for (let i = 1; i < colsCount; i++) {
+    const px = marginX + i * stepX - 5;
+    ctx.fillRect(px, 12, 10, 286);
+  }
+
+  // Fenster in 3 Obergeschossen + Sockel
+  const floors = [
+    { y: 24, h: 62, isUpper: true },
+    { y: 118, h: 68, isUpper: false },
+    { y: 216, h: 70, isUpper: false }
+  ];
+
+  floors.forEach((fl) => {
+    for (let i = 0; i < colsCount; i++) {
+      const cx = marginX + (i + 0.5) * stepX;
+      const winW = Math.min(isSideWing ? 92 : 52, stepX * 0.68);
+      const wx = cx - winW / 2;
+
+      // Helle Putzfasche
+      ctx.fillStyle = '#F6F1EA';
+      ctx.fillRect(wx - 4, fl.y - 4, winW + 8, fl.h + 8);
+
+      // Dunkelgraublaues Fensterglas
+      ctx.fillStyle = '#3B4B59';
+      ctx.fillRect(wx, fl.y, winW, fl.h);
+
+      // Weiße Sprossen (Doppelfenster mit Oberlicht wie auf Foto 3)
+      ctx.fillStyle = '#F3EDE4';
+      ctx.fillRect(cx - 2, fl.y, 4, fl.h);
+      ctx.fillRect(wx, fl.y + fl.h * 0.34, winW, 3);
+      ctx.fillRect(wx, fl.y + fl.h * 0.68, winW, 2);
+      if (isSideWing) {
+        ctx.fillRect(wx + winW * 0.25, fl.y, 2, fl.h);
+        ctx.fillRect(wx + winW * 0.75, fl.y, 2, fl.h);
+      }
+
+      // Sandstein-Fensterbank
+      ctx.fillStyle = '#C9BFA9';
+      ctx.fillRect(wx - 5, fl.y + fl.h + 2, winW + 10, 4);
+    }
+  });
+
+  // Sockelgeschoss unten (kleinere Fenster mit dunklen Holzläden wie Foto 2)
+  const baseCount = Math.max(3, Math.floor(colsCount * 0.6));
+  const baseStep = usableW / baseCount;
+  for (let i = 0; i < baseCount; i++) {
+    const cx = marginX + (i + 0.5) * baseStep;
+    const bw = 28;
+    const bh = 38;
+    const bx = cx - bw / 2;
+    const by = 326;
+    ctx.fillStyle = '#5C4A42';
+    ctx.fillRect(bx - 12, by, 10, bh);
+    ctx.fillRect(bx + bw + 2, by, 10, bh);
+    ctx.fillStyle = '#323E48';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = '#EFEBE3';
+    ctx.fillRect(cx - 1, by, 2, bh);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für `lod2_010` – Grundschule Oberer Graben (Leutkirch):
+ * - Stattlicher 3-geschossiger Jugendstil-Schulbau in warmem Altrosa/Aprikose mit cremeweißen Lisenen
+ * - Symmetrische Seitenrisalite mit steilen Dreiecksgiebeln & Ochsenaugen
+ * - Rotes Walmdach mit 3 Gauben, grün patiniertem Kupfer-Dachreiter (Kuppel) & Schornstein
+ * - Mittiger polygonaler Eingangs-Erker mit geschweiftem Glockendach
+ * - Pausenhof-Terrasse mit Sandstein-Stützmauer, Eisengeländer, Hofbäumen, Freitreppe
+ *   und dem ikonischen Jugendstil-Schild „Grundschule Oberer Graben“ zur Straßenseite (+Z)
+ */
+function buildGrundschuleObererGraben({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_010_GrundschuleObererGraben';
+
+  const rough = config.materials.roughness;
+  const metal = config.materials.metalness;
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...extra });
+
+  const roseSolidMat = matte('#DA9F8B');
+  const creamMat = matte('#F3EDE4');
+  const stoneMat = matte('#D4CCB9');
+  const stoneDarkMat = matte('#B4AC9B');
+  const roofRedMat = matte('#B85942');
+  const copperPatinaMat = matte('#5D9184', { roughness: 0.72, metalness: 0.12 });
+  const slateDarkMat = matte('#3E4D52');
+  const winDarkMat = matte('#3B4B59');
+  const railDarkMat = matte('#3B3F46');
+  const yardMat = matte('#A5A8AB');
+  const trunkMat = matte('#7B5D44');
+  const crownMat = matte('#6F8251');
+
+  const mainFacadeMat = matte('#FFFFFF', { map: createGrundschuleFacadeTexture(7, false) });
+  const wingFacadeMat = matte('#FFFFFF', { map: createGrundschuleFacadeTexture(3, true) });
+  const sideFacadeMat = matte('#FFFFFF', { map: createGrundschuleFacadeTexture(4, false) });
+  const signMat = matte('#FFFFFF', { map: createGrundschuleSignTexture() });
+
+  const w = 27.6;
+  const h = 12.6;
+  const d = 12.8;
+
+  // 1. TIEFES HANG-FUNDAMENT (verhindert Schweben am Wilhelmshöhe-Hang!)
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 4.6, d + 0.6), stoneDarkMat);
+  plinth.position.set(0, -2.2, 0);
+  g.add(plinth);
+
+  // 2. HAUPTGEBÄUDE (3 Geschosse + Sockel)
+  const mainBody = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    [sideFacadeMat, sideFacadeMat, roseSolidMat, roseSolidMat, mainFacadeMat, mainFacadeMat]
+  );
+  mainBody.position.set(0, h / 2, 0);
+  g.add(mainBody);
+
+  // Umlaufendes weißes Traufgesims
+  const eaves = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.45, d + 0.8), creamMat);
+  eaves.position.set(0, h + 0.05, 0);
+  g.add(eaves);
+
+  // 3. HAUPT-WALMDACH (Terrakotta-Rot)
+  const roofH = 6.6;
+  const mainRoof = new THREE.Mesh(createHippedRoofGeo(w + 1.2, roofH, d + 1.2, w - 8.5), roofRedMat);
+  mainRoof.position.set(0, h + 0.25, 0);
+  g.add(mainRoof);
+
+  // 4. SYMMETRISCHE SEITENRISALITE LINKS & RECHTS (+Z Straßenseite) MIT GIEBELN & OCHSENAUGEN
+  const wingW = 7.4;
+  const wingProj = 1.4;
+  const gableH = 5.4;
+
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-wingW / 2, 0);
+  gableShape.lineTo(0, gableH);
+  gableShape.lineTo(wingW / 2, 0);
+  gableShape.closePath();
+  const gableRoofGeo = new THREE.ExtrudeGeometry(gableShape, { depth: d * 0.56, bevelEnabled: false });
+  gableRoofGeo.translate(0, 0, -d * 0.56);
+  gableRoofGeo.computeVertexNormals();
+
+  const gableWallGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.35, bevelEnabled: false });
+  gableWallGeo.computeVertexNormals();
+
+  [-w / 2 + wingW / 2 - 0.15, w / 2 - wingW / 2 + 0.15].forEach((wx) => {
+    // Vorstehender Risalit-Baukörper
+    const wing = new THREE.Mesh(
+      new THREE.BoxGeometry(wingW, h, wingProj + 0.6),
+      [roseSolidMat, roseSolidMat, roseSolidMat, roseSolidMat, wingFacadeMat, roseSolidMat]
+    );
+    wing.position.set(wx, h / 2, d / 2 + wingProj / 2 - 0.2);
+    g.add(wing);
+
+    // Fundament unter Risalit
+    const wingPlinth = new THREE.Mesh(new THREE.BoxGeometry(wingW + 0.2, 4.4, wingProj + 0.8), stoneDarkMat);
+    wingPlinth.position.set(wx, -2.15, d / 2 + wingProj / 2 - 0.2);
+    g.add(wingPlinth);
+
+    // Giebel-Querdach in Rot
+    const gRoof = new THREE.Mesh(gableRoofGeo, roofRedMat);
+    gRoof.scale.set(1.06, 1.04, 1.0);
+    gRoof.position.set(wx, h + 0.15, d / 2 + wingProj + 0.15);
+    g.add(gRoof);
+
+    // Altrosa Giebeldreieck vorne + cremeweiße Lisenen & Oval-Ochsenauge (Foto 2 & 3!)
+    const gWall = new THREE.Mesh(gableWallGeo, roseSolidMat);
+    gWall.position.set(wx, h + 0.15, d / 2 + wingProj - 0.1);
+    g.add(gWall);
+
+    [-1.4, 1.4].forEach((px) => {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.0, 0.2), creamMat);
+      pil.position.set(wx + px, h + 1.65, d / 2 + wingProj + 0.22);
+      pil.userData.noEdges = true;
+      g.add(pil);
+    });
+    const oculusFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.2, 12), creamMat);
+    oculusFrame.rotation.x = Math.PI / 2;
+    oculusFrame.scale.set(0.78, 1, 1.25);
+    oculusFrame.position.set(wx, h + 2.35, d / 2 + wingProj + 0.25);
+    oculusFrame.userData.noEdges = true;
+    g.add(oculusFrame);
+
+    const oculusGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.24, 10), winDarkMat);
+    oculusGlass.rotation.x = Math.PI / 2;
+    oculusGlass.scale.set(0.75, 1, 1.25);
+    oculusGlass.position.set(wx, h + 2.35, d / 2 + wingProj + 0.27);
+    oculusGlass.userData.noEdges = true;
+    g.add(oculusGlass);
+  });
+
+  // 5. DREI KLEINE DACHGAUBEN ZWISCHEN DEN GIEBELN (+Z)
+  [-3.8, 0, 3.8].forEach((dx) => {
+    const dormBox = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.4, 1.8), slateDarkMat);
+    dormBox.position.set(dx, h + 1.55, d / 2 - 1.35);
+    g.add(dormBox);
+    const dormRoof = new THREE.Mesh(new THREE.ConeGeometry(1.3, 1.25, 4), roofRedMat);
+    dormRoof.rotation.y = Math.PI / 4;
+    dormRoof.position.set(dx, h + 2.85, d / 2 - 1.35);
+    g.add(dormRoof);
+    const dormWin = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 0.14), winDarkMat);
+    dormWin.position.set(dx, h + 1.5, d / 2 - 0.42);
+    dormWin.userData.noEdges = true;
+    g.add(dormWin);
+  });
+
+  // 6. GRÜNER KUPFER-DACHREITER (OKTOGONALE KUPPEL AUF DEM FIRST!) + SCHORNSTEIN
+  const cupola = new THREE.Group();
+  cupola.position.set(-0.6, h + roofH - 0.4, 0);
+  const cupBase = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.45, 2.2, 8), copperPatinaMat);
+  cupBase.position.y = 1.1;
+  cupola.add(cupBase);
+  // Dunkle Laternen-Fenster rundum
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const lw = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.85, 0.14), slateDarkMat);
+    lw.position.set(Math.sin(a) * 1.38, 1.35, Math.cos(a) * 1.38);
+    lw.rotation.y = a;
+    lw.userData.noEdges = true;
+    cupola.add(lw);
+  }
+  const cupDome = new THREE.Mesh(
+    new THREE.SphereGeometry(1.45, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    copperPatinaMat
+  );
+  cupDome.position.y = 2.15;
+  cupola.add(cupDome);
+  const cupTip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.12, 1.2, 6), copperPatinaMat);
+  cupTip.position.y = 4.0;
+  cupola.add(cupTip);
+  g.add(cupola);
+
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.4, 0.95), roofRedMat);
+  chimney.position.set(5.2, h + roofH - 0.5, 0.4);
+  g.add(chimney);
+
+  // 7. MITTIGER POLYGONALER EINGANGS-ERKER MIT GLOCKENDACH (+Z, Foto 2 & 3!)
+  const porch = new THREE.Group();
+  porch.position.set(0, 0, d / 2 + 1.2);
+  // Sandstein-Vorhalle unten mit 2 Pfeilern & dunklem Portal
+  const porchBase = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.2, 3.6, 6), stoneMat);
+  porchBase.position.y = 1.8;
+  porch.add(porchBase);
+  const porchDoor = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.7, 0.5), slateDarkMat);
+  porchDoor.position.set(0, 1.35, 1.85);
+  porchDoor.userData.noEdges = true;
+  porch.add(porchDoor);
+  // Obergeschoss-Erker mit Fenstern
+  const porchUpper = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.15, 2.8, 6), creamMat);
+  porchUpper.position.y = 5.0;
+  porch.add(porchUpper);
+  for (let i = -2; i <= 2; i++) {
+    const a = i * 0.42;
+    const pw = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.35, 0.15), winDarkMat);
+    pw.position.set(Math.sin(a) * 2.12, 5.05, Math.cos(a) * 2.12);
+    pw.rotation.y = a;
+    pw.userData.noEdges = true;
+    porch.add(pw);
+  }
+  // Geschweiftes dunkles Kupfer-Glockendach + Spitze
+  const bellRoof = new THREE.Mesh(new THREE.ConeGeometry(2.65, 2.6, 6), slateDarkMat);
+  bellRoof.position.y = 7.7;
+  porch.add(bellRoof);
+  const bellFinial = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.1, 1.1, 6), copperPatinaMat);
+  bellFinial.position.y = 9.4;
+  porch.add(bellFinial);
+  g.add(porch);
+
+  // 8. PAUSENHOF-TERRASSE, SANDSTEIN-STÜTZMAUER, JUGENDSTIL-SCHILD & HOFBÄUME (+Z)
+  const yardD = 4.2;
+  const yardZ = d / 2 + yardD / 2 + 0.5;
+  const yardDeck = new THREE.Mesh(new THREE.BoxGeometry(w - 1.0, 0.4, yardD), yardMat);
+  yardDeck.position.set(0, 0.1, yardZ);
+  g.add(yardDeck);
+
+  // Hohe Sandstein-Stützmauer vorne (reicht tief in den Hang hinab!)
+  const wallZ = d / 2 + yardD + 0.45;
+  const retainWall = new THREE.Mesh(new THREE.BoxGeometry(w - 1.0, 5.2, 0.7), stoneMat);
+  retainWall.position.set(0, -2.0, wallZ);
+  g.add(retainWall);
+
+  // Pfeiler + dunkles Eisengeländer oben auf der Mauer
+  for (let px = -12; px <= 12; px += 4.0) {
+    if (Math.abs(px) < 2.2) continue;
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.55, 0.78), stoneMat);
+    post.position.set(px, 1.1, wallZ);
+    g.add(post);
+  }
+  const railLeft = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.75, 0.12), railDarkMat);
+  railLeft.position.set(-7.6, 1.05, wallZ);
+  railLeft.userData.noEdges = true;
+  g.add(railLeft);
+  const railRight = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.75, 0.12), railDarkMat);
+  railRight.position.set(7.6, 1.05, wallZ);
+  railRight.userData.noEdges = true;
+  g.add(railRight);
+
+  // Ikonisches geschwungenes Mauer-Portal mit „Grundschule Oberer Graben“-Tafel (Foto 1 & 3!)
+  const signArch = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.1, 0.85), stoneMat);
+  signArch.position.set(0, 1.85, wallZ + 0.08);
+  g.add(signArch);
+  const signCrown = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.2, 0.85, 8), stoneMat);
+  signCrown.rotation.x = Math.PI / 2;
+  signCrown.scale.set(1.25, 1, 0.55);
+  signCrown.position.set(0, 3.45, wallZ + 0.08);
+  g.add(signCrown);
+  const signPlaque = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 2.55), signMat);
+  signPlaque.position.set(0, 1.9, wallZ + 0.53);
+  signPlaque.userData.noEdges = true;
+  g.add(signPlaque);
+
+  // 4 kleine kugelig geschnittene Pausenhof-Bäume hinter der Mauer (wie auf Foto 2 & 3!)
+  [-9.5, -5.5, 5.5, 9.5].forEach((tx) => {
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 1.9, 6), trunkMat);
+    tr.position.set(tx, 1.1, wallZ - 1.2);
+    g.add(tr);
+    const cr = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), crownMat);
+    cr.position.set(tx, 2.65, wallZ - 1.2);
+    cr.userData.noEdges = true;
+    g.add(cr);
+  });
+
+  // Dezente Architekturmodell-Kantenlinien & Schatten
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -670,5 +1127,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 15,
     build: buildAmtsgerichtBuilding
+  },
+  lod2_010: {
+    name: 'Grundschule Oberer Graben',
+    x: 273.3,
+    z: -172.6,
+    rotYDeg: 287,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 18,
+    build: buildGrundschuleObererGraben
   }
 };

@@ -79,6 +79,12 @@ export function createMapEditor({
   // =========================================================================
   // 0. THREE.JS ORBITCONTROLS & TRANSFORMCONTROLS
   // =========================================================================
+  // Erweiterte Sichtweite für 4-Kachel-DGM1-Landschaft (ohne index.html zu verändern)
+  if (camera && camera.far < 2900) {
+    camera.far = 2900;
+    camera.updateProjectionMatrix();
+  }
+
   const orbitControls = new OrbitControls(camera, canvasEl);
   orbitControls.enabled = false;
   orbitControls.enableDamping = true;
@@ -87,7 +93,7 @@ export function createMapEditor({
   orbitControls.maxPolarAngle = Math.PI * 0.468;
   orbitControls.minPolarAngle = 0.1;
   orbitControls.minDistance = 16;
-  orbitControls.maxDistance = 760;
+  orbitControls.maxDistance = 2100;
   orbitControls.rotateSpeed = 0.75;
   orbitControls.panSpeed = 0.95;
   orbitControls.zoomSpeed = 1.1;
@@ -100,7 +106,16 @@ export function createMapEditor({
 
   let isGizmoDragging = false;
   transformControls.addEventListener('dragging-changed', (event) => {
-    isGizmoDragging = Boolean(event.value);
+    const started = Boolean(event.value);
+    if (started && !isGizmoDragging) {
+      pushUndoSnapshot(state.editorMode === 'roads' ? 'Spline-Punkt verschoben' : 'Transformiert');
+    } else if (!started && isGizmoDragging && state.editorMode === 'roads' && state.selectedRoadNode) {
+      const movedDef = leutkirchMap && leutkirchMap.roadNetwork.getRoadDef(state.selectedRoadNode.roadId);
+      if (movedDef && movedDef.isWater) {
+        syncStreamsToTerrain();
+      }
+    }
+    isGizmoDragging = started;
     orbitControls.enabled = state.isActive && !isGizmoDragging;
   });
 
@@ -139,6 +154,34 @@ export function createMapEditor({
   const brushRingLine = new THREE.Line(brushRingGeo, brushRingMat);
   brushRingLine.visible = false;
   scene.add(brushRingLine);
+
+  // 3D-Standort-Pin (📍 Punkt auf Map setzen, um Bau-Stellen wie Kreisverkehr/Tankstelle zu markieren)
+  const mapPinGroup = new THREE.Group();
+  mapPinGroup.name = 'EditorMapPin';
+  mapPinGroup.visible = false;
+  const pinStem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.06, 8.5, 8),
+    new THREE.MeshStandardMaterial({ color: '#F43F5E', roughness: 0.45, metalness: 0.15 })
+  );
+  pinStem.position.y = 4.25;
+  mapPinGroup.add(pinStem);
+  const pinHead = new THREE.Mesh(
+    new THREE.SphereGeometry(1.55, 16, 12),
+    new THREE.MeshStandardMaterial({ color: '#F43F5E', emissive: '#E11D48', emissiveIntensity: 0.35, roughness: 0.35 })
+  );
+  pinHead.position.y = 9.2;
+  mapPinGroup.add(pinHead);
+  const pinRing = new THREE.Mesh(
+    new THREE.RingGeometry(2.6, 3.6, 32),
+    new THREE.MeshBasicMaterial({ color: '#FB7185', transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+  );
+  pinRing.rotation.x = -Math.PI / 2;
+  pinRing.position.y = 0.25;
+  mapPinGroup.add(pinRing);
+  scene.add(mapPinGroup);
+
+  let mapPinData = null; // { x, y, z }
+  let pinDropMode = false;
 
   // Gebäude-Auswahl
   let buildingBoxHelper = null;
@@ -198,18 +241,191 @@ export function createMapEditor({
     }
   }
 
+  function syncStreamsToTerrain() {
+    if (!leutkirchMap || !leutkirchMap.terrain || !leutkirchMap.roadNetwork) return;
+    if (typeof leutkirchMap.terrain.updateRiverCarve === 'function' && typeof leutkirchMap.roadNetwork.sampleBachCarve === 'function') {
+      leutkirchMap.terrain.updateRiverCarve(leutkirchMap.roadNetwork.sampleBachCarve);
+    }
+    if (typeof leutkirchMap.syncToTerrain === 'function') {
+      leutkirchMap.syncToTerrain();
+    }
+    resnapPlacedObjectsToTerrain();
+    if (state.editorMode === 'roads') {
+      rebuildRoadHandles();
+    }
+  }
+
   // Original-Transformationen aller Gebäude merken
   if (leutkirchMap && Array.isArray(leutkirchMap.buildings)) {
     leutkirchMap.buildings.forEach((b) => {
-      if (b && b.buildingId && b.object) {
-        state.buildingOriginalTransforms[b.buildingId] = {
+      const bId = b && (b.buildingId || b.id);
+      if (bId && b.object) {
+        if (!b.buildingId) b.buildingId = bId;
+        state.buildingOriginalTransforms[bId] = {
           x: b.object.position.x,
           y: b.object.position.y,
           z: b.object.position.z,
-          rotY: b.object.rotation.y
+          rotY: b.object.rotation.y,
+          sx: b.object.scale.x,
+          sy: b.object.scale.y,
+          sz: b.object.scale.z
         };
       }
     });
+  }
+
+  // =========================================================================
+  // UNDO / REDO VERLAUF (Cmd+Z / Cmd+Shift+Z bzw. Ctrl+Z / Ctrl+Shift+Z)
+  // =========================================================================
+  const MAX_HISTORY = 45;
+  const undoStack = [];
+  const redoStack = [];
+  let isApplyingHistory = false;
+
+  function captureHistorySnapshot(label = 'Aktion') {
+    return {
+      label,
+      objects: state.objects.map((o) => ({
+        type: o.type,
+        x: Number(o.x.toFixed(2)),
+        z: Number(o.z.toFixed(2)),
+        rotYDeg: Math.round(o.rotYDeg),
+        variant: o.variant
+      })),
+      buildingOverrides: JSON.parse(JSON.stringify(state.buildingOverrides || {})),
+      roadOverrides: leutkirchMap && leutkirchMap.roadNetwork
+        ? JSON.parse(JSON.stringify(leutkirchMap.roadNetwork.serializeRoads()))
+        : null,
+      terrainDeltas: leutkirchMap && leutkirchMap.terrain
+        ? leutkirchMap.terrain.serializeDeltas()
+        : []
+    };
+  }
+
+  function updateUndoRedoUI() {
+    if (!uiRefs) return;
+    if (uiRefs.undoBtn) {
+      uiRefs.undoBtn.disabled = undoStack.length === 0;
+      uiRefs.undoBtn.classList.toggle('opacity-40', undoStack.length === 0);
+      uiRefs.undoBtn.classList.toggle('cursor-not-allowed', undoStack.length === 0);
+      uiRefs.undoBtn.title = undoStack.length > 0
+        ? `Rückgängig: ${undoStack[undoStack.length - 1].label} (⌘Z)`
+        : 'Nichts rückgängig zu machen (⌘Z)';
+    }
+    if (uiRefs.redoBtn) {
+      uiRefs.redoBtn.disabled = redoStack.length === 0;
+      uiRefs.redoBtn.classList.toggle('opacity-40', redoStack.length === 0);
+      uiRefs.redoBtn.classList.toggle('cursor-not-allowed', redoStack.length === 0);
+      uiRefs.redoBtn.title = redoStack.length > 0
+        ? `Wiederherstellen: ${redoStack[redoStack.length - 1].label} (⇧⌘Z)`
+        : 'Nichts wiederherzustellen (⇧⌘Z)';
+    }
+  }
+
+  function pushUndoSnapshot(label = 'Änderung') {
+    if (isApplyingHistory) return;
+    undoStack.push(captureHistorySnapshot(label));
+    if (undoStack.length > MAX_HISTORY) {
+      undoStack.shift();
+    }
+    redoStack.length = 0;
+    updateUndoRedoUI();
+  }
+
+  function restoreHistorySnapshot(snap) {
+    if (!snap) return;
+    isApplyingHistory = true;
+    try {
+      clearSelection();
+      clearRoadNodeSelection();
+
+      // 1) Terrain & Straßen/Bäche wiederherstellen
+      if (leutkirchMap && leutkirchMap.terrain && Array.isArray(snap.terrainDeltas)) {
+        leutkirchMap.terrain.loadDeltas(snap.terrainDeltas);
+      }
+      if (leutkirchMap && leutkirchMap.roadNetwork && Array.isArray(snap.roadOverrides)) {
+        leutkirchMap.roadNetwork.loadSerializedRoads(snap.roadOverrides);
+      }
+      if (leutkirchMap && leutkirchMap.terrain && typeof leutkirchMap.terrain.updateRiverCarve === 'function' && leutkirchMap.roadNetwork && typeof leutkirchMap.roadNetwork.sampleBachCarve === 'function') {
+        leutkirchMap.terrain.updateRiverCarve(leutkirchMap.roadNetwork.sampleBachCarve);
+      }
+      if (leutkirchMap && typeof leutkirchMap.syncToTerrain === 'function') {
+        leutkirchMap.syncToTerrain();
+      }
+
+      // 2) Alle zuvor geänderten Gebäude ggf. auf Original zurücksetzen, dann Snapshot-Overrides anwenden
+      const prevIds = Object.keys(state.buildingOverrides || {});
+      prevIds.forEach((bId) => {
+        if (!snap.buildingOverrides || !snap.buildingOverrides[bId]) {
+          const orig = state.buildingOriginalTransforms[bId];
+          const b = leutkirchMap && leutkirchMap.buildings
+            ? leutkirchMap.buildings.find((item) => (item.buildingId || item.id) === bId)
+            : null;
+          if (orig && b && b.object) {
+            const y = getBaseY(orig.x, orig.z);
+            b.object.position.set(orig.x, y, orig.z);
+            b.object.rotation.y = orig.rotY;
+            b.object.scale.set(orig.sx || 1, orig.sy || 1, orig.sz || 1);
+            b.x = orig.x;
+            b.z = orig.z;
+            b.rotationY = orig.rotY;
+            syncBuildingCollider(bId, b.object);
+          }
+        }
+      });
+      state.buildingOverrides = {};
+      if (snap.buildingOverrides) {
+        applyBuildingOverrides(snap.buildingOverrides);
+      }
+
+      // 3) Platzierte Objekte wiederherstellen
+      clearAllObjects();
+      if (Array.isArray(snap.objects)) {
+        snap.objects.forEach((item, idx) => {
+          spawnPlacedObject({
+            type: item.type,
+            x: item.x,
+            z: item.z,
+            rotYDeg: typeof item.rotYDeg === 'number' ? item.rotYDeg : 0,
+            variant: typeof item.variant === 'number' ? item.variant : idx
+          });
+        });
+      }
+
+      if (state.editorMode === 'roads') {
+        rebuildRoadHandles();
+        refreshRoadUI();
+      }
+    } finally {
+      isApplyingHistory = false;
+      updateUndoRedoUI();
+    }
+  }
+
+  function performUndo() {
+    if (!state.isActive || undoStack.length === 0) {
+      if (state.isActive) showToast('ℹ️ Nichts rückgängig zu machen');
+      return false;
+    }
+    const prev = undoStack.pop();
+    redoStack.push(captureHistorySnapshot(prev.label));
+    if (redoStack.length > MAX_HISTORY) redoStack.shift();
+    restoreHistorySnapshot(prev);
+    showToast(`↩️ Rückgängig: ${prev.label}`);
+    return true;
+  }
+
+  function performRedo() {
+    if (!state.isActive || redoStack.length === 0) {
+      if (state.isActive) showToast('ℹ️ Nichts wiederherzustellen');
+      return false;
+    }
+    const next = redoStack.pop();
+    undoStack.push(captureHistorySnapshot(next.label));
+    if (undoStack.length > MAX_HISTORY) undoStack.shift();
+    restoreHistorySnapshot(next);
+    showToast(`↪️ Wiederhergestellt: ${next.label}`);
+    return true;
   }
 
   // WebAudio-Chime für Sterne
@@ -257,6 +473,10 @@ export function createMapEditor({
         <button id="editor-mode-terrain-top" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer">🏔️ 3D-Terrain [4]</button>
       </div>
       <span id="editor-top-hint" class="text-[11px] text-slate-300 hidden xl:inline"></span>
+      <div class="flex items-center gap-1 bg-slate-900/90 p-0.5 rounded-xl border border-slate-700/80">
+        <button id="editor-undo-btn" type="button" title="Rückgängig (⌘Z)" class="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-200 hover:bg-slate-800 transition cursor-pointer opacity-40 cursor-not-allowed" disabled>↩</button>
+        <button id="editor-redo-btn" type="button" title="Wiederherstellen (⇧⌘Z)" class="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-200 hover:bg-slate-800 transition cursor-pointer opacity-40 cursor-not-allowed" disabled>↪</button>
+      </div>
       <button id="editor-exit-btn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] transition cursor-pointer">
         Fertig [E]
       </button>
@@ -307,9 +527,17 @@ export function createMapEditor({
               <button id="editor-deselect-btn" type="button" title="Auswahl aufheben [Esc]" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">&times;</button>
             </div>
             <div id="editor-sel-coords" class="text-[10px] font-mono text-slate-300 bg-slate-950/60 rounded-lg px-2 py-1">x: 0.0 · z: 0.0 · 0°</div>
-            <div class="grid grid-cols-2 gap-1.5">
-              <button id="editor-gizmo-translate" type="button" class="py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">✥ Verschieben [G]</button>
-              <button id="editor-gizmo-rotate" type="button" class="py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer">↻ Rotieren [R]</button>
+            <div class="grid grid-cols-3 gap-1">
+              <button id="editor-gizmo-translate" type="button" class="py-1.5 px-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer">✥ Bewegen [G]</button>
+              <button id="editor-gizmo-rotate" type="button" class="py-1.5 px-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer">↻ Drehen [R]</button>
+              <button id="editor-gizmo-scale" type="button" class="py-1.5 px-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer">⤢ Skal. [X]</button>
+            </div>
+            <div id="editor-building-scale-row" class="hidden pt-0.5 space-y-1">
+              <div class="flex items-center justify-between text-[10px] text-slate-300">
+                <span>Größe (Proportional)</span>
+                <span id="editor-scale-val" class="font-mono font-bold text-sky-300">1.00×</span>
+              </div>
+              <input id="editor-scale-slider" type="range" min="0.35" max="2.50" step="0.05" value="1.00" class="w-full accent-sky-400 cursor-pointer" />
             </div>
             <div id="editor-object-actions" class="hidden pt-1">
               <button id="editor-delete-btn" type="button" class="w-full py-2 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold transition cursor-pointer">
@@ -327,8 +555,31 @@ export function createMapEditor({
             <div class="font-bold text-sky-300">Navigations- &amp; Objektmodus</div>
             <div>&bull; <b>Links ziehen:</b> 3D-Kamera drehen</div>
             <div>&bull; <b>Rechts ziehen / WASD:</b> Kamera schieben</div>
-            <div>&bull; <b>Mausrad:</b> Zoomen</div>
-            <div>&bull; <b>Klick auf Gebäude / Obstacle:</b> Verschieben, Rotieren oder Löschen</div>
+            <div>&bull; <b>Klick auf Gebäude:</b> Bewegen [G], Drehen [R], Skalieren [X]</div>
+            <div>&bull; <b>Shift + Klick:</b> 📍 Standort-Pin auf der Map setzen</div>
+          </div>
+
+          <!-- STANDORT-PIN FÜR BAU-ANWEISUNGEN (KREISVERKEHR, TANKSTELLE ETC.) -->
+          <div class="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/45 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] uppercase tracking-wider font-extrabold text-rose-300">📍 Standort-Pin</span>
+              <button id="editor-pin-mode-btn" type="button" class="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-extrabold transition cursor-pointer">
+                📍 Pin setzen
+              </button>
+            </div>
+            <div id="editor-pin-empty" class="text-[10px] text-slate-400 leading-snug">
+              Klicke „Pin setzen“ oder <b>Shift + Linksklick</b> irgendwo auf der Map, um eine exakte Position zu markieren.
+            </div>
+            <div id="editor-pin-active" class="hidden space-y-1.5">
+              <div class="flex items-center justify-between gap-1 bg-slate-950/70 rounded-lg px-2 py-1">
+                <span id="editor-pin-coords" class="text-[10px] font-mono text-rose-200 select-text">X=0.0 · Z=0.0</span>
+                <button id="editor-pin-clear-btn" type="button" title="Pin entfernen" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer">&times;</button>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button id="editor-pin-copy-pos" type="button" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-[10px] font-bold transition cursor-pointer">📋 Pos kopieren</button>
+                <button id="editor-pin-copy-prompt" type="button" class="py-1.5 px-2 rounded-lg bg-violet-600 hover:bg-violet-500 border border-violet-400/50 text-white text-[10px] font-extrabold transition cursor-pointer">✨ Bau-Prompt</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -354,10 +605,10 @@ export function createMapEditor({
 
             <div>
               <div class="flex justify-between text-[11px] text-slate-300 mb-1">
-                <span>Straßenbreite</span>
+                <span id="road-width-label">Straßenbreite</span>
                 <span id="road-width-val" class="font-mono font-bold text-cyan-300">11.5 m</span>
               </div>
-              <input id="road-width-slider" type="range" min="5" max="18" step="0.5" value="11.5" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+              <input id="road-width-slider" type="range" min="3" max="18" step="0.5" value="11.5" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
             </div>
 
             <div class="grid grid-cols-2 gap-1.5 pt-1">
@@ -371,16 +622,35 @@ export function createMapEditor({
 
             <div class="grid grid-cols-2 gap-1.5">
               <button id="road-delete-custom-btn" type="button" class="hidden py-1.5 px-2 rounded-lg bg-rose-900/70 hover:bg-rose-800 border border-rose-500/40 text-rose-200 text-[10px] font-bold cursor-pointer">
-                Straße löschen
+                Löschen
               </button>
               <button id="road-reset-all-btn" type="button" class="col-span-2 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer">
-                ↺ Alle Straßen zurücksetzen
+                ↺ Straßen &amp; Bäche zurücksetzen
               </button>
             </div>
           </div>
 
+          <!-- BÄCHE & AUTOMATISCHES BACHBETT -->
+          <div class="p-2.5 rounded-xl bg-sky-950/45 border border-sky-400/45 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] uppercase tracking-wider font-extrabold text-sky-300">💧 Bäche &amp; Bachbett</span>
+              <button id="stream-new-btn" type="button" class="px-2 py-0.5 rounded-md bg-sky-400 hover:bg-sky-300 text-slate-950 text-[10px] font-extrabold cursor-pointer">+ Neuer Bach</button>
+            </div>
+            <select id="stream-select" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-sky-700/70 text-xs text-sky-100 focus:outline-none focus:border-sky-400"></select>
+            <div>
+              <div class="flex justify-between text-[11px] text-sky-200 mb-1">
+                <span>Bachbett-Tiefe (Terrain-Absenkung)</span>
+                <span id="stream-depth-val" class="font-mono font-bold text-sky-300">2.2 m</span>
+              </div>
+              <input id="stream-depth-slider" type="range" min="0.5" max="4.0" step="0.1" value="2.15" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+            <div class="text-[10px] text-sky-200/80 leading-snug">
+              Verschiebe blaue Bach-Punkte oder setze neue Punkte (<b>➕</b> / <b>Shift+Klick</b>) – das 3D-Terrain senkt sich automatisch als Bachbett ab!
+            </div>
+          </div>
+
           <div class="p-2 rounded-xl bg-slate-900/65 border border-slate-700/60 text-[10px] text-slate-300 leading-snug">
-            <b>Tipp:</b> Klicke einen leuchtenden Straßen-Punkt an und ziehe die Pfeile, um Kurven live anzupassen – Straßen schmiegen sich automatisch an Berge (z. B. <b>Wilhelmshöhe-Bergstraße</b>)!
+            <b>Tipp:</b> Klicke einen leuchtenden Punkt an und ziehe die Pfeile, um Straßen oder Bäche live anzupassen!
           </div>
         </div>
 
@@ -468,6 +738,10 @@ export function createMapEditor({
 
     // --- Event-Bindings ---
     topBadge.querySelector('#editor-exit-btn').addEventListener('click', () => toggleEditor(false));
+    const undoBtn = topBadge.querySelector('#editor-undo-btn');
+    const redoBtn = topBadge.querySelector('#editor-redo-btn');
+    undoBtn.addEventListener('click', performUndo);
+    redoBtn.addEventListener('click', performRedo);
     topBadge.querySelector('#editor-mode-nav-top').addEventListener('click', () => setEditorMode('navigate'));
     topBadge.querySelector('#editor-mode-build-top').addEventListener('click', () => setEditorMode('build'));
     topBadge.querySelector('#editor-mode-roads-top').addEventListener('click', () => setEditorMode('roads'));
@@ -481,7 +755,35 @@ export function createMapEditor({
     sidebar.querySelector('#editor-deselect-btn').addEventListener('click', clearSelection);
     sidebar.querySelector('#editor-gizmo-translate').addEventListener('click', () => setTransformMode('translate'));
     sidebar.querySelector('#editor-gizmo-rotate').addEventListener('click', () => setTransformMode('rotate'));
+    sidebar.querySelector('#editor-gizmo-scale').addEventListener('click', () => setTransformMode('scale'));
     sidebar.querySelector('#editor-delete-btn').addEventListener('click', deleteSelectedObject);
+
+    const scaleSlider = sidebar.querySelector('#editor-scale-slider');
+    scaleSlider.addEventListener('pointerdown', () => {
+      if (inspectedBuilding && inspectedBuildingRoot) {
+        pushUndoSnapshot('Gebäude skaliert');
+      }
+    });
+    scaleSlider.addEventListener('input', (e) => {
+      if (!inspectedBuilding || !inspectedBuildingRoot) return;
+      const val = THREE.MathUtils.clamp(parseFloat(e.target.value) || 1, 0.25, 4.0);
+      inspectedBuildingRoot.scale.set(val, val, val);
+      const nx = inspectedBuildingRoot.position.x;
+      const nz = inspectedBuildingRoot.position.z;
+      const deg = normalizeDeg(inspectedBuildingRoot.rotation.y);
+      state.buildingOverrides[inspectedBuilding.buildingId] = {
+        x: Number(nx.toFixed(2)),
+        z: Number(nz.toFixed(2)),
+        rotYDeg: deg,
+        sx: Number(val.toFixed(2)),
+        sy: Number(val.toFixed(2)),
+        sz: Number(val.toFixed(2))
+      };
+      syncBuildingCollider(inspectedBuilding.buildingId, inspectedBuildingRoot);
+      if (buildingBoxHelper) buildingBoxHelper.update();
+      updateSelectionCoordsUI(nx, nz, deg, inspectedBuildingRoot.scale);
+      sidebar.querySelector('#editor-scale-val').textContent = `${val.toFixed(2)}×`;
+    });
 
     sidebar.querySelector('#editor-copy-building-id').addEventListener('click', () => {
       if (!inspectedBuilding) return;
@@ -502,6 +804,76 @@ export function createMapEditor({
     sidebar.querySelector('#editor-reset-building').addEventListener('click', resetInspectedBuilding);
 
     const copyAiPromptBtn = sidebar.querySelector('#editor-copy-ai-prompt');
+
+    // Standort-Pin Event-Bindings
+    const pinModeBtn = sidebar.querySelector('#editor-pin-mode-btn');
+    const pinEmptyEl = sidebar.querySelector('#editor-pin-empty');
+    const pinActiveEl = sidebar.querySelector('#editor-pin-active');
+    const pinCoordsEl = sidebar.querySelector('#editor-pin-coords');
+    const pinCopyPosBtn = sidebar.querySelector('#editor-pin-copy-pos');
+    const pinCopyPromptBtn = sidebar.querySelector('#editor-pin-copy-prompt');
+
+    function copyTextWithFeedback(text, btn, doneLabel) {
+      const finish = () => {
+        const orig = btn.dataset.origLabel || btn.textContent;
+        btn.dataset.origLabel = orig;
+        btn.textContent = doneLabel;
+        setTimeout(() => { btn.textContent = orig; }, 2000);
+      };
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(finish).catch(() => {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); } catch (_) {}
+          document.body.removeChild(ta);
+          finish();
+        });
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+        finish();
+      }
+    }
+
+    pinModeBtn.addEventListener('click', () => {
+      pinDropMode = !pinDropMode;
+      refreshPinUI();
+      if (pinDropMode) {
+        showToast('📍 Klicke jetzt irgendwo auf die Map, um den Standort-Pin zu setzen');
+      }
+    });
+
+    sidebar.querySelector('#editor-pin-clear-btn').addEventListener('click', () => {
+      mapPinData = null;
+      mapPinGroup.visible = false;
+      pinDropMode = false;
+      refreshPinUI();
+      showToast('📍 Standort-Pin entfernt');
+    });
+
+    pinCopyPosBtn.addEventListener('click', () => {
+      if (!mapPinData) return;
+      const txt = `Position (X=${mapPinData.x.toFixed(1)}, Z=${mapPinData.z.toFixed(1)}, Höhe=${mapPinData.y.toFixed(1)}m)`;
+      copyTextWithFeedback(txt, pinCopyPosBtn, 'Kopiert ✓');
+      showToast(`📋 ${txt} kopiert!`);
+    });
+
+    pinCopyPromptBtn.addEventListener('click', () => {
+      if (!mapPinData) return;
+      const txt = `An der markierten Position (X=${mapPinData.x.toFixed(1)}, Z=${mapPinData.z.toFixed(1)}, Höhe=${mapPinData.y.toFixed(1)}m): [HIER BESCHREIBEN, was dort gebaut, gespawnt oder geändert werden soll].`;
+      copyTextWithFeedback(txt, pinCopyPromptBtn, 'Prompt ✓');
+      showToast('✨ Positions-Prompt kopiert!');
+    });
     let copyAiPromptTimer = null;
     copyAiPromptBtn.addEventListener('click', () => {
       if (!inspectedBuilding || !inspectedBuildingRoot) return;
@@ -568,16 +940,61 @@ export function createMapEditor({
     });
 
     const roadWidthSlider = sidebar.querySelector('#road-width-slider');
+    roadWidthSlider.addEventListener('pointerdown', () => {
+      pushUndoSnapshot('Breite angepasst');
+    });
     roadWidthSlider.addEventListener('input', (e) => {
       const def = leutkirchMap && leutkirchMap.roadNetwork.getRoadDef(state.activeRoadId);
       if (!def) return;
       def.width = parseFloat(e.target.value);
       sidebar.querySelector('#road-width-val').textContent = `${def.width.toFixed(1)} m`;
       leutkirchMap.roadNetwork.rebuild();
+      if (def.isWater) {
+        syncStreamsToTerrain();
+      }
+    });
+
+    const streamSelect = sidebar.querySelector('#stream-select');
+    streamSelect.addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      state.activeRoadId = e.target.value;
+      clearRoadNodeSelection();
+      rebuildRoadHandles();
+      refreshRoadUI();
+    });
+
+    const streamDepthSlider = sidebar.querySelector('#stream-depth-slider');
+    streamDepthSlider.addEventListener('pointerdown', () => {
+      pushUndoSnapshot('Bachbett-Tiefe');
+    });
+    streamDepthSlider.addEventListener('input', (e) => {
+      if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+      let def = leutkirchMap.roadNetwork.getRoadDef(state.activeRoadId);
+      if (!def || !def.isWater) {
+        def = leutkirchMap.roadNetwork.getRoadDef(streamSelect.value);
+      }
+      if (!def || !def.isWater) return;
+      state.activeRoadId = def.id;
+      def.carveDepth = parseFloat(e.target.value);
+      sidebar.querySelector('#stream-depth-val').textContent = `${def.carveDepth.toFixed(1)} m`;
+      leutkirchMap.roadNetwork.rebuild();
+      syncStreamsToTerrain();
+    });
+
+    sidebar.querySelector('#stream-new-btn').addEventListener('click', () => {
+      if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+      pushUndoSnapshot('Neuer Bach');
+      const def = leutkirchMap.roadNetwork.addCustomStream(orbitControls.target.x, orbitControls.target.z);
+      state.activeRoadId = def.id;
+      clearRoadNodeSelection();
+      syncStreamsToTerrain();
+      refreshRoadUI();
+      showToast(`💧 "${def.name}" erstellt – Terrain wurde automatisch als Bachbett abgesenkt!`);
     });
 
     sidebar.querySelector('#road-new-btn').addEventListener('click', () => {
       if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+      pushUndoSnapshot('Neue Straße');
       const def = leutkirchMap.roadNetwork.addCustomRoad(orbitControls.target.x, orbitControls.target.z);
       state.activeRoadId = def.id;
       rebuildRoadHandles();
@@ -598,23 +1015,32 @@ export function createMapEditor({
 
     sidebar.querySelector('#road-delete-custom-btn').addEventListener('click', () => {
       if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+      const curDef = leutkirchMap.roadNetwork.getRoadDef(state.activeRoadId);
+      const wasWater = Boolean(curDef && curDef.isWater);
+      pushUndoSnapshot(wasWater ? 'Bach gelöscht' : 'Straße gelöscht');
       if (leutkirchMap.roadNetwork.removeCustomRoad(state.activeRoadId)) {
-        state.activeRoadId = 'ring';
+        const defs = leutkirchMap.roadNetwork.getRoadDefs();
+        state.activeRoadId = defs.length > 0 ? defs[0].id : 'ring';
         clearRoadNodeSelection();
-        rebuildRoadHandles();
+        if (wasWater) {
+          syncStreamsToTerrain();
+        } else {
+          rebuildRoadHandles();
+        }
         refreshRoadUI();
-        showToast('🗑️ Eigene Straße gelöscht');
+        showToast(wasWater ? '🗑️ Eigener Bach gelöscht & Terrain wieder angehoben' : '🗑️ Eigene Straße gelöscht');
       }
     });
 
     sidebar.querySelector('#road-reset-all-btn').addEventListener('click', () => {
       if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+      pushUndoSnapshot('Straßen & Bäche zurückgesetzt');
       leutkirchMap.roadNetwork.resetRoadsToDefault();
       state.activeRoadId = 'wilhelmshoehe';
       clearRoadNodeSelection();
-      rebuildRoadHandles();
+      syncStreamsToTerrain();
       refreshRoadUI();
-      showToast('↺ Alle Straßen auf Standard zurückgesetzt');
+      showToast('↺ Alle Straßen & Bäche auf Standard zurückgesetzt');
     });
 
     // 3D-Terrain-Controls
@@ -637,6 +1063,7 @@ export function createMapEditor({
 
     sidebar.querySelector('#terrain-reset-btn').addEventListener('click', () => {
       if (!leutkirchMap || !leutkirchMap.terrain) return;
+      pushUndoSnapshot('3D-Terrain zurückgesetzt');
       leutkirchMap.terrain.resetTerrain();
       leutkirchMap.syncToTerrain();
       resnapPlacedObjectsToTerrain();
@@ -654,6 +1081,7 @@ export function createMapEditor({
       const reader = new FileReader();
       reader.onload = () => {
         try {
+          pushUndoSnapshot('JSON-Import');
           importMapData(JSON.parse(String(reader.result || '{}')), true);
         } catch (err) {
           console.error('JSON-Import fehlgeschlagen:', err);
@@ -668,6 +1096,8 @@ export function createMapEditor({
 
     return {
       topBadge,
+      undoBtn,
+      redoBtn,
       topHint: topBadge.querySelector('#editor-top-hint'),
       modeButtonsTop: {
         navigate: topBadge.querySelector('#editor-mode-nav-top'),
@@ -696,15 +1126,27 @@ export function createMapEditor({
       selCoords: sidebar.querySelector('#editor-sel-coords'),
       gizmoTranslateBtn: sidebar.querySelector('#editor-gizmo-translate'),
       gizmoRotateBtn: sidebar.querySelector('#editor-gizmo-rotate'),
+      gizmoScaleBtn: sidebar.querySelector('#editor-gizmo-scale'),
+      buildingScaleRow: sidebar.querySelector('#editor-building-scale-row'),
+      scaleSlider,
+      scaleVal: sidebar.querySelector('#editor-scale-val'),
+      pinModeBtn,
+      pinEmptyEl,
+      pinActiveEl,
+      pinCoordsEl,
       objectActions: sidebar.querySelector('#editor-object-actions'),
       buildingActions: sidebar.querySelector('#editor-building-actions'),
       rotVal: sidebar.querySelector('#editor-rot-val'),
       roadSelect,
+      roadWidthLabel: sidebar.querySelector('#road-width-label'),
       roadWidthSlider,
       roadWidthVal: sidebar.querySelector('#road-width-val'),
       roadInsertToggle: sidebar.querySelector('#road-insert-toggle'),
       roadDeleteCustomBtn: sidebar.querySelector('#road-delete-custom-btn'),
       roadResetAllBtn: sidebar.querySelector('#road-reset-all-btn'),
+      streamSelect,
+      streamDepthSlider,
+      streamDepthVal: sidebar.querySelector('#stream-depth-val'),
       objectCount: sidebar.querySelector('#editor-object-count'),
       buildingTooltip,
       counterPill,
@@ -718,6 +1160,8 @@ export function createMapEditor({
   const nodeGeoActive = new THREE.SphereGeometry(1.35, 14, 12);
   const nodeGeoOther = new THREE.SphereGeometry(0.9, 10, 8);
   const nodeMatActive = new THREE.MeshBasicMaterial({ color: '#22D3EE' });
+  const nodeMatWaterActive = new THREE.MeshBasicMaterial({ color: '#38BDF8' });
+  const nodeMatWaterOther = new THREE.MeshBasicMaterial({ color: '#60A5FA', transparent: true, opacity: 0.72 });
   const nodeMatSelected = new THREE.MeshBasicMaterial({ color: '#FACC15' });
   const nodeMatOther = new THREE.MeshBasicMaterial({ color: '#E2E8F0', transparent: true, opacity: 0.55 });
 
@@ -750,10 +1194,12 @@ export function createMapEditor({
           state.selectedRoadNode.roadId === def.id &&
           state.selectedRoadNode.pointIndex === idx;
 
-        const mat = isSel ? nodeMatSelected : (isActiveRoad ? nodeMatActive : nodeMatOther);
+        const mat = isSel
+          ? nodeMatSelected
+          : (def.isWater ? (isActiveRoad ? nodeMatWaterActive : nodeMatWaterOther) : (isActiveRoad ? nodeMatActive : nodeMatOther));
         const geo = isActiveRoad ? nodeGeoActive : nodeGeoOther;
         const sphere = new THREE.Mesh(geo, mat);
-        const py = getBaseY(pt[0], pt[1]) + 1.25;
+        const py = getBaseY(pt[0], pt[1]) + (def.isWater ? 1.85 : 1.25);
         sphere.position.set(pt[0], py, pt[1]);
         sphere.userData.roadHandle = { roadId: def.id, pointIndex: idx };
         roadHandlesGroup.add(sphere);
@@ -778,7 +1224,7 @@ export function createMapEditor({
           const linePts = sampled.map((p) => new THREE.Vector3(p.x, getBaseY(p.x, p.z) + 0.55, p.z));
           if (def.closed && linePts.length > 0) linePts.push(linePts[0].clone());
           const lGeo = new THREE.BufferGeometry().setFromPoints(linePts);
-          const lMat = new THREE.LineBasicMaterial({ color: '#22D3EE' });
+          const lMat = new THREE.LineBasicMaterial({ color: def.isWater ? '#38BDF8' : '#22D3EE' });
           roadHandlesGroup.add(new THREE.Line(lGeo, lMat));
         }
       }
@@ -796,17 +1242,26 @@ export function createMapEditor({
 
   function deleteSelectedRoadPoint() {
     if (!state.selectedRoadNode || !leutkirchMap || !leutkirchMap.roadNetwork) {
-      showToast('ℹ️ Bitte zuerst einen Straßen-Stützpunkt anklicken.');
+      showToast('ℹ️ Bitte zuerst einen Straßen- oder Bach-Stützpunkt anklicken.');
       return false;
     }
     const { roadId, pointIndex } = state.selectedRoadNode;
+    const def = leutkirchMap.roadNetwork.getRoadDef(roadId);
+    const wasWater = Boolean(def && def.isWater);
+    pushUndoSnapshot(wasWater ? 'Bachpunkt gelöscht' : 'Straßenpunkt gelöscht');
     if (leutkirchMap.roadNetwork.removeRoadPoint(roadId, pointIndex)) {
       clearRoadNodeSelection();
-      rebuildRoadHandles();
+      if (wasWater) {
+        syncStreamsToTerrain();
+      } else {
+        rebuildRoadHandles();
+      }
       refreshRoadUI();
-      showToast('🗑️ Straßenpunkt gelöscht');
+      showToast(wasWater ? '🗑️ Bachpunkt gelöscht & Bachbett angepasst' : '🗑️ Straßenpunkt gelöscht');
       return true;
     }
+    undoStack.pop();
+    updateUndoRedoUI();
     showToast('⚠️ Mindestanzahl an Stützpunkten erreicht.');
     return false;
   }
@@ -818,15 +1273,41 @@ export function createMapEditor({
       state.activeRoadId = defs[0].id;
     }
 
-    uiRefs.roadSelect.innerHTML = defs
-      .map((d) => `<option value="${d.id}" ${d.id === state.activeRoadId ? 'selected' : ''}>${d.name} (${d.points.length} Pkt.)</option>`)
-      .join('');
+    const roadOnly = defs.filter((d) => !d.isWater);
+    const waterOnly = defs.filter((d) => d.isWater);
+
+    uiRefs.roadSelect.innerHTML =
+      `<optgroup label="🛣️ Straßen">${roadOnly
+        .map((d) => `<option value="${d.id}" ${d.id === state.activeRoadId ? 'selected' : ''}>${d.name} (${d.points.length} Pkt.)</option>`)
+        .join('')}</optgroup>` +
+      `<optgroup label="💧 Bäche">${waterOnly
+        .map((d) => `<option value="${d.id}" ${d.id === state.activeRoadId ? 'selected' : ''}>${d.name} (${d.points.length} Pkt.)</option>`)
+        .join('')}</optgroup>`;
 
     const activeDef = leutkirchMap.roadNetwork.getRoadDef(state.activeRoadId);
+    if (uiRefs.streamSelect) {
+      const selectedStreamId = activeDef && activeDef.isWater
+        ? activeDef.id
+        : (waterOnly[0] ? waterOnly[0].id : '');
+      uiRefs.streamSelect.innerHTML = waterOnly
+        .map((d) => `<option value="${d.id}" ${d.id === selectedStreamId ? 'selected' : ''}>${d.name} (${d.points.length} Pkt.)</option>`)
+        .join('');
+      const streamDef = waterOnly.find((d) => d.id === selectedStreamId) || waterOnly[0];
+      if (streamDef && uiRefs.streamDepthSlider && uiRefs.streamDepthVal) {
+        const depth = typeof streamDef.carveDepth === 'number' ? streamDef.carveDepth : 2.15;
+        uiRefs.streamDepthSlider.value = depth.toFixed(1);
+        uiRefs.streamDepthVal.textContent = `${depth.toFixed(1)} m`;
+      }
+    }
+
     if (activeDef) {
+      if (uiRefs.roadWidthLabel) {
+        uiRefs.roadWidthLabel.textContent = activeDef.isWater ? 'Bachbreite' : 'Straßenbreite';
+      }
       uiRefs.roadWidthSlider.value = String(activeDef.width);
       uiRefs.roadWidthVal.textContent = `${activeDef.width.toFixed(1)} m`;
       const isCustom = !activeDef.isCore;
+      uiRefs.roadDeleteCustomBtn.textContent = activeDef.isWater ? 'Bach löschen' : 'Straße löschen';
       uiRefs.roadDeleteCustomBtn.classList.toggle('hidden', !isCustom);
       uiRefs.roadResetAllBtn.classList.toggle('col-span-2', !isCustom);
     }
@@ -882,20 +1363,32 @@ export function createMapEditor({
       transformControls.showX = true;
       transformControls.showY = false;
       transformControls.showZ = true;
-    } else {
+    } else if (state.transformMode === 'rotate') {
       transformControls.showX = false;
       transformControls.showY = true;
       transformControls.showZ = false;
+    } else {
+      // 'scale': alle 3 Achsen + Mittelwürfel (proportional)
+      transformControls.showX = true;
+      transformControls.showY = true;
+      transformControls.showZ = true;
     }
 
-    const activeCls = 'py-1.5 px-2 rounded-lg text-[11px] font-bold bg-sky-500 text-slate-950 transition cursor-pointer';
-    const idleCls = 'py-1.5 px-2 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer';
+    const activeCls = 'py-1.5 px-1.5 rounded-lg text-[10px] font-bold bg-sky-500 text-slate-950 transition cursor-pointer';
+    const idleCls = 'py-1.5 px-1.5 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer';
     uiRefs.gizmoTranslateBtn.className = state.transformMode === 'translate' ? activeCls : idleCls;
     uiRefs.gizmoRotateBtn.className = state.transformMode === 'rotate' ? activeCls : idleCls;
+    if (uiRefs.gizmoScaleBtn) {
+      uiRefs.gizmoScaleBtn.className = state.transformMode === 'scale' ? activeCls : idleCls;
+    }
   }
 
   function setTransformMode(mode) {
-    if (mode !== 'translate' && mode !== 'rotate') return;
+    if (mode !== 'translate' && mode !== 'rotate' && mode !== 'scale') return;
+    if (mode === 'scale' && state.selectedObjectId && !inspectedBuilding) {
+      showToast('ℹ️ Skalieren ist für Gebäude & Hero-Spots aktiv.');
+      return;
+    }
     state.transformMode = mode;
     applyTransformAxes();
   }
@@ -1114,12 +1607,17 @@ export function createMapEditor({
       return;
     }
 
-    // C) Gebäude (Hero-Spot oder Kulissen-Haus) wird verschoben/rotiert
+    // C) Gebäude (Hero-Spot oder Kulissen-Haus) wird verschoben/rotiert/skaliert
     if (inspectedBuilding && inspectedBuildingRoot && attached === inspectedBuildingRoot) {
       const nx = attached.position.x;
       const nz = attached.position.z;
       const baseY = getBaseY(nx, nz);
       attached.position.y = baseY;
+
+      // Skalierung sicher begrenzen (kein Invertieren / Verschwinden)
+      attached.scale.x = THREE.MathUtils.clamp(attached.scale.x, 0.25, 4.0);
+      attached.scale.y = THREE.MathUtils.clamp(attached.scale.y, 0.25, 4.0);
+      attached.scale.z = THREE.MathUtils.clamp(attached.scale.z, 0.25, 4.0);
 
       const deg = normalizeDeg(attached.rotation.y);
       inspectedBuilding.x = nx;
@@ -1129,16 +1627,32 @@ export function createMapEditor({
       state.buildingOverrides[inspectedBuilding.buildingId] = {
         x: Number(nx.toFixed(2)),
         z: Number(nz.toFixed(2)),
-        rotYDeg: deg
+        rotYDeg: deg,
+        sx: Number(attached.scale.x.toFixed(2)),
+        sy: Number(attached.scale.y.toFixed(2)),
+        sz: Number(attached.scale.z.toFixed(2))
       };
 
       syncBuildingCollider(inspectedBuilding.buildingId, attached);
-      updateSelectionCoordsUI(nx, nz, deg);
+      if (buildingBoxHelper) buildingBoxHelper.update();
+      updateSelectionCoordsUI(nx, nz, deg, attached.scale);
+      if (uiRefs.scaleSlider && uiRefs.scaleVal) {
+        const avgS = (attached.scale.x + attached.scale.y + attached.scale.z) / 3;
+        uiRefs.scaleSlider.value = THREE.MathUtils.clamp(avgS, 0.35, 2.5).toFixed(2);
+        uiRefs.scaleVal.textContent = `${avgS.toFixed(2)}×`;
+      }
     }
   });
 
-  function updateSelectionCoordsUI(x, z, deg) {
-    uiRefs.selCoords.textContent = `x: ${Number(x).toFixed(1)} · z: ${Number(z).toFixed(1)} · ${Math.round(deg)}°`;
+  function updateSelectionCoordsUI(x, z, deg, scaleVec = null) {
+    let txt = `x: ${Number(x).toFixed(1)} · z: ${Number(z).toFixed(1)} · ${Math.round(deg)}°`;
+    if (scaleVec) {
+      const sx = scaleVec.x.toFixed(2);
+      const sy = scaleVec.y.toFixed(2);
+      const sz = scaleVec.z.toFixed(2);
+      txt += sx === sy && sy === sz ? ` · ${sx}×` : ` · [${sx},${sy},${sz}]`;
+    }
+    uiRefs.selCoords.textContent = txt;
   }
 
   function refreshSelectionUI() {
@@ -1150,6 +1664,11 @@ export function createMapEditor({
     uiRefs.navTip.classList.toggle('hidden', hasSelection);
     uiRefs.objectActions.classList.toggle('hidden', !hasObject);
     uiRefs.buildingActions.classList.toggle('hidden', !hasBuilding);
+    if (uiRefs.buildingScaleRow) uiRefs.buildingScaleRow.classList.toggle('hidden', !hasBuilding);
+    if (uiRefs.gizmoScaleBtn) uiRefs.gizmoScaleBtn.classList.toggle('hidden', !hasBuilding);
+    if (hasObject && state.transformMode === 'scale') {
+      setTransformMode('translate');
+    }
 
     if (hasObject) {
       const entry = state.objects.find((o) => o.id === state.selectedObjectId);
@@ -1168,8 +1687,14 @@ export function createMapEditor({
       updateSelectionCoordsUI(
         inspectedBuildingRoot.position.x,
         inspectedBuildingRoot.position.z,
-        normalizeDeg(inspectedBuildingRoot.rotation.y)
+        normalizeDeg(inspectedBuildingRoot.rotation.y),
+        inspectedBuildingRoot.scale
       );
+      if (uiRefs.scaleSlider && uiRefs.scaleVal) {
+        const avgS = (inspectedBuildingRoot.scale.x + inspectedBuildingRoot.scale.y + inspectedBuildingRoot.scale.z) / 3;
+        uiRefs.scaleSlider.value = THREE.MathUtils.clamp(avgS, 0.35, 2.5).toFixed(2);
+        uiRefs.scaleVal.textContent = `${avgS.toFixed(2)}×`;
+      }
     }
   }
 
@@ -1235,20 +1760,47 @@ export function createMapEditor({
     refreshSelectionUI();
   }
 
+  function refreshPinUI() {
+    if (!uiRefs || !uiRefs.pinModeBtn) return;
+    uiRefs.pinModeBtn.textContent = pinDropMode ? '🎯 Klick auf Map…' : '📍 Pin setzen';
+    uiRefs.pinModeBtn.className = pinDropMode
+      ? 'px-2 py-1 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-extrabold animate-pulse transition cursor-pointer'
+      : 'px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-extrabold transition cursor-pointer';
+    const hasPin = Boolean(mapPinData);
+    uiRefs.pinEmptyEl.classList.toggle('hidden', hasPin);
+    uiRefs.pinActiveEl.classList.toggle('hidden', !hasPin);
+    if (hasPin) {
+      uiRefs.pinCoordsEl.textContent = `X=${mapPinData.x.toFixed(1)} · Z=${mapPinData.z.toFixed(1)} · H=${mapPinData.y.toFixed(1)}m`;
+    }
+  }
+
+  function placeMapPin(x, z) {
+    const y = getBaseY(x, z);
+    mapPinData = { x, y, z };
+    mapPinGroup.position.set(x, y, z);
+    mapPinGroup.visible = true;
+    pinDropMode = false;
+    refreshPinUI();
+    showToast(`📍 Pin gesetzt: X=${x.toFixed(1)}, Z=${z.toFixed(1)} (Höhe ${y.toFixed(1)} m)`);
+  }
+
   function resetInspectedBuilding() {
     if (!inspectedBuilding || !inspectedBuildingRoot) return;
     const orig = state.buildingOriginalTransforms[inspectedBuilding.buildingId];
     if (!orig) return;
 
+    pushUndoSnapshot('Gebäude zurückgesetzt');
     const y = getBaseY(orig.x, orig.z);
     inspectedBuildingRoot.position.set(orig.x, y, orig.z);
     inspectedBuildingRoot.rotation.y = orig.rotY;
+    inspectedBuildingRoot.scale.set(orig.sx || 1, orig.sy || 1, orig.sz || 1);
     inspectedBuilding.x = orig.x;
     inspectedBuilding.z = orig.z;
     inspectedBuilding.rotationY = orig.rotY;
     delete state.buildingOverrides[inspectedBuilding.buildingId];
 
     syncBuildingCollider(inspectedBuilding.buildingId, inspectedBuildingRoot);
+    if (buildingBoxHelper) buildingBoxHelper.update();
     refreshSelectionUI();
     showToast(`↺ "${inspectedBuilding.buildingId}" zurückgesetzt`);
   }
@@ -1348,6 +1900,7 @@ export function createMapEditor({
     const idx = state.objects.findIndex((o) => o.id === state.selectedObjectId);
     if (idx === -1) return false;
 
+    pushUndoSnapshot('Objekt gelöscht');
     const [removed] = state.objects.splice(idx, 1);
     placedRoot.remove(removed.mesh);
     if (removed.type === 'obstacle') removeObstacleCollider(removed.id);
@@ -1377,19 +1930,26 @@ export function createMapEditor({
     if (!overrides || typeof overrides !== 'object' || !leutkirchMap || !Array.isArray(leutkirchMap.buildings)) return;
     Object.entries(overrides).forEach(([buildingId, tr]) => {
       if (!tr || typeof tr.x !== 'number' || typeof tr.z !== 'number') return;
-      const b = leutkirchMap.buildings.find((item) => item.buildingId === buildingId);
+      const b = leutkirchMap.buildings.find((item) => (item.buildingId || item.id) === buildingId);
       if (!b || !b.object) return;
       const baseY = getBaseY(tr.x, tr.z);
       b.object.position.set(tr.x, baseY, tr.z);
       const rotY = THREE.MathUtils.degToRad(typeof tr.rotYDeg === 'number' ? tr.rotYDeg : 0);
       b.object.rotation.y = rotY;
+      const sx = typeof tr.sx === 'number' ? tr.sx : 1;
+      const sy = typeof tr.sy === 'number' ? tr.sy : 1;
+      const sz = typeof tr.sz === 'number' ? tr.sz : 1;
+      b.object.scale.set(sx, sy, sz);
       b.x = tr.x;
       b.z = tr.z;
       b.rotationY = rotY;
       state.buildingOverrides[buildingId] = {
         x: Number(tr.x.toFixed(2)),
         z: Number(tr.z.toFixed(2)),
-        rotYDeg: Math.round(typeof tr.rotYDeg === 'number' ? tr.rotYDeg : 0)
+        rotYDeg: Math.round(typeof tr.rotYDeg === 'number' ? tr.rotYDeg : 0),
+        sx: Number(sx.toFixed(2)),
+        sy: Number(sy.toFixed(2)),
+        sz: Number(sz.toFixed(2))
       };
       syncBuildingCollider(buildingId, b.object);
     });
@@ -1438,6 +1998,9 @@ export function createMapEditor({
     }
     if (data && Array.isArray(data.roadOverrides) && leutkirchMap && leutkirchMap.roadNetwork) {
       leutkirchMap.roadNetwork.loadSerializedRoads(data.roadOverrides);
+    }
+    if (leutkirchMap && leutkirchMap.terrain && typeof leutkirchMap.terrain.updateRiverCarve === 'function' && leutkirchMap.roadNetwork && typeof leutkirchMap.roadNetwork.sampleBachCarve === 'function') {
+      leutkirchMap.terrain.updateRiverCarve(leutkirchMap.roadNetwork.sampleBachCarve);
     }
     if (leutkirchMap && typeof leutkirchMap.syncToTerrain === 'function') {
       leutkirchMap.syncToTerrain();
@@ -1652,6 +2215,7 @@ export function createMapEditor({
     if (state.editorMode === 'terrain') {
       updatePointerRay(e);
       if (raycastTerrainPoint(hitPoint)) {
+        pushUndoSnapshot('3D-Terrain bearbeitet');
         lastPointerHit.copy(hitPoint);
         hasPointerHit = true;
         state.sculptTargetY = hitPoint.y;
@@ -1682,6 +2246,12 @@ export function createMapEditor({
     updatePointerRay(e);
 
     if (state.editorMode === 'navigate') {
+      // Standort-Pin setzen per aktivem Button ODER Shift+Linksklick überall auf der Map!
+      if ((pinDropMode || e.shiftKey) && raycastTerrainPoint(hitPoint)) {
+        placeMapPin(hitPoint.x, hitPoint.z);
+        return;
+      }
+
       const objId = findPlacedObjectHit();
       if (objId) {
         selectObjectById(objId);
@@ -1699,10 +2269,19 @@ export function createMapEditor({
     if (state.editorMode === 'roads') {
       // Punkt einfügen per aktivem Button ODER Shift+Klick
       if ((state.roadInsertMode || e.shiftKey) && raycastTerrainPoint(hitPoint)) {
+        const curDef = leutkirchMap.roadNetwork.getRoadDef(state.activeRoadId);
+        const isWater = Boolean(curDef && curDef.isWater);
+        pushUndoSnapshot(isWater ? 'Bachpunkt eingefügt' : 'Straßenpunkt eingefügt');
         const newIdx = leutkirchMap.roadNetwork.insertRoadPoint(state.activeRoadId, hitPoint.x, hitPoint.z);
         if (newIdx >= 0) {
+          if (isWater) {
+            syncStreamsToTerrain();
+          }
           selectRoadNode(state.activeRoadId, newIdx);
-          showToast(`➕ Straßenpunkt #${newIdx + 1} eingefügt`);
+          showToast(isWater ? `💧 Bachpunkt #${newIdx + 1} eingefügt & Bachbett abgesenkt` : `➕ Straßenpunkt #${newIdx + 1} eingefügt`);
+        } else {
+          undoStack.pop();
+          updateUndoRedoUI();
         }
         return;
       }
@@ -1719,6 +2298,7 @@ export function createMapEditor({
 
     // Bau-Modus: Objekt auf 3D-Terrain / Straße platzieren
     if (state.editorMode === 'build' && raycastTerrainPoint(hitPoint)) {
+      pushUndoSnapshot('Objekt platziert');
       const placed = spawnPlacedObject({
         type: state.selectedTool,
         x: hitPoint.x,
@@ -1735,6 +2315,31 @@ export function createMapEditor({
     }
   });
 
+  // Globale Undo/Redo-Tastenkürzel im Editor (⌘Z / ⇧⌘Z auf Mac, Strg+Z / Strg+Shift+Z / Strg+Y)
+  window.addEventListener('keydown', (e) => {
+    if (!state.isActive) return;
+    const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    const mod = e.metaKey || e.ctrlKey;
+    if (!mod) return;
+
+    const keyLower = (e.key || '').toLowerCase();
+    if (keyLower === 'z') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.shiftKey) {
+        performRedo();
+      } else {
+        performUndo();
+      }
+    } else if (keyLower === 'y') {
+      e.preventDefault();
+      e.stopPropagation();
+      performRedo();
+    }
+  });
+
   function handleEditorKeyDown(code) {
     if (!state.isActive) return false;
 
@@ -1745,6 +2350,11 @@ export function createMapEditor({
 
     if (code === 'KeyG' || code === 'KeyT') {
       if (state.editorMode === 'navigate') setTransformMode('translate');
+      return true;
+    }
+
+    if (code === 'KeyX') {
+      if (state.editorMode === 'navigate' && inspectedBuilding) setTransformMode('scale');
       return true;
     }
 
@@ -1771,7 +2381,10 @@ export function createMapEditor({
     }
 
     if (code === 'Escape') {
-      if (state.editorMode === 'roads' && state.roadInsertMode) {
+      if (pinDropMode) {
+        pinDropMode = false;
+        refreshPinUI();
+      } else if (state.editorMode === 'roads' && state.roadInsertMode) {
         state.roadInsertMode = false;
         applyOrbitMouseButtons();
         refreshRoadUI();

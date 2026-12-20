@@ -33,6 +33,50 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
 
   const baseHeights = new Float32Array(cols * rows);
   const heights = new Float32Array(cols * rows);
+  const riverCarve = new Float32Array(cols * rows); // Dynamisch eingeschnittene Bachbetten (separat von manuellem Sculpting!)
+  const lakeBedMask = new Float32Array(cols * rows); // Sandig-steinige Seebecken (Stadtweiher, Repsweiher, Ochsenweiher, Krahofweiher)
+
+  if (geodataTerrain && Array.isArray(geodataTerrain.lakes) && geodataTerrain.lakes.length > 0) {
+    const ptInPoly = (px, pz, poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0];
+        const zi = poly[i][1];
+        const xj = poly[j][0];
+        const zj = poly[j][1];
+        if (((zi > pz) !== (zj > pz)) && (px < ((xj - xi) * (pz - zi)) / ((zj - zi) || 1e-9) + xi)) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    };
+    geodataTerrain.lakes.forEach((lk) => {
+      if (!Array.isArray(lk.points) || lk.points.length < 3) return;
+      let lx0 = Infinity;
+      let lx1 = -Infinity;
+      let lz0 = Infinity;
+      let lz1 = -Infinity;
+      lk.points.forEach(([x, z]) => {
+        if (x < lx0) lx0 = x;
+        if (x > lx1) lx1 = x;
+        if (z < lz0) lz0 = z;
+        if (z > lz1) lz1 = z;
+      });
+      const c0 = Math.max(0, Math.floor((lx0 - 12 - minX) / cellX));
+      const c1 = Math.min(cols - 1, Math.ceil((lx1 + 12 - minX) / cellX));
+      const r0 = Math.max(0, Math.floor((lz0 - 12 - minZ) / cellZ));
+      const r1 = Math.min(rows - 1, Math.ceil((lz1 + 12 - minZ) / cellZ));
+      for (let r = r0; r <= r1; r++) {
+        const wz = minZ + r * cellZ;
+        for (let c = c0; c <= c1; c++) {
+          const wx = minX + c * cellX;
+          if (ptInPoly(wx, wz, lk.points)) {
+            lakeBedMask[r * cols + c] = 1.0;
+          }
+        }
+      }
+    });
+  }
 
   const gs = config.gaensbuehlSlope;
   const wh = config.wilhelmshoehe;
@@ -56,21 +100,9 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
     const rSq = nx * nx + nz * nz;
     if (rSq < 1) {
       const dome = Math.pow(1 - rSq, 1.5);
-      // Leicht abgeflachtes Gipfelplateau für Pavillon + Wendeschleife
       const plateau = rSq < 0.045 ? (1 - (0.045 - rSq) * 1.4) : 1.0;
       const ridge = 1 + 0.08 * Math.sin(nx * 2.8) * Math.cos(nz * 2.1);
       h += Math.max(0, wh.height * dome * plateau * ridge);
-    }
-
-    // 3. Eingeschnittenes Stadtbach-Bachbett entlang der Unteren Grabenstraße
-    if (typeof stadtbachDistFn === 'function') {
-      const dEdge = stadtbachDistFn(x, z); // < 0 innerhalb Bach, > 0 außerhalb
-      const bankSlopeWidth = 7.0;
-      if (dEdge < bankSlopeWidth) {
-        // Klares 3D-Bachbett (-2.45 m tief) mit sichtbarer, sanft befahrbarer Uferböschung
-        const t = 1 - smoothstep(-1.0, bankSlopeWidth, dEdge);
-        h -= 2.45 * t;
-      }
     }
 
     return h;
@@ -123,10 +155,22 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
       for (let c = 0; c < cols; c++) {
         const idx = r * cols + c;
         const h = heights[idx];
+        const rc = riverCarve[idx];
+        const lbm = lakeBedMask[idx];
         pos.setY(idx, h);
 
-        if (h < (geodataTerrain ? -2.2 : -0.15)) {
-          // Gruben & eingeschnittenes Bachbett: sandig-steinige Böschungsfarbe
+        if (lbm > 0.05) {
+          // Eingemodelliertes Seebecken (Stadtweiher, Repsweiher, Ochsenweiher, Krahofweiher)
+          cTmp.copy(cPitSoil).lerp(cDeepBed, 0.45 * lbm);
+        } else if (rc < -0.15) {
+          // Dynamisch eingeschnittenes Bachbett: sandig-steiniges Ufer & Bett
+          const t = Math.min(1, Math.abs(rc) / 1.9);
+          cTmp.copy(cGrass).lerp(cPitSoil, Math.min(1, t * 1.05));
+          if (rc < -1.8) {
+            cTmp.lerp(cDeepBed, Math.min(1, (-rc - 1.8) / 2.2));
+          }
+        } else if (h < (geodataTerrain ? -2.2 : -0.15)) {
+          // Manuelle Gruben: sandig-steinige Böschungsfarbe
           const baseThr = geodataTerrain ? -2.2 : -0.15;
           const t = Math.min(1, Math.abs(h - baseThr) / 2.6);
           cTmp.copy(cGrass).lerp(cPitSoil, Math.min(1, t * 0.95));
@@ -153,7 +197,49 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
     geo.computeVertexNormals();
   }
 
-  syncGeometryFromHeights();
+  /**
+   * Schneidet alle aktiven Bachläufe (Eschach, Stadtbach, eigene Bäche) live & reversibel
+   * als sanftes 3D-Bachbett ins Terrain ein. Beim Verschieben oder Löschen eines Bachs
+   * heilt das alte Bett automatisch wieder auf die ursprüngliche Geländehöhe zurück!
+   */
+  function updateRiverCarve(sampleBachFn) {
+    if (typeof sampleBachFn !== 'function') return;
+    const bankSlopeWidth = 6.2;
+    const rbX = -56.2;
+    const rbZ = -186.0;
+
+    for (let r = 0; r < rows; r++) {
+      const wz = minZ + r * cellZ;
+      for (let c = 0; c < cols; c++) {
+        const wx = minX + c * cellX;
+        const idx = r * cols + c;
+
+        const uncarved = heights[idx] - riverCarve[idx];
+
+        let newCarve = 0;
+        const skipRoundabout = Boolean(geodataTerrain) && Math.hypot(wx - rbX, wz - rbZ) < 16.5;
+        if (!skipRoundabout) {
+          const info = sampleBachFn(wx, wz);
+          const dEdge = typeof info === 'number' ? info : (info ? info.dist : Infinity);
+          const depth = typeof info === 'number' ? 2.25 : (info && typeof info.depth === 'number' ? info.depth : 2.15);
+          if (dEdge < bankSlopeWidth) {
+            const t = 1 - smoothstep(-1.0, bankSlopeWidth, dEdge);
+            newCarve = -depth * t;
+          }
+        }
+
+        riverCarve[idx] = newCarve;
+        heights[idx] = uncarved + newCarve;
+      }
+    }
+    syncGeometryFromHeights();
+  }
+
+  if (typeof stadtbachDistFn === 'function') {
+    updateRiverCarve(stadtbachDistFn);
+  } else {
+    syncGeometryFromHeights();
+  }
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -176,7 +262,7 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
   });
   const outerGroup = new THREE.Group();
   outerGroup.name = 'Leutkirch_OuterGround';
-  const skirtW = 700;
+  const skirtW = geodataTerrain && geodataTerrain.sizeX > 1500 ? 1500 : 700;
   const fullSpan = SIZE_X + skirtW * 2;
   const strips = [
     // Nord- & Süd-Streifen
@@ -305,17 +391,20 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
   }
 
   function resetTerrain() {
-    heights.set(baseHeights);
+    for (let i = 0; i < heights.length; i++) {
+      heights[i] = baseHeights[i] + riverCarve[i];
+    }
     syncGeometryFromHeights();
   }
 
   /**
-   * Kompakter Sparse-Export aller manuell geänderten Terrain-Zellen für map-objects.json.
+   * Kompakter Sparse-Export aller manuell geänderten Terrain-Zellen für map-objects.json
+   * (ohne dynamisches Bachbett, damit Bäche separat verschiebbar bleiben).
    */
   function serializeDeltas() {
     const deltas = [];
     for (let i = 0; i < heights.length; i++) {
-      const diff = heights[i] - baseHeights[i];
+      const diff = (heights[i] - riverCarve[i]) - baseHeights[i];
       if (Math.abs(diff) > 0.03) {
         deltas.push([i, Number(diff.toFixed(2))]);
       }
@@ -324,14 +413,16 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
   }
 
   function loadDeltas(deltas) {
-    heights.set(baseHeights);
+    for (let i = 0; i < heights.length; i++) {
+      heights[i] = baseHeights[i] + riverCarve[i];
+    }
     if (Array.isArray(deltas)) {
       for (let i = 0; i < deltas.length; i++) {
         const entry = deltas[i];
         if (Array.isArray(entry) && typeof entry[0] === 'number' && typeof entry[1] === 'number') {
           const idx = entry[0];
           if (idx >= 0 && idx < heights.length) {
-            heights[idx] = THREE.MathUtils.clamp(baseHeights[idx] + entry[1], -18, 95);
+            heights[idx] = THREE.MathUtils.clamp(baseHeights[idx] + entry[1] + riverCarve[idx], -18, 95);
           }
         }
       }
@@ -345,6 +436,7 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
     getHeight,
     getNormal,
     applyBrush,
+    updateRiverCarve,
     resetTerrain,
     serializeDeltas,
     loadDeltas

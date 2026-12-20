@@ -154,99 +154,147 @@ export function buildRoadNetwork(config) {
   });
 
   function createDefaultRoadDefs() {
+    const list = [];
     if (Array.isArray(config.geodataRoads) && config.geodataRoads.length > 0) {
-      return config.geodataRoads.map((rd, idx) => ({
-        id: rd.id,
-        name: rd.name,
-        closed: Boolean(rd.closed),
-        width: rd.width,
-        yOffset: rd.kind === 'main' ? 0.24 : (rd.kind === 'mountain' ? 0.28 : 0.20 + (idx % 3) * 0.008),
-        segments: rd.closed ? 180 : Math.max(48, rd.points.length * 18),
-        polyLevel: rd.kind === 'main' ? 'ring' : (rd.kind === 'inner' ? 'markt' : 'inner'),
-        isCore: true,
-        points: rd.points.map(([x, z]) => [x, z])
-      }));
+      config.geodataRoads.forEach((rd, idx) => {
+        list.push({
+          id: rd.id,
+          name: rd.name,
+          closed: Boolean(rd.closed),
+          width: rd.width,
+          yOffset: rd.kind === 'main' ? 0.18 : (rd.kind === 'mountain' ? 0.21 : 0.16 + (idx % 3) * 0.005),
+          segments: rd.closed ? 220 : Math.max(72, rd.points.length * 24),
+          polyLevel: rd.kind === 'main' ? 'ring' : (rd.kind === 'inner' ? 'markt' : 'inner'),
+          isCore: true,
+          isWater: false,
+          points: rd.points.map(([x, z]) => [x, z])
+        });
+      });
+    } else {
+      const innerW = config.innerRoadWidth || 9.8;
+      list.push(
+        {
+          id: 'ring',
+          name: 'Altstadt-Ring (Untere Grabenstr.)',
+          closed: true,
+          width: config.roadWidth,
+          yOffset: 0.11,
+          segments: 180,
+          polyLevel: 'ring',
+          isCore: true,
+          isWater: false,
+          points: config.roads.ringPoints.map(([x, z]) => [x, z])
+        },
+        {
+          id: 'marktstrasse',
+          name: 'Marktstraße (Hauptachse)',
+          closed: false,
+          width: Number((config.roadWidth * 0.96).toFixed(2)),
+          yOffset: 0.085,
+          segments: 80,
+          polyLevel: 'markt',
+          isCore: true,
+          isWater: false,
+          points: config.roads.marktstrassePoints.map(([x, z]) => [x, z])
+        },
+        {
+          id: 'kornhausBach',
+          name: 'Bach- / Kornhausstraße',
+          closed: false,
+          width: innerW,
+          yOffset: 0.068,
+          segments: 72,
+          polyLevel: 'inner',
+          isCore: true,
+          isWater: false,
+          points: config.roads.kornhausBachPoints.map(([x, z]) => [x, z])
+        },
+        {
+          id: 'autokinoSpur',
+          name: 'Autokino-Abzweiger',
+          closed: false,
+          width: config.spurRoadWidth,
+          yOffset: 0.062,
+          segments: 36,
+          polyLevel: 'inner',
+          isCore: true,
+          isWater: false,
+          points: config.roads.autokinoSpurPoints.map(([x, z]) => [x, z])
+        },
+        {
+          id: 'wilhelmshoehe',
+          name: 'Wilhelmshöhe-Bergstraße',
+          closed: false,
+          width: 8.8,
+          yOffset: 0.14,
+          segments: 96,
+          polyLevel: 'inner',
+          isCore: true,
+          isWater: false,
+          points: (config.roads.wilhelmshoeheRoadPoints || [[18, -134], [44, -225], [84, -206]]).map(([x, z]) => [x, z])
+        }
+      );
     }
 
-    const innerW = config.innerRoadWidth || 9.8;
-    return [
-      {
-        id: 'ring',
-        name: 'Altstadt-Ring (Untere Grabenstr.)',
-        closed: true,
-        width: config.roadWidth,
-        yOffset: 0.11,
-        segments: 180,
-        polyLevel: 'ring',
-        isCore: true,
-        points: config.roads.ringPoints.map(([x, z]) => [x, z])
-      },
-      {
-        id: 'marktstrasse',
-        name: 'Marktstraße (Hauptachse)',
+    // Ausgewählte DTK10-Fließgewässer (komplette Eschach + Stadtweiher-Abfluss) als live editierbare Wasser-Splines!
+    if (Array.isArray(config.geodataStreams) && config.geodataStreams.length > 0) {
+      config.geodataStreams.forEach((st) => {
+        if (!st || !Array.isArray(st.points) || st.points.length < 2) return;
+        list.push({
+          id: st.id,
+          name: st.name || st.id,
+          closed: false,
+          width: typeof st.width === 'number' ? st.width : 5.2,
+          carveDepth: typeof st.carveDepth === 'number' ? st.carveDepth : 2.15,
+          yOffset: 0.68,
+          segments: Math.max(80, st.points.length * 10),
+          polyLevel: 'water',
+          isCore: true,
+          isWater: true,
+          points: st.points.map(([x, z]) => [x, z])
+        });
+      });
+    } else if (config.stadtbach && Array.isArray(config.stadtbach.points) && config.stadtbach.points.length >= 2) {
+      list.push({
+        id: 'stadtbach',
+        name: '💧 Eschach / Stadtbach',
         closed: false,
-        width: Number((config.roadWidth * 0.96).toFixed(2)),
-        yOffset: 0.085,
-        segments: 80,
-        polyLevel: 'markt',
-        isCore: true,
-        points: config.roads.marktstrassePoints.map(([x, z]) => [x, z])
-      },
-      {
-        id: 'kornhausBach',
-        name: 'Bach- / Kornhausstraße',
-        closed: false,
-        width: innerW,
-        yOffset: 0.068,
-        segments: 72,
-        polyLevel: 'inner',
-        isCore: true,
-        points: config.roads.kornhausBachPoints.map(([x, z]) => [x, z])
-      },
-      {
-        id: 'autokinoSpur',
-        name: 'Autokino-Abzweiger',
-        closed: false,
-        width: config.spurRoadWidth,
-        yOffset: 0.062,
-        segments: 36,
-        polyLevel: 'inner',
-        isCore: true,
-        points: config.roads.autokinoSpurPoints.map(([x, z]) => [x, z])
-      },
-      {
-        id: 'wilhelmshoehe',
-        name: 'Wilhelmshöhe-Bergstraße',
-        closed: false,
-        width: 8.8,
-        yOffset: 0.14,
+        width: config.stadtbach.width || 5.5,
+        carveDepth: 2.15,
+        yOffset: 0.68,
         segments: 96,
-        polyLevel: 'inner',
+        polyLevel: 'water',
         isCore: true,
-        points: (config.roads.wilhelmshoeheRoadPoints || [[18, -134], [44, -225], [84, -206]]).map(([x, z]) => [x, z])
-      }
-    ];
+        isWater: true,
+        points: config.stadtbach.points.map(([x, z]) => [x, z])
+      });
+    }
+    return list;
   }
 
   let roadDefs = createDefaultRoadDefs();
   let curvesById = {};
   let roadSegments = [];
+  let bachSegments = [];
+  let bachBBox = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
   let customCounter = 1;
+  let customStreamCounter = 1;
   let terrainHeightFn = null;
 
-  let waterMesh = null;
   const bridgesContainer = new THREE.Group();
   bridgesContainer.name = 'Stadtbach_Bridges';
   group.add(bridgesContainer);
 
-  const stadtbachCurve = new THREE.CatmullRomCurve3(toVec3(config.stadtbach.points), false, 'centripetal', 0.5);
   const waterMat = new THREE.MeshStandardMaterial({
     color: config.colors.stadtbachWater,
     roughness: 0.28,
     metalness: 0.14,
     transparent: true,
-    opacity: 0.68,
-    depthWrite: false
+    opacity: 0.72,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
   });
   const bridgeMat = new THREE.MeshStandardMaterial({
     color: '#A67C52',
@@ -260,41 +308,24 @@ export function buildRoadNetwork(config) {
   });
 
   function rebuildStadtbach() {
-    if (waterMesh) {
-      group.remove(waterMesh);
-      waterMesh.geometry.dispose();
-      waterMesh = null;
-    }
     while (bridgesContainer.children.length > 0) {
       bridgesContainer.remove(bridgesContainer.children[0]);
     }
+    const bachCurve = curvesById.stadtbach;
+    const bachDef = roadDefs.find((d) => d.id === 'stadtbach');
+    if (!bachCurve || !bachDef) return;
 
-    const useTerrainWater = Boolean(config.useGeodataMode && terrainHeightFn);
-    const waterGeo = buildRibbonGeometry(
-      stadtbachCurve,
-      config.stadtbach.width + 2.2,
-      84,
-      false,
-      20,
-      useTerrainWater ? terrainHeightFn : null,
-      useTerrainWater ? 0.65 : 0
-    );
-    waterMesh = new THREE.Mesh(waterGeo, waterMat);
-    waterMesh.position.y = useTerrainWater ? 0 : -1.65;
-    waterMesh.receiveShadow = true;
-    waterMesh.name = 'Stadtbach_Water';
-    group.add(waterMesh);
-
-    [0.34, 0.7].forEach((t) => {
-      const p = stadtbachCurve.getPointAt(t);
-      const tan = stadtbachCurve.getTangentAt(t);
+    const useTerrainWater = Boolean(terrainHeightFn);
+    [0.38, 0.72].forEach((t) => {
+      const p = bachCurve.getPointAt(t);
+      const tan = bachCurve.getTangentAt(t);
       const angle = Math.atan2(tan.x, tan.z);
-      const baseH = useTerrainWater ? terrainHeightFn(p.x, p.z) + 2.1 : 0;
+      const baseH = useTerrainWater ? terrainHeightFn(p.x, p.z) + (bachDef.carveDepth || 2.15) : 0;
       const bGroup = new THREE.Group();
       bGroup.position.set(p.x, baseH, p.z);
       bGroup.rotation.y = angle;
 
-      const spanW = config.stadtbach.width + 9.0;
+      const spanW = bachDef.width + 8.5;
       const deck = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.32, 3.6), bridgeMat);
       deck.position.y = 0.85;
       deck.castShadow = true;
@@ -339,11 +370,41 @@ export function buildRoadNetwork(config) {
     disposeRoadsContainer();
     curvesById = {};
     roadSegments = [];
+    bachSegments = [];
+    bachBBox = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
 
     roadDefs.forEach((def, idx) => {
       if (!def.points || def.points.length < (def.closed ? 3 : 2)) return;
       const curve = new THREE.CatmullRomCurve3(toVec3(def.points), Boolean(def.closed), 'centripetal', 0.5);
       curvesById[def.id] = curve;
+
+      if (def.isWater) {
+        const segCount = Math.min(340, Math.max(64, def.points.length * 8));
+        const waterLift = terrainHeightFn ? 0.72 : -1.65;
+        const geo = buildRibbonGeometry(curve, def.width + 2.0, segCount, false, 20, terrainHeightFn, waterLift);
+        const mesh = new THREE.Mesh(geo, waterMat);
+        mesh.receiveShadow = true;
+        mesh.name = `Stream_${def.id}`;
+        roadsContainer.add(mesh);
+
+        const sampleCount = Math.min(260, Math.max(48, def.points.length * 6));
+        const segs = sampleCurveSegments(curve, (def.width + 1.8) / 2, sampleCount, false);
+        const depth = typeof def.carveDepth === 'number' ? def.carveDepth : 2.15;
+        segs.forEach((s) => {
+          s.depth = depth;
+          bachSegments.push(s);
+          const pad = s.halfWidth + 10.0;
+          const sMinX = Math.min(s.ax, s.bx) - pad;
+          const sMaxX = Math.max(s.ax, s.bx) + pad;
+          const sMinZ = Math.min(s.az, s.bz) - pad;
+          const sMaxZ = Math.max(s.az, s.bz) + pad;
+          if (sMinX < bachBBox.minX) bachBBox.minX = sMinX;
+          if (sMaxX > bachBBox.maxX) bachBBox.maxX = sMaxX;
+          if (sMinZ < bachBBox.minZ) bachBBox.minZ = sMinZ;
+          if (sMaxZ > bachBBox.maxZ) bachBBox.maxZ = sMaxZ;
+        });
+        return;
+      }
 
       const segCount = def.segments || Math.max(48, def.points.length * 16);
       const yLift = def.yOffset !== undefined ? def.yOffset : 0.09 + (idx % 4) * 0.008;
@@ -356,7 +417,12 @@ export function buildRoadNetwork(config) {
       roadsContainer.add(mesh);
 
       const sampleCount = def.closed ? 136 : Math.max(32, def.points.length * 12);
-      roadSegments.push(...sampleCurveSegments(curve, def.width / 2, sampleCount, Boolean(def.closed)));
+      const rSegs = sampleCurveSegments(curve, def.width / 2, sampleCount, Boolean(def.closed));
+      const surfaceLift = yLift + 0.02;
+      for (let si = 0; si < rSegs.length; si++) {
+        rSegs[si].surfaceLift = surfaceLift;
+        roadSegments.push(rSegs[si]);
+      }
 
       // Saubere runde Asphalt-Einmündung an flachen Anschlussstellen (Start/Ende)
       if (!def.closed) {
@@ -366,11 +432,10 @@ export function buildRoadNetwork(config) {
           const baseH = terrainHeightFn ? terrainHeightFn(pt[0], pt[1]) : 0;
           const slopeX = terrainHeightFn ? Math.abs(terrainHeightFn(pt[0] + 3, pt[1]) - terrainHeightFn(pt[0] - 3, pt[1])) : 0;
           const slopeZ = terrainHeightFn ? Math.abs(terrainHeightFn(pt[0], pt[1] + 3) - terrainHeightFn(pt[0], pt[1] - 3)) : 0;
-          // Nur auf weitgehend flachen Kreuzungen eine flache Scheibe setzen (am Berghang keine steife Platte)
           if (slopeX < 0.45 && slopeZ < 0.45) {
             const disc = new THREE.Mesh(new THREE.CircleGeometry(def.width * 0.62, 20), junctionAsphaltMat);
             disc.rotation.x = -Math.PI / 2;
-            disc.position.set(pt[0], baseH + 0.138, pt[1]);
+            disc.position.set(pt[0], baseH + 0.186, pt[1]);
             disc.receiveShadow = true;
             disc.name = `Road_Junction_${def.id}_${eIdx}`;
             roadsContainer.add(disc);
@@ -378,13 +443,12 @@ export function buildRoadNetwork(config) {
         });
       }
     });
+
+    rebuildStadtbach();
   }
 
   // Initialer Aufbau (ohne Terrain; wird nach Terrain-Erstellung sofort neu gedrapt)
   rebuild();
-  rebuildStadtbach();
-
-  const bachSegments = sampleCurveSegments(stadtbachCurve, (config.stadtbach.width + 2.4) / 2, 60);
 
   // =========================================================================
   // HILFSFUNKTIONEN FÜR DEN STRASSENBAU-EDITOR
@@ -404,14 +468,39 @@ export function buildRoadNetwork(config) {
       name: `Eigene Straße #${customCounter - 1}`,
       closed: false,
       width: 9.5,
-      yOffset: 0.078,
+      yOffset: 0.21,
       segments: 56,
       polyLevel: 'inner',
       isCore: false,
+      isWater: false,
       points: [
         [Number((centerX - 24).toFixed(1)), Number(centerZ.toFixed(1))],
         [Number(centerX.toFixed(1)), Number(centerZ.toFixed(1))],
         [Number((centerX + 24).toFixed(1)), Number(centerZ.toFixed(1))]
+      ]
+    };
+    roadDefs.push(def);
+    rebuild();
+    return def;
+  }
+
+  function addCustomStream(centerX, centerZ) {
+    const id = `custom_stream_${customStreamCounter++}`;
+    const def = {
+      id,
+      name: `💧 Eigener Bach #${customStreamCounter - 1}`,
+      closed: false,
+      width: 5.2,
+      carveDepth: 2.15,
+      yOffset: 0.68,
+      segments: 64,
+      polyLevel: 'water',
+      isCore: false,
+      isWater: true,
+      points: [
+        [Number((centerX - 28).toFixed(1)), Number(centerZ.toFixed(1))],
+        [Number(centerX.toFixed(1)), Number((centerZ + 6).toFixed(1))],
+        [Number((centerX + 28).toFixed(1)), Number(centerZ.toFixed(1))]
       ]
     };
     roadDefs.push(def);
@@ -478,6 +567,7 @@ export function buildRoadNetwork(config) {
   function resetRoadsToDefault() {
     roadDefs = createDefaultRoadDefs();
     customCounter = 1;
+    customStreamCounter = 1;
     rebuild();
   }
 
@@ -488,6 +578,8 @@ export function buildRoadNetwork(config) {
       closed: Boolean(d.closed),
       width: Number(d.width.toFixed(2)),
       isCore: Boolean(d.isCore),
+      isWater: Boolean(d.isWater),
+      carveDepth: d.isWater ? Number((d.carveDepth || 2.15).toFixed(2)) : undefined,
       points: d.points.map(([x, z]) => [Number(x.toFixed(2)), Number(z.toFixed(2))])
     }));
   }
@@ -502,22 +594,42 @@ export function buildRoadNetwork(config) {
         .map(([x, z]) => [x, z]);
       if (pts.length < (item.closed ? 3 : 2)) return;
 
-      const isRing = item.id === 'ring';
+      const isWater = Boolean(item.isWater || item.id === 'stadtbach' || item.id.startsWith('custom_stream_'));
+      const isRing = item.id === 'ring' || item.id === 'altstadtring';
       const isMarkt = item.id === 'marktstrasse';
+      const isMtn = item.id === 'wilhelmshoehe';
       next.push({
         id: item.id,
         name: item.name || item.id,
-        closed: Boolean(item.closed),
-        width: typeof item.width === 'number' ? item.width : 10,
-        yOffset: isRing ? 0.11 : (isMarkt ? 0.085 : 0.068 + (idx % 3) * 0.004),
-        segments: isRing ? 180 : Math.max(48, pts.length * 12),
-        polyLevel: isRing ? 'ring' : (isMarkt ? 'markt' : 'inner'),
+        closed: isWater ? false : Boolean(item.closed),
+        width: typeof item.width === 'number' ? item.width : (isWater ? 5.2 : 10),
+        carveDepth: isWater ? (typeof item.carveDepth === 'number' ? item.carveDepth : 2.15) : undefined,
+        yOffset: isWater ? 0.68 : (isMtn ? 0.21 : (isRing ? 0.18 : 0.16 + (idx % 3) * 0.005)),
+        segments: isRing ? 220 : Math.max(72, pts.length * 24),
+        polyLevel: isWater ? 'water' : (isRing ? 'ring' : (isMarkt ? 'markt' : 'inner')),
         isCore: Boolean(item.isCore),
+        isWater,
         points: pts
       });
     });
 
     if (next.length === 0) return false;
+    // Falls ein älteres JSON ohne Stadtbach geladen wird, Standard-Stadtbach behalten
+    if (!next.some((d) => d.isWater) && config.stadtbach && Array.isArray(config.stadtbach.points)) {
+      next.push({
+        id: 'stadtbach',
+        name: '💧 Eschach / Stadtbach',
+        closed: false,
+        width: config.stadtbach.width || 5.5,
+        carveDepth: 2.15,
+        yOffset: 0.68,
+        segments: 96,
+        polyLevel: 'water',
+        isCore: true,
+        isWater: true,
+        points: config.stadtbach.points.map(([x, z]) => [x, z])
+      });
+    }
     roadDefs = next;
     rebuild();
     return true;
@@ -533,39 +645,73 @@ export function buildRoadNetwork(config) {
     return minEdgeDist;
   }
 
+  function getRoadLiftAt(x, z) {
+    let maxLift = 0;
+    for (let i = 0; i < roadSegments.length; i++) {
+      const s = roadSegments[i];
+      const d = Math.sqrt(pointToSegmentDistSq(x, z, s.ax, s.az, s.bx, s.bz)) - s.halfWidth;
+      if (d < 1.35) {
+        const t = d <= 0.2 ? 1 : Math.max(0, 1 - (d - 0.2) / 1.15);
+        const lift = (typeof s.surfaceLift === 'number' ? s.surfaceLift : 0.20) * t;
+        if (lift > maxLift) maxLift = lift;
+      }
+    }
+    return maxLift;
+  }
+
   function isOnRoad(x, z, extraMargin = 0) {
     return distanceToRoadEdge(x, z) <= extraMargin;
   }
 
-  function distanceToBachEdge(x, z) {
+  function sampleBachCarve(x, z) {
+    if (
+      bachSegments.length === 0 ||
+      x < bachBBox.minX ||
+      x > bachBBox.maxX ||
+      z < bachBBox.minZ ||
+      z > bachBBox.maxZ
+    ) {
+      return { dist: Infinity, depth: 2.15 };
+    }
     let minEdgeDist = Infinity;
+    let bestDepth = 2.15;
     for (let i = 0; i < bachSegments.length; i++) {
       const s = bachSegments[i];
       const d = Math.sqrt(pointToSegmentDistSq(x, z, s.ax, s.az, s.bx, s.bz)) - s.halfWidth;
-      if (d < minEdgeDist) minEdgeDist = d;
+      if (d < minEdgeDist) {
+        minEdgeDist = d;
+        bestDepth = typeof s.depth === 'number' ? s.depth : 2.15;
+      }
     }
-    return minEdgeDist;
+    return { dist: minEdgeDist, depth: bestDepth };
+  }
+
+  function distanceToBachEdge(x, z) {
+    return sampleBachCarve(x, z).dist;
   }
 
   return {
     group,
     get ringCurve() {
-      return curvesById.ring;
+      return curvesById.ring || curvesById.altstadtring;
     },
     get marktstrasseCurve() {
       return curvesById.marktstrasse;
     },
     get kornhausBachCurve() {
-      return curvesById.kornhausBach;
+      return curvesById.kornhausBach || curvesById.kornhaus_bach;
     },
     get autokinoSpurCurve() {
       return curvesById.autokinoSpur;
     },
-    stadtbachCurve,
+    get stadtbachCurve() {
+      return curvesById.stadtbach;
+    },
     getCurveById: (id) => curvesById[id] || null,
     getRoadDefs,
     getRoadDef,
     addCustomRoad,
+    addCustomStream,
     removeCustomRoad,
     insertRoadPoint,
     removeRoadPoint,
@@ -575,7 +721,9 @@ export function buildRoadNetwork(config) {
     setHeightSampler,
     rebuild,
     distanceToRoadEdge,
+    getRoadLiftAt,
     isOnRoad,
-    distanceToBachEdge
+    distanceToBachEdge,
+    sampleBachCarve
   };
 }

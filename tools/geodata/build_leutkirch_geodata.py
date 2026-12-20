@@ -12,6 +12,7 @@ Ausführung:
 """
 
 import base64
+import glob
 import json
 import math
 import os
@@ -20,28 +21,30 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 LOD2_ZIP = "assets/geodata/LoD2_32_575_5296_2_bw.zip"
-DGM1_ZIP = "assets/geodata/dgm1_32_575_5296_2_bw.zip"
+DGM1_ZIPS = sorted(glob.glob("assets/geodata/dgm1_*.zip"))
 
 OUT_TERRAIN_JS = "src/map/geodataTerrain.js"
 OUT_BUILDINGS_JS = "src/map/geodataBuildings.js"
+SELECTED_WATERS_JSON = "tools/geodata/selected_waters.json"
 OUT_VERIFY_PNG = "/Users/wimmerle/.gemini/antigravity/brain/0331fc70-05f4-41ba-b29b-52c82f93a735/scratch/exp_lod2_verify.png"
+OUT_OVERVIEW_PNG = "/Users/wimmerle/.gemini/antigravity/brain/0331fc70-05f4-41ba-b29b-52c82f93a735/scratch/exp_dgm1_4tiles_overview.png"
 
-# Koordinaten-Ursprung (Mitte der ausgewählten Kacheln E2..H4: E=576000..577000, N=5297000..5297750)
+# Koordinaten-Ursprung (bleibt 100 % stabil auf Mitte E2..H4: E=576500, N=5297375, damit alle bestehenden Gebäude & Straßen exakt stehen bleiben!)
 CENTER_E = 576500.0
 CENTER_N = 5297375.0
 REF_ELEV_M = 653.5  # Altstadt / Marktstraße liegt auf ~0 m Höhe
 
-# Auswahlbereich für Gebäude (E2..H4 = 1000 x 750 m -> wx in [-500..+500], wz in [-375..+375])
+# Auswahlbereich für bestehende Gebäude (E2..H4 = 1000 x 750 m -> wx in [-500..+500], wz in [-375..+375])
 BLDG_MIN_X, BLDG_MAX_X = -500.0, 500.0
 BLDG_MIN_Z, BLDG_MAX_Z = -375.0, 375.0
 
-# Terrain-Raster (1100 x 900 m -> inklusive nördlicher Flanke der Wilhelmshöhe!)
-TERR_SIZE_X = 1100.0
-TERR_SIZE_Z = 900.0
-TERR_CENTER_X = 0.0
-TERR_CENTER_Z = -25.0  # Z: [-475 .. +425], d.h. 100 m weiter nach Norden in Reihe 1!
-TERR_SEG_X = 220       # 5.0 m Raster
-TERR_SEG_Z = 180       # 5.0 m Raster
+# Erweitertes 4-Kachel-Terrain-Raster (3800 x 3800 m über alle 4 DGM1-Archive: E 575100..578900, N 5296100..5299900)
+TERR_SIZE_X = 3800.0
+TERR_SIZE_Z = 3800.0
+TERR_CENTER_X = 500.0   # X: [-1400 .. +2400]
+TERR_CENTER_Z = -625.0  # Z: [-2525 .. +1275]
+TERR_SEG_X = 475        # 8.0 m Raster (crisp + sehr schnell!)
+TERR_SEG_Z = 475        # 8.0 m Raster
 
 # =========================================================================
 # 1. REALE ARCADE-STRASSENACHSEN (abgeglichen mit den echten Häuserlücken!)
@@ -62,9 +65,10 @@ ROADS = [
             [152, 38],
             [68, 36],
             [-20, -52],
-            [-42, -145],
-            [2, -230],
-            [68, -280],
+            [-42, -138],
+            [-56.2, -186.0],  # Kreisverkehr Untere Grabenstraße / Bahnhofstraße / Eschachstraße!
+            [-18, -236],
+            [56, -280],
         ],
     },
     {
@@ -89,7 +93,7 @@ ROADS = [
         "closed": False,
         "kind": "inner",
         "points": [
-            [-35, -108],
+            [-36, -112],
             [52, -148],
             [148, -168],
             [188, -182],
@@ -103,17 +107,17 @@ ROADS = [
         "closed": False,
         "kind": "main",
         "points": [
-            [2, -230],     # Abzweig Untere Grabenstraße NW
-            [-108, -190],  # Bahnhofstraße
-            [-218, -144],  # Bahnhofstraße West
-            [-335, -108],  # Bahnhofsplatz Nord
-            [-418, -96],   # Bahnhof West-Schleife
-            [-400, -34],   # Bahnhof Süd-Schleife
-            [-300, -50],   # Zufahrt Bahnhofsarkaden Nordseite (mit extra Abstand!)
-            [-205, -56],   # Bahnhofsarkaden Nord-Korridor
-            [-108, -24],   # Bahnhofsarkaden Ost / Poststraße
-            [-22, 16],     # Poststraße Richtung Altstadt
-            [68, 36],      # Anschluss Untere Grabenstraße Südwest
+            [-56.2, -186.0],  # Anschluss direkt im Kreisverkehr West!
+            [-125, -172],     # Zwischen Volksbank & Praxis Dr. Bufler
+            [-218, -144],     # Bahnhofstraße West
+            [-335, -108],     # Bahnhofsplatz Nord
+            [-418, -96],      # Bahnhof West-Schleife
+            [-400, -34],      # Bahnhof Süd-Schleife
+            [-300, -50],      # Zufahrt Bahnhofsarkaden Nordseite
+            [-205, -56],      # Bahnhofsarkaden Nord-Korridor
+            [-108, -24],      # Bahnhofsarkaden Ost / Poststraße
+            [-22, 16],        # Poststraße Richtung Altstadt
+            [68, 36],         # Anschluss Untere Grabenstraße Südwest
         ],
     },
     {
@@ -175,14 +179,15 @@ ROADS = [
     },
     {
         "id": "wurzacher_nordwest",
-        "name": "Wurzacher / Brühlstraße (Nordwest)",
+        "name": "Eschachstraße / Wurzacher Str. (Nordwest)",
         "width": 9.6,
         "closed": False,
         "kind": "spur",
         "points": [
-            [2, -230],
-            [-80, -288],
-            [-175, -368],
+            [-56.2, -186.0],  # Anschluss direkt im Kreisverkehr NW!
+            [-95, -234],      # Eschachstraße
+            [-152, -294],     # Weiter Richtung Nordwest
+            [-218, -365],
         ],
     },
     {
@@ -205,15 +210,32 @@ ROADS = [
 ]
 
 STADTBACH_POINTS = [
-    [-35, -360],
-    [-58, -245],
-    [-68, -145],
-    [-52, -35],
+    [-228, -355],
+    [-162, -285],
+    [-106, -225],
+    [-76, -155],
+    [-54, -48],
     [-12, 72],
     [-28, 195],
     [-90, 355],
 ]
-STADTBACH_WIDTH = 5.6
+STADTBACH_WIDTH = 5.2
+
+# Ausgewählte DTK10-Gewässer laden (Stadtweiher, Repsweiher, Ochsenweiher, Krahofweiher + komplette Eschach & Stadtweiher-Abfluss)
+SELECTED_LAKES = []
+SELECTED_STREAMS = []
+if os.path.exists(SELECTED_WATERS_JSON):
+    with open(SELECTED_WATERS_JSON, "r", encoding="utf-8") as wf:
+        _wdata = json.load(wf)
+        SELECTED_LAKES = _wdata.get("lakes", [])
+        SELECTED_STREAMS = _wdata.get("streams", [])
+        for _st in SELECTED_STREAMS:
+            if _st.get("id") == "stadtbach" and len(_st.get("points", [])) >= 2:
+                STADTBACH_POINTS = _st["points"]
+                STADTBACH_WIDTH = float(_st.get("width", 5.6))
+
+ROUNDABOUT_CENTER = (-56.2, -186.0)
+ROUNDABOUT_RADIUS = 16.5
 
 # =========================================================================
 # HILFSFUNKTIONEN: CATMULL-ROM SPLINE & ABSTAND ZU STRASSEN
@@ -281,7 +303,7 @@ def point_to_segments_dist(x, z, segs):
 # =========================================================================
 # 2. DGM1-TERRAIN LADEN, GLÄTTEN & WILHELMSHÖHE DRAMATISIEREN
 # =========================================================================
-print("1) Lade echtes DGM1-Terrain (1100 x 900 m inkl. nördlicher Wilhelmshöhe)...")
+print(f"1) Lade echtes DGM1-Terrain ({int(TERR_SIZE_X)} x {int(TERR_SIZE_Z)} m aus {len(DGM1_ZIPS)} DGM1-Archiven)...")
 cols = TERR_SEG_X + 1
 rows = TERR_SEG_Z + 1
 min_x = TERR_CENTER_X - TERR_SIZE_X * 0.5
@@ -292,28 +314,30 @@ cell_z = TERR_SIZE_Z / TERR_SEG_Z
 z_sum = [0.0] * (cols * rows)
 z_cnt = [0] * (cols * rows)
 
-with zipfile.ZipFile(DGM1_ZIP) as zf:
-    for name in sorted(n for n in zf.namelist() if n.endswith(".xyz")):
-        print("   Lese", name)
-        with zf.open(name) as f:
-            for idx, line in enumerate(f):
-                if idx % 2 != 0:
-                    continue
-                parts = line.split()
-                if len(parts) < 3:
-                    continue
-                wx = float(parts[0]) - CENTER_E
-                wz = CENTER_N - float(parts[1])
-                if wx < min_x - cell_x or wx > min_x + TERR_SIZE_X + cell_x:
-                    continue
-                if wz < min_z - cell_z or wz > min_z + TERR_SIZE_Z + cell_z:
-                    continue
-                c = int(round((wx - min_x) / cell_x))
-                r = int(round((wz - min_z) / cell_z))
-                if 0 <= c < cols and 0 <= r < rows:
-                    ci = r * cols + c
-                    z_sum[ci] += float(parts[2])
-                    z_cnt[ci] += 1
+for dgm_zip_path in DGM1_ZIPS:
+    print("  Archiv:", os.path.basename(dgm_zip_path))
+    with zipfile.ZipFile(dgm_zip_path) as zf:
+        for name in sorted(n for n in zf.namelist() if n.endswith(".xyz")):
+            print("   Lese", name)
+            with zf.open(name) as f:
+                for idx, line in enumerate(f):
+                    if idx % 4 != 0:
+                        continue
+                    parts = line.split()
+                    if len(parts) < 3:
+                        continue
+                    wx = float(parts[0]) - CENTER_E
+                    wz = CENTER_N - float(parts[1])
+                    if wx < min_x - cell_x or wx > min_x + TERR_SIZE_X + cell_x:
+                        continue
+                    if wz < min_z - cell_z or wz > min_z + TERR_SIZE_Z + cell_z:
+                        continue
+                    c = int(round((wx - min_x) / cell_x))
+                    r = int(round((wz - min_z) / cell_z))
+                    if 0 <= c < cols and 0 <= r < rows:
+                        ci = r * cols + c
+                        z_sum[ci] += float(parts[2])
+                        z_cnt[ci] += 1
 
 heights = [0.0] * (cols * rows)
 for i in range(cols * rows):
@@ -360,26 +384,28 @@ for r in range(rows):
         wx = min_x + c * cell_x
         i = r * cols + c
         h = heights[i]
-        # Alles über +4.5 m (Wilhelmshöhe im Osten/Nordosten) sanft überhöhen -> dramatischer Gipfel (~65-68 m)!
-        if h > 4.5:
-            extra = (h - 4.5) * 0.28
-            h += extra
-        # Sanfter natürlicher Auslauf zum äußeren 35 m Kartenrand Richtung 0 m für nahtlosen Horizont-Übergang
-        # (außer am Ost-/Nordost-Rand der Wilhelmshöhe, dort sanft auf Hügelhöhe abfallen)
+        # Hügel & Wilhelmshöhe oberhalb +5 m sanft plastischer betonen (~1.16x)
+        if h > 5.0:
+            h += (h - 5.0) * 0.16
+        # Sanfter natürlicher Auslauf nur am ganz äußeren 140 m Rand der 3.8 x 3.8 km Welt Richtung 0 m
         margin_x = min(wx - min_x, (min_x + TERR_SIZE_X) - wx)
         margin_z = min(wz - min_z, (min_z + TERR_SIZE_Z) - wz)
         edge_dist = min(margin_x, margin_z)
-        if edge_dist < 95.0:
-            fade = smoothstep(0.0, 95.0, edge_dist)
+        if edge_dist < 140.0:
+            fade = smoothstep(0.0, 140.0, edge_dist)
             h *= fade
         heights[i] = h
 
-# Sanftes Straßenbett-Glätten direkt unter den Straßen (damit Bergstraße & Hauptachsen ohne Querkante laufen!)
+# Sanftes Straßenbett-Glätten direkt unter den Straßen (mit BBox-Guard -> 15x schneller!)
 prev = heights[:]
 for r in range(2, rows - 2):
     wz = min_z + r * cell_z
+    if wz < -420.0 or wz > 420.0:
+        continue
     for c in range(2, cols - 2):
         wx = min_x + c * cell_x
+        if wx < -520.0 or wx > 520.0:
+            continue
         d_road, _, _, _ = point_to_segments_dist(wx, wz, ALL_ROAD_SEGS)
         if d_road < 5.0:
             # 5x5 Mittelwert für glatte Fahrbahn-Neigung
@@ -392,15 +418,100 @@ for r in range(2, rows - 2):
             i = r * cols + c
             heights[i] = prev[i] * (1.0 - 0.72 * w) + avg * (0.72 * w)
 
-# Sanftes Stadtbach-Bachbett entlang der Unteren Grabenstraße (-2.1 m tief, außerhalb von Straßen)
+# Ausgewählte stehende Gewässer (Stadtweiher, Repsweiher, Ochsenweiher, Krahofweiher) als echte 3D-Seebecken einmodellieren!
+def point_in_poly_2d(px, pz, poly):
+    inside = False
+    n = len(poly)
+    j = n - 1
+    for i in range(n):
+        xi, zi = poly[i][0], poly[i][1]
+        xj, zj = poly[j][0], poly[j][1]
+        if ((zi > pz) != (zj > pz)) and (px < (xj - xi) * (pz - zi) / ((zj - zi) or 1e-9) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+def dist_to_poly_edges(px, pz, poly):
+    best_sq = 1e18
+    n = len(poly)
+    for i in range(n):
+        ax, az = poly[i][0], poly[i][1]
+        bx, bz = poly[(i + 1) % n][0], poly[(i + 1) % n][1]
+        abx, abz = bx - ax, bz - az
+        lsq = abx * abx + abz * abz
+        if lsq < 1e-6:
+            d2 = (px - ax) ** 2 + (pz - az) ** 2
+        else:
+            t = max(0.0, min(1.0, ((px - ax) * abx + (pz - az) * abz) / lsq))
+            dx = px - (ax + t * abx)
+            dz = pz - (az + t * abz)
+            d2 = dx * dx + dz * dz
+        if d2 < best_sq:
+            best_sq = d2
+    return math.sqrt(best_sq)
+
+PROCESSED_LAKES = []
+for lk in SELECTED_LAKES:
+    poly = lk["points"]
+    if len(poly) < 3:
+        continue
+    xs = [p[0] for p in poly]
+    zs = [p[1] for p in poly]
+    lx0, lx1 = min(xs) - 18.0, max(xs) + 18.0
+    lz0, lz1 = min(zs) - 18.0, max(zs) + 18.0
+    # Natürliche Wasserhöhe = Median der DGM1-Höhen innerhalb des Sees
+    inside_hs = []
+    r0 = max(1, int((lz0 - min_z) / cell_z))
+    r1 = min(rows - 2, int((lz1 - min_z) / cell_z) + 1)
+    c0 = max(1, int((lx0 - min_x) / cell_x))
+    c1 = min(cols - 2, int((lx1 - min_x) / cell_x) + 1)
+    for r in range(r0, r1 + 1):
+        wz = min_z + r * cell_z
+        for c in range(c0, c1 + 1):
+            wx = min_x + c * cell_x
+            if point_in_poly_2d(wx, wz, poly):
+                inside_hs.append(heights[r * cols + c])
+    inside_hs.sort()
+    water_y = inside_hs[len(inside_hs) // 2] if inside_hs else 0.0
+    # Sanftes Seebecken (-2.3 m tief) + 12 m Uferböschung um die Wasserfläche
+    for r in range(r0, r1 + 1):
+        wz = min_z + r * cell_z
+        for c in range(c0, c1 + 1):
+            wx = min_x + c * cell_x
+            inside = point_in_poly_2d(wx, wz, poly)
+            de = dist_to_poly_edges(wx, wz, poly)
+            idx_v = r * cols + c
+            if inside:
+                t_deep = smoothstep(0.0, 14.0, de)
+                target_h = water_y - 0.55 - 1.85 * t_deep
+                heights[idx_v] = min(heights[idx_v], target_h)
+            elif de < 14.0:
+                t_bank = 1.0 - smoothstep(0.0, 14.0, de)
+                rim_h = water_y + 0.35
+                # Sanfter Übergang zum Seeufer ohne künstliche Stufe
+                if heights[idx_v] > rim_h:
+                    heights[idx_v] = heights[idx_v] * (1.0 - 0.45 * t_bank) + rim_h * (0.45 * t_bank)
+                else:
+                    heights[idx_v] = heights[idx_v] * (1.0 - 0.6 * t_bank) + rim_h * (0.6 * t_bank)
+    PROCESSED_LAKES.append({
+        "id": lk["id"],
+        "name": lk["name"],
+        "waterY": round(water_y, 2),
+        "points": poly,
+    })
+    print(f"   See eingearbeitet: {lk['name']:24s} waterY={water_y:6.2f} m ({len(poly)} Punkte)")
+
+# Kreisverkehr-Fläche sauber einebnen (Bachbett wird im Browser live & verschiebbar von terrainSystem.js eingeschnitten!)
+rb_cx, rb_cz = ROUNDABOUT_CENTER
 for r in range(1, rows - 1):
     wz = min_z + r * cell_z
     for c in range(1, cols - 1):
         wx = min_x + c * cell_x
-        d_bach, _, _, _ = point_to_segments_dist(wx, wz, BACH_SEGS)
-        if d_bach < 6.0:
-            t = 1.0 - smoothstep(-1.0, 6.0, d_bach)
-            heights[r * cols + c] -= 2.1 * t
+        d_rb = math.hypot(wx - rb_cx, wz - rb_cz)
+        if d_rb < ROUNDABOUT_RADIUS + 8.0:
+            t_flat = 1.0 - smoothstep(ROUNDABOUT_RADIUS - 1.0, ROUNDABOUT_RADIUS + 8.0, d_rb)
+            rb_base_h = -0.2
+            heights[r * cols + c] = heights[r * cols + c] * (1.0 - t_flat) + rb_base_h * t_flat
 
 def sample_terrain_h(wx, wz):
     fx = (wx - min_x) / cell_x
@@ -614,12 +725,12 @@ HERO_REPLACED_ADDRESSES = {
     "Marienplatz 2",
     "Martin-Luther-Platz 1",
     "Marktstraße 26",
-    "Marktstraße 2",
+    "Marktstraße 1",
     "Gänsbühl 9",
     "Kornhausstraße 2",
     "Marktstraße 32",
-    "Obere Vorstadtstraße 1",
-    "Karlstraße 2",
+    "Untere Grabenstraße 39",
+    "Oberer Graben 17",
     "Wilhelmshöhe 1",
 }
 HERO_KEEP_OUT_CIRCLES = [
@@ -631,8 +742,10 @@ HERO_KEEP_OUT_CIRCLES = [
     (124.5, -209.9, 12.5),  # Kornhaus
     (128.0, -238.0, 11.5),  # Gotisches Haus
     (263.5, -23.1, 6.5),    # Pulverturm
-    (176.0, 20.0, 22.0),    # Werdich ("WEHR DICH!") inkl. Marktstraße 2 freiräumen
-    (-135.3, -70.5, 15.0),  # Amtsgericht / Historisches Eck-Erkerhaus
+    (128.4, 24.0, 13.5),    # Werdich ("WEHR DICH!") exakt an Marktstraße 1 (ehem. lod2_108)
+    (82.4, -323.9, 16.5),   # Historisches Eck-Erkerhaus (Untere Grabenstraße 39 / ehem. lod2_060)
+    (273.3, -172.6, 17.5),  # Grundschule Oberer Graben (Oberer Graben 17 / ehem. lod2_010)
+    (-56.2, -186.0, 19.5),  # Kreisverkehr Untere Grabenstraße / Bahnhofstraße / Eschachstraße freihalten!
     (398.1, -90.3, 10.0),   # Wilhelmshöhe Pavillon
 ]
 
@@ -1047,8 +1160,15 @@ print(f"   Trianguliert: {len(bldg_meta)} Gebäude | {total_wall_tris} Wand-Drei
 # =========================================================================
 os.makedirs(os.path.dirname(OUT_TERRAIN_JS), exist_ok=True)
 
+world_bounds = {
+    "minX": round(min_x + 40.0, 1),
+    "maxX": round(min_x + TERR_SIZE_X - 40.0, 1),
+    "minZ": round(min_z + 40.0, 1),
+    "maxZ": round(min_z + TERR_SIZE_Z - 40.0, 1),
+}
+
 with open(OUT_TERRAIN_JS, "w", encoding="utf-8") as f:
-    f.write("// Automatisch generiert aus DGM1 Open Geodata BW (Kacheln E2..H4 + nördliche Wilhelmshöhe)\n")
+    f.write(f"// Automatisch generiert aus {len(DGM1_ZIPS)} DGM1 Open-Geodata-BW-Archiven ({int(TERR_SIZE_X)}x{int(TERR_SIZE_Z)}m)\n")
     f.write("export const GEODATA_TERRAIN = {\n")
     f.write(f"  sizeX: {TERR_SIZE_X},\n")
     f.write(f"  sizeZ: {TERR_SIZE_Z},\n")
@@ -1059,8 +1179,12 @@ with open(OUT_TERRAIN_JS, "w", encoding="utf-8") as f:
     f.write(f"  refElevM: {REF_ELEV_M},\n")
     f.write(f"  minH: {round(h_min, 2)},\n")
     f.write(f"  maxH: {round(h_max, 2)},\n")
+    f.write(f"  tileCount: {len(DGM1_ZIPS)},\n")
+    f.write(f"  worldBounds: {json.dumps(world_bounds)},\n")
     f.write(f"  roads: {json.dumps(ROADS, ensure_ascii=False)},\n")
     f.write(f"  stadtbach: {json.dumps({'width': STADTBACH_WIDTH, 'points': STADTBACH_POINTS})},\n")
+    f.write(f"  streams: {json.dumps(SELECTED_STREAMS, ensure_ascii=False)},\n")
+    f.write(f"  lakes: {json.dumps(PROCESSED_LAKES, ensure_ascii=False)},\n")
     f.write(f'  heightsCmB64: "{terr_b64}"\n')
     f.write("};\n")
 
@@ -1149,3 +1273,35 @@ ihdr = struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0)
 with open(OUT_VERIFY_PNG, "wb") as f:
     f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
 print("Prüfbild geschrieben:", OUT_VERIFY_PNG)
+
+# 7. 4-Kachel Gesamt-Höhenrelief-Übersicht (3800 x 3800 m) mit markierter Altstadt-Zone E2..H4
+OW, OH = 760, 760
+oimg = bytearray(OW * OH * 3)
+for py in range(OH):
+    wz = min_z + (py / (OH - 1)) * TERR_SIZE_Z
+    for px in range(OW):
+        wx = min_x + (px / (OW - 1)) * TERR_SIZE_X
+        h = sample_terrain_h(wx, wz)
+        t = max(0.0, min(1.0, (h - h_min) / max(1.0, h_max - h_min)))
+        # Schattiertes Relief (Hillshade)
+        hx = sample_terrain_h(wx + 12.0, wz) - sample_terrain_h(wx - 12.0, wz)
+        hz = sample_terrain_h(wx, wz + 12.0) - sample_terrain_h(wx, wz - 12.0)
+        shade = max(0.76, min(1.22, 1.0 - (hx * 0.015 + hz * 0.015)))
+        r = int(max(0, min(255, (118 + t * 112) * shade)))
+        g = int(max(0, min(255, (186 - t * 22) * shade)))
+        b = int(max(0, min(255, (116 - t * 44) * shade)))
+        # Markiere bisherige Gebäude-Zone E2..H4 (-500..+500, -375..+375) als roten Rahmen
+        on_x = (-500 <= wx <= 500) and (abs(wz + 375) < 12 or abs(wz - 375) < 12)
+        on_z = (-375 <= wz <= 375) and (abs(wx + 500) < 12 or abs(wx - 500) < 12)
+        if on_x or on_z:
+            r, g, b = 235, 65, 55
+        idx = (py * OW + px) * 3
+        oimg[idx], oimg[idx + 1], oimg[idx + 2] = r, g, b
+
+oraw = bytearray()
+for y in range(OH):
+    oraw.append(0); oraw.extend(oimg[y * OW * 3:(y + 1) * OW * 3])
+oihdr = struct.pack(">IIBBBBB", OW, OH, 8, 2, 0, 0, 0)
+with open(OUT_OVERVIEW_PNG, "wb") as f:
+    f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", oihdr) + chunk(b"IDAT", zlib.compress(bytes(oraw), 6)) + chunk(b"IEND", b""))
+print("4-Kachel-Übersicht geschrieben:", OUT_OVERVIEW_PNG)

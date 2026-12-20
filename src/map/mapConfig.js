@@ -10,6 +10,8 @@ export const MAP_CONFIG = {
   // --- Experiment-Flag (Branch exp/lod2-dgm1): Reales DGM1 + LoD2 Leutkirch (E2..H4) ---
   useGeodataMode: true,
   geodataRoads: GEODATA_TERRAIN.roads,
+  geodataStreams: GEODATA_TERRAIN.streams || null,
+  geodataLakes: GEODATA_TERRAIN.lakes || [],
 
   // --- Parametrisierbare Layout-Knöpfe (einfach anpassbar) ---
   roadWidth: 10.6,              // Breite Arcade-Hauptstraßen (Altstadt-Ring & Marktstraße)
@@ -21,8 +23,8 @@ export const MAP_CONFIG = {
   treeCount: 520,               // Anzahl Low-Poly-Bäume (Wilhelmshöhe, Friedhof/Park, Stadtbach, Rand)
   seed: 88299,                  // Deterministischer Seed (PLZ Leutkirch)
 
-  // --- Weltgrenzen & Fahrzeug-Startpunkt (reale E2..H4 Geodaten-Welt 1000x750m + nördl. Wilhelmshöhe) ---
-  worldBounds: {
+  // --- Weltgrenzen & Fahrzeug-Startpunkt (automatisch aus dem aktuellen DGM1-Terrain) ---
+  worldBounds: GEODATA_TERRAIN.worldBounds || {
     minX: -515,
     maxX: 515,
     minZ: -415,
@@ -90,13 +92,13 @@ export const MAP_CONFIG = {
     treeFoliageDeciduous: ['#7EB05B', '#8DBD64', '#6DA152']
   },
 
-  // --- Beleuchtung & Nebel (für 1000x750m Real-Leutkirch + 70m Wilhelmshöhe) ---
+  // --- Beleuchtung & Nebel (für erweiterte 4-Kachel DGM1-Landschaft 3.8 x 3.8 km) ---
   lighting: {
     hemiIntensity: 1.48,
     sunIntensity: 2.08,
     sunPosition: [260, 240, 210],
-    fogNear: 380,
-    fogFar: 1180
+    fogNear: 780,
+    fogFar: 2550
   },
 
   // --- Leicht ansteigende Topografie am Gänsbühl (1) ---

@@ -40,12 +40,96 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   const terrain = createTerrainSystem({
     config,
     geodataTerrain: GEODATA_TERRAIN,
-    stadtbachDistFn: roadNetwork.distanceToBachEdge
+    stadtbachDistFn: roadNetwork.sampleBachCarve
   });
   mapRoot.add(terrain.group);
 
   roadNetwork.setHeightSampler(terrain.getHeight);
   mapRoot.add(roadNetwork.group);
+
+  const lakes = Array.isArray(GEODATA_TERRAIN.lakes) ? GEODATA_TERRAIN.lakes : [];
+
+  function pointInLakePoly(px, pz, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0];
+      const zi = poly[i][1];
+      const xj = poly[j][0];
+      const zj = poly[j][1];
+      if (((zi > pz) !== (zj > pz)) && (px < ((xj - xi) * (pz - zi)) / ((zj - zi) || 1e-9) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function findLakeAt(px, pz) {
+    for (let i = 0; i < lakes.length; i++) {
+      const lk = lakes[i];
+      if (px < lk._minX || px > lk._maxX || pz < lk._minZ || pz > lk._maxZ) continue;
+      if (pointInLakePoly(px, pz, lk.points)) return lk;
+    }
+    return null;
+  }
+
+  // =========================================================================
+  // 1b. AUSGEWÄHLTE STEHENDE GEWÄSSER (STADTWEIHER, REPSWEIHER, OCHSENWEIHER, KRAHOFWEIHER)
+  // =========================================================================
+  const lakesGroup = new THREE.Group();
+  lakesGroup.name = 'Leutkirch_SelectedLakes';
+  const lakeWaterMat = new THREE.MeshStandardMaterial({
+    color: '#5AA9D6',
+    roughness: 0.24,
+    metalness: 0.14,
+    transparent: true,
+    opacity: 0.80,
+    depthWrite: false
+  });
+  const lakeShoreEdgeMat = new THREE.LineBasicMaterial({
+    color: '#D8CDB8',
+    transparent: true,
+    opacity: 0.55
+  });
+
+  lakes.forEach((lk) => {
+    if (!Array.isArray(lk.points) || lk.points.length < 3) return;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    const shape = new THREE.Shape();
+    const borderPts = [];
+    lk.points.forEach(([x, z], idx) => {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+      // Shape liegt in XY -> rotateX(-PI/2) bildet +Y auf -Z ab, daher (x, -z)!
+      if (idx === 0) shape.moveTo(x, -z);
+      else shape.lineTo(x, -z);
+      borderPts.push(new THREE.Vector3(x, lk.waterY - 0.14, z));
+    });
+    shape.closePath();
+    if (borderPts.length > 0) borderPts.push(borderPts[0].clone());
+
+    lk._minX = minX - 10;
+    lk._maxX = maxX + 10;
+    lk._minZ = minZ - 10;
+    lk._maxZ = maxZ + 10;
+
+    const geo = new THREE.ShapeGeometry(shape, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, lakeWaterMat);
+    mesh.position.y = lk.waterY - 0.22;
+    mesh.receiveShadow = true;
+    mesh.name = `Lake_${lk.id}`;
+    lakesGroup.add(mesh);
+
+    const rimGeo = new THREE.BufferGeometry().setFromPoints(borderPts);
+    const rimLine = new THREE.Line(rimGeo, lakeShoreEdgeMat);
+    lakesGroup.add(rimLine);
+  });
+  mapRoot.add(lakesGroup);
 
   const getTerrainHeight = terrain.getHeight;
   const getTerrainNormal = terrain.getNormal;
@@ -157,23 +241,33 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   const customPlacements = [
     {
       id: 'house_72',
-      name: 'Werdich Eckhaus (WEHR DICH!)',
-      x: 178.5,
-      z: 19.0,
-      rotYDeg: 340, // Runder Eckturm zeigt direkt zur Marktstraße / Obere Vorstadtstraße Kreuzung!
-      colW: 11.5,
-      colD: 9.5,
+      name: 'Werdich Eckhaus – WEHR DICH! (Marktstraße 1)',
+      x: 132.0,
+      z: 19.5,
+      rotYDeg: 90, // Runder Eckturm zeigt nach SO direkt zur Kreuzung Marktstraße / Altstadt-Ring, „WEHR DICH!“ zur Marktstraße!
+      colW: 11.0,
+      colD: 13.5,
       build: CUSTOM_BUILDING_OVERRIDES.house_72.build
     },
     {
       id: 'house_81',
-      name: 'Amtsgericht / Historisches Eck-Erkerhaus',
-      x: -135.3,
-      z: -70.5,
-      rotYDeg: 332, // Parallel zur Karlstraße Richtung Bahnhofsarkaden / Poststraße
-      colW: 18.0,
-      colD: 10.0,
+      name: 'Historisches Eck-Erkerhaus (Untere Grabenstraße 39)',
+      x: 82.4,
+      z: -323.9,
+      rotYDeg: 17, // Parallel zur Unteren Grabenstraße 39, Straßenseite mit Freitreppe Richtung Altstadt-Ring!
+      colW: 19.0,
+      colD: 10.5,
       build: CUSTOM_BUILDING_OVERRIDES.house_81.build
+    },
+    {
+      id: 'hero_grundschule_oberer_graben',
+      name: 'Grundschule Oberer Graben (ehem. lod2_010)',
+      x: 273.3,
+      z: -172.6,
+      rotYDeg: 287, // Parallel zum Oberen Graben (-73°), Straßenseite mit Jugendstil-Schild & Eingangs-Erker nach Westen zur Straße!
+      colW: 16.0,
+      colD: 26.0,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_010.build
     }
   ];
 
@@ -191,9 +285,10 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       rotationY: meshGroup.rotation.y
     });
     customGroup.add(meshGroup);
+    meshGroup.updateMatrixWorld(true);
     const col = addBoxCollider(cp.x, cp.z, cp.colW, cp.colD, cp.id);
     buildings.push({ ...meta, object: meshGroup, collider: col });
-    footprints.push({ x: cp.x, z: cp.z, radius: 14 });
+    footprints.push({ x: cp.x, z: cp.z, radius: Math.max(cp.colW, cp.colD) * 0.65 });
   });
   mapRoot.add(customGroup);
 
@@ -233,6 +328,157 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   footprints.push({ x: sumX, z: sumZ, radius: 9 });
 
   // =========================================================================
+  // 3c. KREISVERKEHR UNTERE GRABENSTRASSE / BAHNHOFSTRASSE / ESCHACHSTRASSE
+  // =========================================================================
+  const rbX = -56.2;
+  const rbZ = -186.0;
+  const rbY = getTerrainHeight(rbX, rbZ);
+  const rbGroup = new THREE.Group();
+  rbGroup.name = 'Hero_Kreisverkehr_Bahnhofstrasse';
+  rbGroup.position.set(rbX, rbY, rbZ);
+
+  const rbMatte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  // Prozedurale Kreisverkehr-Asphalt-Textur (mit Randstein, gestrichelter Leitlinie & Fahrpfeilen!)
+  const rbCanvas = document.createElement('canvas');
+  rbCanvas.width = 512;
+  rbCanvas.height = 512;
+  const rctx = rbCanvas.getContext('2d');
+  rctx.fillStyle = config.colors.roadAsphalt;
+  rctx.fillRect(0, 0, 512, 512);
+  // Helle äußere Randstein-Kontur
+  rctx.strokeStyle = config.colors.roadCurb;
+  rctx.lineWidth = 14;
+  rctx.beginPath();
+  rctx.arc(256, 256, 246, 0, Math.PI * 2);
+  rctx.stroke();
+  // Gestrichelte Mittellinie im Kreisverkehr
+  rctx.strokeStyle = config.colors.roadLine;
+  rctx.lineWidth = 5;
+  rctx.setLineDash([18, 16]);
+  rctx.beginPath();
+  rctx.arc(256, 256, 178, 0, Math.PI * 2);
+  rctx.stroke();
+  rctx.setLineDash([]);
+  // 4 weiße Richtungspfeile (gegen den Uhrzeigersinn, wie auf dem Stadtplan!)
+  rctx.fillStyle = 'rgba(241, 239, 234, 0.85)';
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    rctx.save();
+    rctx.translate(256 + Math.cos(a) * 178, 256 + Math.sin(a) * 178);
+    rctx.rotate(a - Math.PI / 2);
+    rctx.beginPath();
+    rctx.moveTo(0, -18);
+    rctx.lineTo(11, 6);
+    rctx.lineTo(4, 6);
+    rctx.lineTo(4, 18);
+    rctx.lineTo(-4, 18);
+    rctx.lineTo(-4, 6);
+    rctx.lineTo(-11, 6);
+    rctx.closePath();
+    rctx.fill();
+    rctx.restore();
+  }
+  const rbTex = new THREE.CanvasTexture(rbCanvas);
+  rbTex.colorSpace = THREE.SRGBColorSpace;
+  rbTex.anisotropy = 4;
+
+  // Breite befahrbare Asphalt-Kreisfläche (r = 16.0 m -> deckt alle 4 Einmündungen sauber ab!)
+  const rbAsphalt = new THREE.Mesh(
+    new THREE.CircleGeometry(16.0, 40),
+    rbMatte('#FFFFFF', {
+      map: rbTex,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -6
+    })
+  );
+  rbAsphalt.rotation.x = -Math.PI / 2;
+  rbAsphalt.position.y = 0.20;
+  rbAsphalt.receiveShadow = true;
+  rbGroup.add(rbAsphalt);
+
+  // Gepflasterter, leicht abgeschrägter Überfahr-Innenring (r = 4.9..6.4 m)
+  const rbApron = new THREE.Mesh(
+    new THREE.CylinderGeometry(5.1, 6.4, 0.28, 24),
+    rbMatte('#CFC8B8')
+  );
+  rbApron.position.y = 0.22;
+  rbApron.receiveShadow = true;
+  rbApron.castShadow = true;
+  addArchitecturalEdges(rbApron, edgeMaterial, config.colors.edgeThresholdDeg);
+  rbGroup.add(rbApron);
+
+  // Grüne Mittelinsel mit Bordstein, kleinen Büschen & Low-Poly-Mittelbaum
+  const rbLawn = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.6, 5.0, 0.52, 20),
+    rbMatte('#7FA95A')
+  );
+  rbLawn.position.y = 0.56;
+  rbLawn.receiveShadow = true;
+  rbLawn.castShadow = true;
+  addArchitecturalEdges(rbLawn, edgeMaterial, config.colors.edgeThresholdDeg);
+  rbGroup.add(rbLawn);
+
+  const rbTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 2.4, 6), rbMatte('#8A6B52'));
+  rbTrunk.position.y = 1.9;
+  rbTrunk.castShadow = true;
+  addArchitecturalEdges(rbTrunk, edgeMaterial, config.colors.edgeThresholdDeg);
+  rbGroup.add(rbTrunk);
+
+  const rbCrown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.1, 0), rbMatte('#6DA152', { flatShading: true }));
+  rbCrown.position.y = 4.2;
+  rbCrown.scale.set(1.05, 0.92, 1.05);
+  rbCrown.castShadow = true;
+  addArchitecturalEdges(rbCrown, edgeMaterial, config.colors.edgeThresholdDeg);
+  rbGroup.add(rbCrown);
+
+  // 4 bunte Low-Poly-Blumenbüsche + 4 blaue Kreisverkehr-Schilder auf der Insel
+  const signPostMat = rbMatte('#8F969E');
+  const signBlueMat = rbMatte('#2563EB');
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    const bush = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.75, 0),
+      rbMatte(i % 2 === 0 ? '#5E8F54' : '#D9824C', { flatShading: true })
+    );
+    bush.position.set(Math.cos(a) * 2.75, 1.05, Math.sin(a) * 2.75);
+    bush.castShadow = true;
+    rbGroup.add(bush);
+
+    const sa = (i / 4) * Math.PI * 2;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 2.1, 6), signPostMat);
+    post.position.set(Math.cos(sa) * 4.1, 1.65, Math.sin(sa) * 4.1);
+    rbGroup.add(post);
+
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 12), signBlueMat);
+    disc.rotation.x = Math.PI / 2;
+    disc.rotation.z = -sa + Math.PI / 2;
+    disc.position.set(Math.cos(sa) * 4.1, 2.55, Math.sin(sa) * 4.1);
+    rbGroup.add(disc);
+  }
+
+  const rbMeta = tagBuildingMetadata(rbGroup, {
+    id: 'hero_kreisverkehr_bahnhof',
+    name: 'Kreisverkehr Untere Grabenstraße / Bahnhofstraße',
+    kind: 'hero',
+    x: rbX,
+    z: rbZ,
+    rotationY: 0
+  });
+  mapRoot.add(rbGroup);
+  // Enger Collider NUR auf der erhöhten Mittelinsel – der komplette 9,6 m breite Asphalt-Ring bleibt voll befahr- & driftbar!
+  const rbCol = addBoxCollider(rbX, rbZ, 7.2, 7.2, 'hero_kreisverkehr_bahnhof');
+  buildings.push({ ...rbMeta, object: rbGroup, collider: rbCol });
+  footprints.push({ x: rbX, z: rbZ, radius: 19 });
+
+  // =========================================================================
   // 4. WEICHE ALLGÄU-HORIZONT-HÜGEL & LOW-POLY-WOLKEN
   // =========================================================================
   const hillMatNear = new THREE.MeshStandardMaterial({
@@ -250,16 +496,19 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
 
   const horizonGroup = new THREE.Group();
   horizonGroup.name = 'AllgaeuHorizonHills';
-  const hillAngles = 26;
+  const terrCx = GEODATA_TERRAIN.centerX || 0;
+  const terrCz = GEODATA_TERRAIN.centerZ || 0;
+  const terrHalfSpan = Math.max(GEODATA_TERRAIN.sizeX || 1100, GEODATA_TERRAIN.sizeZ || 900) * 0.5;
+  const hillAngles = 28;
   for (let i = 0; i < hillAngles; i++) {
     const a = (i / hillAngles) * Math.PI * 2 + rng() * 0.12;
-    const dist = 620 + rng() * 190;
-    const radius = 145 + rng() * 130;
-    const height = 36 + rng() * 52;
+    const dist = terrHalfSpan + 420 + rng() * 280;
+    const radius = 210 + rng() * 190;
+    const height = 52 + rng() * 72;
     const hillGeo = new THREE.ConeGeometry(radius, height, 7);
     const hill = new THREE.Mesh(hillGeo, i % 2 === 0 ? hillMatNear : hillMatFar);
-    hill.position.set(Math.cos(a) * dist, height * 0.34, Math.sin(a) * dist - 25);
-    hill.scale.set(1.6, 0.72, 1.4);
+    hill.position.set(terrCx + Math.cos(a) * dist, height * 0.34, terrCz + Math.sin(a) * dist);
+    hill.scale.set(1.75, 0.75, 1.5);
     hill.rotation.y = rng() * Math.PI;
     horizonGroup.add(hill);
   }
@@ -273,21 +522,28 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     flatShading: true
   });
   const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
-  for (let i = 0; i < 14; i++) {
+  const cloudSpanX = Math.max(1050, (GEODATA_TERRAIN.sizeX || 1100) * 0.92);
+  const cloudSpanZ = Math.max(860, (GEODATA_TERRAIN.sizeZ || 900) * 0.92);
+  const cloudCount = (GEODATA_TERRAIN.sizeX || 1100) > 1500 ? 24 : 14;
+  for (let i = 0; i < cloudCount; i++) {
     const cg = new THREE.Group();
     const puffs = 3 + Math.floor(rng() * 3);
     for (let p = 0; p < puffs; p++) {
       const m = new THREE.Mesh(cloudGeo, cloudMat);
-      const sx = 9.5 + rng() * 8.0;
-      const sy = 4.5 + rng() * 3.0;
-      const sz = 7.0 + rng() * 5.0;
+      const sx = 11.0 + rng() * 9.5;
+      const sy = 5.0 + rng() * 3.5;
+      const sz = 8.0 + rng() * 6.0;
       m.scale.set(sx, sy, sz);
-      m.position.set((p - (puffs - 1) / 2) * 9.0, (rng() - 0.5) * 2.2, (rng() - 0.5) * 4.5);
+      m.position.set((p - (puffs - 1) / 2) * 10.5, (rng() - 0.5) * 2.5, (rng() - 0.5) * 5.0);
       cg.add(m);
     }
-    cg.position.set((rng() - 0.5) * 1050, 172 + rng() * 44, (rng() - 0.5) * 860);
+    cg.position.set(
+      terrCx + (rng() - 0.5) * cloudSpanX,
+      205 + rng() * 58,
+      terrCz + (rng() - 0.5) * cloudSpanZ
+    );
     mapRoot.add(cg);
-    cloudItems.push({ group: cg, speed: 1.0 + rng() * 1.3 });
+    cloudItems.push({ group: cg, speed: 1.2 + rng() * 1.5 });
   }
 
   // =========================================================================
@@ -296,6 +552,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   function isClearForTree(tx, tz) {
     if (roadNetwork.distanceToRoadEdge(tx, tz) < 4.5) return false;
     if (roadNetwork.distanceToBachEdge(tx, tz) < 3.5) return false;
+    if (findLakeAt(tx, tz)) return false;
     for (let i = 0; i < footprints.length; i++) {
       const fp = footprints[i];
       const dx = tx - fp.x;
@@ -347,6 +604,26 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     const scale = 0.75 + rng() * 0.62;
     if (tryAddTree(tx, tz, rng() < 0.48, scale)) {
       cityTrees++;
+    }
+  }
+
+  // D) Erweiterte Allgäu-Hügelwälder auf den neuen DGM1-Kacheln (Wilhelmshöhe-Rücken & Nord-/Osthügel)
+  if ((GEODATA_TERRAIN.sizeX || 1100) > 1500) {
+    const minWX = terrCx - (GEODATA_TERRAIN.sizeX || 3800) * 0.46;
+    const spanWX = (GEODATA_TERRAIN.sizeX || 3800) * 0.92;
+    const minWZ = terrCz - (GEODATA_TERRAIN.sizeZ || 3800) * 0.46;
+    const spanWZ = (GEODATA_TERRAIN.sizeZ || 3800) * 0.92;
+    let outerForest = 0;
+    for (let tries = 0; tries < 3600 && outerForest < 620; tries++) {
+      const tx = minWX + rng() * spanWX;
+      const tz = minWZ + rng() * spanWZ;
+      if (tx > -510 && tx < 510 && tz > -390 && tz < 390) continue;
+      const ty = getTerrainHeight(tx, tz);
+      if (ty < 12.5) continue;
+      const scale = 0.95 + rng() * 0.85;
+      if (tryAddTree(tx, tz, rng() < 0.72, scale)) {
+        outerForest++;
+      }
     }
   }
 
@@ -440,7 +717,10 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   // 7. UNTERGRUND-, HÖHEN- & EDITOR-SYNCHRONISATION
   // =========================================================================
   function getSurface(x, z) {
+    if (Math.hypot(x - rbGroup.position.x, z - rbGroup.position.z) <= 16.2) return 'Asphalt';
     if (roadNetwork.isOnRoad(x, z, 0.25)) return 'Asphalt';
+    const lake = findLakeAt(x, z);
+    if (lake) return lake.name;
     if (roadNetwork.distanceToBachEdge(x, z) < -0.5) return 'Stadtbach';
     // Gänsbühl-Pflasterzone
     if (Math.abs(x - 185) <= 24 && Math.abs(z - -182) <= 20) return 'Pflaster';
@@ -448,7 +728,19 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   }
 
   function getGroundInfo(x, z) {
-    const height = getTerrainHeight(x, z);
+    const baseHeight = getTerrainHeight(x, z);
+    const roadLift = typeof roadNetwork.getRoadLiftAt === 'function' ? roadNetwork.getRoadLiftAt(x, z) : 0;
+    let height = baseHeight + roadLift;
+
+    // Exakte Höhenanbindung an die flache Kreisverkehr-Asphaltscheibe (inkl. sanftem Rand-Übergang)
+    const dRb = Math.hypot(x - rbGroup.position.x, z - rbGroup.position.z);
+    if (dRb < 17.6) {
+      const rbSurfaceY = rbGroup.position.y + 0.205;
+      const t = dRb <= 15.8 ? 1 : Math.max(0, 1 - (dRb - 15.8) / 1.8);
+      const targetY = Math.max(height, rbSurfaceY);
+      height = height + (targetY - height) * t;
+    }
+
     const normal = getTerrainNormal(x, z);
     const surface = getSurface(x, z);
     return { height, normal, surface, isRamp: false };
@@ -469,11 +761,13 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   }
 
   function update(dt) {
+    const maxCloudX = terrCx + cloudSpanX * 0.55;
+    const minCloudX = terrCx - cloudSpanX * 0.55;
     for (let i = 0; i < cloudItems.length; i++) {
       const c = cloudItems[i];
       c.group.position.x += c.speed * dt;
-      if (c.group.position.x > 540) {
-        c.group.position.x = -540;
+      if (c.group.position.x > maxCloudX) {
+        c.group.position.x = minCloudX;
       }
     }
   }
@@ -485,7 +779,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     terrain,
     autokino: null,
     buildings,
-    buildingGroups: [heroResult.group, customGroup, summitGroup, lod2Result.group],
+    buildingGroups: [heroResult.group, customGroup, summitGroup, rbGroup, lod2Result.group],
     houseCount: buildings.length,
     treeCount: treeTransforms.length,
     getTerrainHeight,
