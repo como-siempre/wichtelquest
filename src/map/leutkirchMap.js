@@ -6,6 +6,7 @@ import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './he
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { SVG_GREY_BUILDINGS } from './svgBuildingsData.js?v=130';
 import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js';
+import { buildGeodataLeutkirchMap } from './leutkirchGeodataMap.js';
 
 /**
  * Deterministischer PRNG (Mulberry32) für reproduzierbare, ausgewogene Stadtbebauung.
@@ -55,6 +56,9 @@ function createGableRoofGeo(width, roofHeight, depth) {
  */
 export function createLeutkirchMap({ scene, hemiLight, dirLight, gltfLoader, addBoxCollider }) {
   const config = MAP_CONFIG;
+  if (config.useGeodataMode) {
+    return buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, gltfLoader, addBoxCollider });
+  }
   const rng = createRng(config.seed);
 
   const mapRoot = new THREE.Group();

@@ -69,6 +69,11 @@ export function createMapEditor({
     totalCollectibles: 0
   };
 
+  if (leutkirchMap && leutkirchMap.config && leutkirchMap.config.useGeodataMode && camera) {
+    camera.far = 1650;
+    camera.updateProjectionMatrix();
+  }
+
   const canvasEl = renderer.domElement;
 
   // =========================================================================
@@ -82,7 +87,7 @@ export function createMapEditor({
   orbitControls.maxPolarAngle = Math.PI * 0.468;
   orbitControls.minPolarAngle = 0.1;
   orbitControls.minDistance = 16;
-  orbitControls.maxDistance = 300;
+  orbitControls.maxDistance = 760;
   orbitControls.rotateSpeed = 0.75;
   orbitControls.panSpeed = 0.95;
   orbitControls.zoomSpeed = 1.1;

@@ -127,10 +127,15 @@ export function buildHeroSpots({
    * - tauscht 1:1 gegen ein eigenes .glb aus, sobald `spotCfg.glbPath` gesetzt ist
    */
   function mountHeroSpot(spotCfg, buildPlaceholderFn, colliderSize) {
+    if (!spotCfg || spotCfg.disabled) return null;
+
     const baseY = sampleH(spotCfg.x, spotCfg.z);
     const anchor = new THREE.Group();
     anchor.position.set(spotCfg.x, baseY, spotCfg.z);
     anchor.rotation.y = spotCfg.rotationY || 0;
+    if (typeof spotCfg.scale === 'number' && spotCfg.scale !== 1) {
+      anchor.scale.setScalar(spotCfg.scale);
+    }
 
     const placeholder = buildPlaceholderFn(baseY);
     placeholder.name = `Placeholder_${spotCfg.id}`;
@@ -151,7 +156,9 @@ export function buildHeroSpots({
     }
 
     if (colliderSize) {
-      addBoxCollider(spotCfg.x, spotCfg.z, colliderSize.w, colliderSize.d, spotCfg.id);
+      const shrink = config.useGeodataMode ? 0.78 : 1.0;
+      const sc = typeof spotCfg.scale === 'number' ? spotCfg.scale : 1.0;
+      addBoxCollider(spotCfg.x, spotCfg.z, colliderSize.w * sc * shrink, colliderSize.d * sc * shrink, spotCfg.id);
     }
 
     // 1:1 GLB-Austausch-Hook
@@ -192,31 +199,37 @@ export function buildHeroSpots({
   const gaensCfg = config.heroSpots.gaensbuehl;
   const slopeCfg = config.gaensbuehlSlope;
 
-  // Leicht ansteigendes 3D-Pflaster-Mesh exakt passend zu getTerrainHeight(x, z)
-  const plazaW = 48;
-  const plazaL = 48;
-  const plazaGeo = new THREE.PlaneGeometry(plazaW, plazaL, 20, 20);
-  plazaGeo.rotateX(-Math.PI / 2);
-  const pPos = plazaGeo.attributes.position;
-  for (let i = 0; i < pPos.count; i++) {
-    const wx = slopeCfg.centerX + pPos.getX(i);
-    const wz = slopeCfg.centerZ + pPos.getZ(i);
-    pPos.setY(i, sampleH(wx, wz) + 0.045);
-  }
-  plazaGeo.computeVertexNormals();
+  if (gaensCfg && !gaensCfg.disabled) {
+    // Leicht ansteigendes 3D-Pflaster-Mesh exakt passend zu getTerrainHeight(x, z)
+    const plazaW = (slopeCfg && slopeCfg.plazaSize) || 48;
+    const plazaL = (slopeCfg && slopeCfg.plazaSize) || 48;
+    const pxCenter = config.useGeodataMode ? gaensCfg.x : slopeCfg.centerX;
+    const pzCenter = config.useGeodataMode ? gaensCfg.z : slopeCfg.centerZ;
+    const plazaGeo = new THREE.PlaneGeometry(plazaW, plazaL, 16, 16);
+    plazaGeo.rotateX(-Math.PI / 2);
+    const pPos = plazaGeo.attributes.position;
+    for (let i = 0; i < pPos.count; i++) {
+      const wx = pxCenter + pPos.getX(i);
+      const wz = pzCenter + pPos.getZ(i);
+      pPos.setY(i, sampleH(wx, wz) + 0.045);
+    }
+    plazaGeo.computeVertexNormals();
 
-  const gaensPlazaMesh = new THREE.Mesh(
-    plazaGeo,
-    matte('#FFFFFF', { map: createPlazaTexture(config.colors.gaensbuehlStone, 7) })
-  );
-  gaensPlazaMesh.position.set(slopeCfg.centerX, 0, slopeCfg.centerZ);
-  gaensPlazaMesh.receiveShadow = true;
-  gaensPlazaMesh.userData.noEdges = true;
-  rootGroup.add(gaensPlazaMesh);
+    const gaensPlazaMesh = new THREE.Mesh(
+      plazaGeo,
+      matte('#FFFFFF', { map: createPlazaTexture(config.colors.gaensbuehlStone, 7) })
+    );
+    gaensPlazaMesh.position.set(pxCenter, 0, pzCenter);
+    gaensPlazaMesh.receiveShadow = true;
+    gaensPlazaMesh.userData.noEdges = true;
+    rootGroup.add(gaensPlazaMesh);
+  }
 
   // Gänsebrunnen / Gänse-Statue auf dem Gänsbühl (wie auf Foto 1!)
   mountHeroSpot(
-    { ...gaensCfg, x: -54, z: -38 },
+    gaensCfg && !gaensCfg.disabled
+      ? { ...gaensCfg, x: config.useGeodataMode ? gaensCfg.x : -54, z: config.useGeodataMode ? gaensCfg.z : -38 }
+      : null,
     () => {
       const g = new THREE.Group();
       const stoneMat = matte('#B7B1A4');
@@ -1052,7 +1065,7 @@ export function buildHeroSpots({
   }
 
   // E) ALTES SCHLOSS & SPITALHOF IM SÜDWESTEN (abgewinkeltes weißes Ensemble + Schlossteich!)
-  if (config.heroSpots.schlossSued) {
+  if (config.heroSpots.schlossSued && !config.heroSpots.schlossSued.disabled) {
     const sCfg = config.heroSpots.schlossSued;
     // Kleiner blauer Schlossteich direkt vor dem Schloss (wie auf map.svg!)
     const pond = new THREE.Mesh(
@@ -1184,25 +1197,27 @@ export function buildHeroSpots({
   // ERHALTEN: STEINKUH-PLATZ (freier Platz + Low-Poly-Kuh auf Sockel)
   // =========================================================================
   const kuhCfg = config.heroSpots.steinkuhPlatz;
-  const kuhPlaza = new THREE.Mesh(
-    new THREE.CircleGeometry(kuhCfg.plazaRadius, 32),
-    matte('#FFFFFF', { map: createPlazaTexture(config.colors.plazaStone, 4) })
-  );
-  kuhPlaza.rotation.x = -Math.PI / 2;
-  kuhPlaza.position.set(kuhCfg.x, 0.036, kuhCfg.z);
-  kuhPlaza.receiveShadow = true;
-  kuhPlaza.userData.noEdges = true;
-  rootGroup.add(kuhPlaza);
+  if (kuhCfg && !kuhCfg.disabled) {
+    const kuhPlaza = new THREE.Mesh(
+      new THREE.CircleGeometry(kuhCfg.plazaRadius, 32),
+      matte('#FFFFFF', { map: createPlazaTexture(config.colors.plazaStone, 4) })
+    );
+    kuhPlaza.rotation.x = -Math.PI / 2;
+    kuhPlaza.position.set(kuhCfg.x, sampleH(kuhCfg.x, kuhCfg.z) + 0.036, kuhCfg.z);
+    kuhPlaza.receiveShadow = true;
+    kuhPlaza.userData.noEdges = true;
+    rootGroup.add(kuhPlaza);
 
-  const kuhBorder = new THREE.Mesh(
-    new THREE.RingGeometry(kuhCfg.plazaRadius - 0.6, kuhCfg.plazaRadius + 0.2, 32),
-    matte(config.colors.roadCurb)
-  );
-  kuhBorder.rotation.x = -Math.PI / 2;
-  kuhBorder.position.set(kuhCfg.x, 0.042, kuhCfg.z);
-  kuhBorder.receiveShadow = true;
-  kuhBorder.userData.noEdges = true;
-  rootGroup.add(kuhBorder);
+    const kuhBorder = new THREE.Mesh(
+      new THREE.RingGeometry(kuhCfg.plazaRadius - 0.6, kuhCfg.plazaRadius + 0.2, 32),
+      matte(config.colors.roadCurb)
+    );
+    kuhBorder.rotation.x = -Math.PI / 2;
+    kuhBorder.position.set(kuhCfg.x, sampleH(kuhCfg.x, kuhCfg.z) + 0.042, kuhCfg.z);
+    kuhBorder.receiveShadow = true;
+    kuhBorder.userData.noEdges = true;
+    rootGroup.add(kuhBorder);
+  }
 
   mountHeroSpot(
     kuhCfg,
@@ -1256,98 +1271,100 @@ export function buildHeroSpots({
   // ERHALTEN: AUTOKINO-AREAL (am westlichen Stadtrand mit VideoTexture-Hook)
   // =========================================================================
   const kinoCfg = config.heroSpots.autokino;
-
-  const kinoPad = new THREE.Mesh(
-    new THREE.PlaneGeometry(kinoCfg.plazaWidth, kinoCfg.plazaDepth),
-    matte(config.colors.roadAsphalt)
-  );
-  kinoPad.rotation.x = -Math.PI / 2;
-  kinoPad.position.set(kinoCfg.x, 0.038, kinoCfg.z);
-  kinoPad.receiveShadow = true;
-  kinoPad.userData.noEdges = true;
-  rootGroup.add(kinoPad);
-
-  const stripeMat = matte(config.colors.roadLine);
-  for (let row = -1; row <= 1; row++) {
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.25, kinoCfg.plazaDepth - 8), stripeMat);
-    line.rotation.x = -Math.PI / 2;
-    line.position.set(kinoCfg.x - 4 + row * 11, 0.046, kinoCfg.z);
-    line.userData.noEdges = true;
-    rootGroup.add(line);
-  }
-
   let autokinoScreenMesh = null;
-  const standbyTex = createAutokinoStandbyTexture();
 
-  mountHeroSpot(
-    { ...kinoCfg, x: kinoCfg.screenX, z: kinoCfg.screenZ },
-    () => {
-      const g = new THREE.Group();
-      const frameMat = matte('#3E444D');
-      const accentMat = matte('#D97736');
-      const pillarMat = matte('#6E757C');
+  if (kinoCfg && !kinoCfg.disabled) {
+    const kinoPad = new THREE.Mesh(
+      new THREE.PlaneGeometry(kinoCfg.plazaWidth, kinoCfg.plazaDepth),
+      matte(config.colors.roadAsphalt)
+    );
+    kinoPad.rotation.x = -Math.PI / 2;
+    kinoPad.position.set(kinoCfg.x, 0.038, kinoCfg.z);
+    kinoPad.receiveShadow = true;
+    kinoPad.userData.noEdges = true;
+    rootGroup.add(kinoPad);
 
-      const screenW = 20;
-      const screenH = 10.5;
-      const bottomY = 3.2;
+    const stripeMat = matte(config.colors.roadLine);
+    for (let row = -1; row <= 1; row++) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.25, kinoCfg.plazaDepth - 8), stripeMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(kinoCfg.x - 4 + row * 11, 0.046, kinoCfg.z);
+      line.userData.noEdges = true;
+      rootGroup.add(line);
+    }
 
-      [-screenW * 0.36, screenW * 0.36].forEach((px) => {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, bottomY + screenH, 1.3), pillarMat);
-        pillar.position.set(px, (bottomY + screenH) / 2, -0.6);
-        g.add(pillar);
+    const standbyTex = createAutokinoStandbyTexture();
 
-        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.65, 8.5, 0.65), pillarMat);
-        brace.position.set(px, 3.8, -2.6);
-        brace.rotation.x = 0.48;
-        g.add(brace);
-      });
+    mountHeroSpot(
+      { ...kinoCfg, x: kinoCfg.screenX, z: kinoCfg.screenZ },
+      () => {
+        const g = new THREE.Group();
+        const frameMat = matte('#3E444D');
+        const accentMat = matte('#D97736');
+        const pillarMat = matte('#6E757C');
 
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(screenW + 1.4, screenH + 1.4, 0.9), frameMat);
-      frame.position.set(0, bottomY + screenH / 2, 0);
-      g.add(frame);
+        const screenW = 20;
+        const screenH = 10.5;
+        const bottomY = 3.2;
 
-      const crown = new THREE.Mesh(new THREE.BoxGeometry(screenW + 1.8, 0.9, 1.05), accentMat);
-      crown.position.set(0, bottomY + screenH + 0.9, 0);
-      g.add(crown);
+        [-screenW * 0.36, screenW * 0.36].forEach((px) => {
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, bottomY + screenH, 1.3), pillarMat);
+          pillar.position.set(px, (bottomY + screenH) / 2, -0.6);
+          g.add(pillar);
 
-      const screenMat = new THREE.MeshBasicMaterial({
-        map: standbyTex,
-        toneMapped: false
-      });
-      autokinoScreenMesh = new THREE.Mesh(new THREE.PlaneGeometry(screenW, screenH), screenMat);
-      autokinoScreenMesh.name = 'Autokino_VideoScreen';
-      autokinoScreenMesh.position.set(0, bottomY + screenH / 2, 0.5);
-      autokinoScreenMesh.userData.noEdges = true;
-      g.add(autokinoScreenMesh);
+          const brace = new THREE.Mesh(new THREE.BoxGeometry(0.65, 8.5, 0.65), pillarMat);
+          brace.position.set(px, 3.8, -2.6);
+          brace.rotation.x = 0.48;
+          g.add(brace);
+        });
 
-      addEdgesRecursive(g);
-      return g;
-    },
-    { w: 4.5, d: 22 }
-  );
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(screenW + 1.4, screenH + 1.4, 0.9), frameMat);
+        frame.position.set(0, bottomY + screenH / 2, 0);
+        g.add(frame);
 
-  // Kleines Projektor-Häuschen (ebenfalls mit Gebäude-ID!)
-  const boothGroup = new THREE.Group();
-  const boothMesh = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.2, 5.2), matte('#EAE4D3'));
-  boothMesh.position.y = 1.6;
-  boothMesh.castShadow = true;
-  boothMesh.receiveShadow = true;
-  addArchitecturalEdges(boothMesh, edgeMaterial, config.colors.edgeThresholdDeg);
-  boothGroup.add(boothMesh);
-  boothGroup.position.set(kinoCfg.x + kinoCfg.plazaWidth / 2 - 2.6, 0, kinoCfg.z - 12);
-  const boothMeta = tagBuildingMetadata(boothGroup, {
-    id: 'hero_autokino_booth',
-    name: 'Autokino Projektorhaus',
-    kind: 'hero',
-    x: boothGroup.position.x,
-    z: boothGroup.position.z,
-    rotationY: 0
-  });
-  if (typeof registerBuilding === 'function') {
-    registerBuilding({ ...boothMeta, object: boothGroup });
+        const crown = new THREE.Mesh(new THREE.BoxGeometry(screenW + 1.8, 0.9, 1.05), accentMat);
+        crown.position.set(0, bottomY + screenH + 0.9, 0);
+        g.add(crown);
+
+        const screenMat = new THREE.MeshBasicMaterial({
+          map: standbyTex,
+          toneMapped: false
+        });
+        autokinoScreenMesh = new THREE.Mesh(new THREE.PlaneGeometry(screenW, screenH), screenMat);
+        autokinoScreenMesh.name = 'Autokino_VideoScreen';
+        autokinoScreenMesh.position.set(0, bottomY + screenH / 2, 0.5);
+        autokinoScreenMesh.userData.noEdges = true;
+        g.add(autokinoScreenMesh);
+
+        addEdgesRecursive(g);
+        return g;
+      },
+      { w: 4.5, d: 22 }
+    );
+
+    // Kleines Projektor-Häuschen (ebenfalls mit Gebäude-ID!)
+    const boothGroup = new THREE.Group();
+    const boothMesh = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.2, 5.2), matte('#EAE4D3'));
+    boothMesh.position.y = 1.6;
+    boothMesh.castShadow = true;
+    boothMesh.receiveShadow = true;
+    addArchitecturalEdges(boothMesh, edgeMaterial, config.colors.edgeThresholdDeg);
+    boothGroup.add(boothMesh);
+    boothGroup.position.set(kinoCfg.x + kinoCfg.plazaWidth / 2 - 2.6, 0, kinoCfg.z - 12);
+    const boothMeta = tagBuildingMetadata(boothGroup, {
+      id: 'hero_autokino_booth',
+      name: 'Autokino Projektorhaus',
+      kind: 'hero',
+      x: boothGroup.position.x,
+      z: boothGroup.position.z,
+      rotationY: 0
+    });
+    if (typeof registerBuilding === 'function') {
+      registerBuilding({ ...boothMeta, object: boothGroup });
+    }
+    rootGroup.add(boothGroup);
+    addBoxCollider(boothGroup.position.x, boothGroup.position.z, 4.4, 5.4, 'hero_autokino_booth');
   }
-  rootGroup.add(boothGroup);
-  addBoxCollider(boothGroup.position.x, boothGroup.position.z, 4.4, 5.4, 'hero_autokino_booth');
 
   function setAutokinoVideoTexture(videoTextureOrElement) {
     if (!autokinoScreenMesh) return false;

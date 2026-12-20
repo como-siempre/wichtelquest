@@ -154,6 +154,20 @@ export function buildRoadNetwork(config) {
   });
 
   function createDefaultRoadDefs() {
+    if (Array.isArray(config.geodataRoads) && config.geodataRoads.length > 0) {
+      return config.geodataRoads.map((rd, idx) => ({
+        id: rd.id,
+        name: rd.name,
+        closed: Boolean(rd.closed),
+        width: rd.width,
+        yOffset: rd.kind === 'main' ? 0.24 : (rd.kind === 'mountain' ? 0.28 : 0.20 + (idx % 3) * 0.008),
+        segments: rd.closed ? 180 : Math.max(48, rd.points.length * 18),
+        polyLevel: rd.kind === 'main' ? 'ring' : (rd.kind === 'inner' ? 'markt' : 'inner'),
+        isCore: true,
+        points: rd.points.map(([x, z]) => [x, z])
+      }));
+    }
+
     const innerW = config.innerRoadWidth || 9.8;
     return [
       {
@@ -220,9 +234,93 @@ export function buildRoadNetwork(config) {
   let customCounter = 1;
   let terrainHeightFn = null;
 
+  let waterMesh = null;
+  const bridgesContainer = new THREE.Group();
+  bridgesContainer.name = 'Stadtbach_Bridges';
+  group.add(bridgesContainer);
+
+  const stadtbachCurve = new THREE.CatmullRomCurve3(toVec3(config.stadtbach.points), false, 'centripetal', 0.5);
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: config.colors.stadtbachWater,
+    roughness: 0.28,
+    metalness: 0.14,
+    transparent: true,
+    opacity: 0.68,
+    depthWrite: false
+  });
+  const bridgeMat = new THREE.MeshStandardMaterial({
+    color: '#A67C52',
+    roughness: config.materials.roughness,
+    metalness: config.materials.metalness
+  });
+  const railMat = new THREE.MeshStandardMaterial({
+    color: '#785538',
+    roughness: config.materials.roughness,
+    metalness: config.materials.metalness
+  });
+
+  function rebuildStadtbach() {
+    if (waterMesh) {
+      group.remove(waterMesh);
+      waterMesh.geometry.dispose();
+      waterMesh = null;
+    }
+    while (bridgesContainer.children.length > 0) {
+      bridgesContainer.remove(bridgesContainer.children[0]);
+    }
+
+    const useTerrainWater = Boolean(config.useGeodataMode && terrainHeightFn);
+    const waterGeo = buildRibbonGeometry(
+      stadtbachCurve,
+      config.stadtbach.width + 2.2,
+      84,
+      false,
+      20,
+      useTerrainWater ? terrainHeightFn : null,
+      useTerrainWater ? 0.65 : 0
+    );
+    waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    waterMesh.position.y = useTerrainWater ? 0 : -1.65;
+    waterMesh.receiveShadow = true;
+    waterMesh.name = 'Stadtbach_Water';
+    group.add(waterMesh);
+
+    [0.34, 0.7].forEach((t) => {
+      const p = stadtbachCurve.getPointAt(t);
+      const tan = stadtbachCurve.getTangentAt(t);
+      const angle = Math.atan2(tan.x, tan.z);
+      const baseH = useTerrainWater ? terrainHeightFn(p.x, p.z) + 2.1 : 0;
+      const bGroup = new THREE.Group();
+      bGroup.position.set(p.x, baseH, p.z);
+      bGroup.rotation.y = angle;
+
+      const spanW = config.stadtbach.width + 9.0;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.32, 3.6), bridgeMat);
+      deck.position.y = 0.85;
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      bGroup.add(deck);
+
+      [-1.65, 1.65].forEach((rz) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.65, 0.16), railMat);
+        rail.position.set(0, 1.32, rz);
+        rail.castShadow = true;
+        bGroup.add(rail);
+      });
+      [-spanW * 0.45, spanW * 0.45].forEach((px) => {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.2, 3.2), railMat);
+        post.position.set(px, -0.75, 0);
+        bGroup.add(post);
+      });
+
+      bridgesContainer.add(bGroup);
+    });
+  }
+
   function setHeightSampler(fn) {
     terrainHeightFn = typeof fn === 'function' ? fn : null;
     rebuild();
+    rebuildStadtbach();
   }
 
   function disposeRoadsContainer() {
@@ -266,11 +364,13 @@ export function buildRoadNetwork(config) {
         const endPt = def.points[def.points.length - 1];
         [startPt, endPt].forEach((pt, eIdx) => {
           const baseH = terrainHeightFn ? terrainHeightFn(pt[0], pt[1]) : 0;
+          const slopeX = terrainHeightFn ? Math.abs(terrainHeightFn(pt[0] + 3, pt[1]) - terrainHeightFn(pt[0] - 3, pt[1])) : 0;
+          const slopeZ = terrainHeightFn ? Math.abs(terrainHeightFn(pt[0], pt[1] + 3) - terrainHeightFn(pt[0], pt[1] - 3)) : 0;
           // Nur auf weitgehend flachen Kreuzungen eine flache Scheibe setzen (am Berghang keine steife Platte)
-          if (Math.abs(baseH) < 1.2) {
+          if (slopeX < 0.45 && slopeZ < 0.45) {
             const disc = new THREE.Mesh(new THREE.CircleGeometry(def.width * 0.62, 20), junctionAsphaltMat);
             disc.rotation.x = -Math.PI / 2;
-            disc.position.set(pt[0], baseH + 0.132, pt[1]);
+            disc.position.set(pt[0], baseH + 0.138, pt[1]);
             disc.receiveShadow = true;
             disc.name = `Road_Junction_${def.id}_${eIdx}`;
             roadsContainer.add(disc);
@@ -282,70 +382,7 @@ export function buildRoadNetwork(config) {
 
   // Initialer Aufbau (ohne Terrain; wird nach Terrain-Erstellung sofort neu gedrapt)
   rebuild();
-
-  // =========================================================================
-  // STADTBACH IM EINGESCHNITTENEN 3D-BACHBETT (Ost/Südost)
-  // =========================================================================
-  const stadtbachCurve = new THREE.CatmullRomCurve3(toVec3(config.stadtbach.points), false, 'centripetal', 0.5);
-
-  // Wasseroberfläche liegt flach & leicht transparent im -2,45 m Bachbett bei y = -1,65 m,
-  // sodass der Caddy beim Durchfahren klar sichtbar im Wasser fährt!
-  const waterGeo = buildRibbonGeometry(stadtbachCurve, config.stadtbach.width + 2.2, 72, false, 20, null, 0);
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: config.colors.stadtbachWater,
-    roughness: 0.28,
-    metalness: 0.14,
-    transparent: true,
-    opacity: 0.68,
-    depthWrite: false
-  });
-  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.y = -1.65;
-  waterMesh.receiveShadow = true;
-  waterMesh.name = 'Stadtbach_Water';
-  group.add(waterMesh);
-
-  // Zwei kleine Holzbrücken mit Brückenpfeilern über das eingeschnittene Bachbett
-  const bridgeMat = new THREE.MeshStandardMaterial({
-    color: '#A67C52',
-    roughness: config.materials.roughness,
-    metalness: config.materials.metalness
-  });
-  const railMat = new THREE.MeshStandardMaterial({
-    color: '#785538',
-    roughness: config.materials.roughness,
-    metalness: config.materials.metalness
-  });
-  [0.34, 0.7].forEach((t) => {
-    const p = stadtbachCurve.getPointAt(t);
-    const tan = stadtbachCurve.getTangentAt(t);
-    const angle = Math.atan2(tan.x, tan.z);
-    const bGroup = new THREE.Group();
-    bGroup.position.set(p.x, 0, p.z);
-    bGroup.rotation.y = angle;
-
-    const spanW = config.stadtbach.width + 9.0;
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.32, 3.6), bridgeMat);
-    deck.position.y = 0.85;
-    deck.castShadow = true;
-    deck.receiveShadow = true;
-    bGroup.add(deck);
-
-    // Geländer links/rechts & Brückenpfeiler am äußeren Ufer (Durchfahrtshöhe ~3,1 m unter der Brücke!)
-    [-1.65, 1.65].forEach((rz) => {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.65, 0.16), railMat);
-      rail.position.set(0, 1.32, rz);
-      rail.castShadow = true;
-      bGroup.add(rail);
-    });
-    [-spanW * 0.45, spanW * 0.45].forEach((px) => {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.2, 3.2), railMat);
-      post.position.set(px, -0.75, 0);
-      bGroup.add(post);
-    });
-
-    group.add(bGroup);
-  });
+  rebuildStadtbach();
 
   const bachSegments = sampleCurveSegments(stadtbachCurve, (config.stadtbach.width + 2.4) / 2, 60);
 

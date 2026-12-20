@@ -4,29 +4,35 @@
  * abgeleitet, mit breiten Arcade-Straßen für flüssiges Fahren und Driften.
  */
 
+import { GEODATA_TERRAIN } from './geodataTerrain.js';
+
 export const MAP_CONFIG = {
+  // --- Experiment-Flag (Branch exp/lod2-dgm1): Reales DGM1 + LoD2 Leutkirch (E2..H4) ---
+  useGeodataMode: true,
+  geodataRoads: GEODATA_TERRAIN.roads,
+
   // --- Parametrisierbare Layout-Knöpfe (einfach anpassbar) ---
-  roadWidth: 11.5,              // Breite Arcade-Hauptstraßen (Altstadt-Ring & Marktstraße)
-  innerRoadWidth: 9.8,          // Breite für Kornhausstraße / Bachstraße
-  spurRoadWidth: 9.5,           // Breite für den Abzweiger zum Autokino
+  roadWidth: 10.6,              // Breite Arcade-Hauptstraßen (Altstadt-Ring & Marktstraße)
+  innerRoadWidth: 8.8,          // Breite für Kornhausstraße / Bachstraße
+  spurRoadWidth: 9.8,           // Breite für Zubringer
   curbWidth: 0.75,              // Dezente helle Randsteine links & rechts
   houseOffsetFromRoad: 4.0,     // Garantierter Sicherheitsabstand zwischen Straßenrand und Hauswand
-  houseDensity: 125,            // Zielanzahl der ausgegrauten SVG-Altstadt- & Randgebäude
-  treeCount: 340,               // Anzahl Low-Poly-Bäume (Baumgürtel + Wilhelmshöhe, InstancedMesh)
+  houseDensity: 125,            // Zielanzahl der ausgegrauten SVG-Altstadt- & Randgebäude (Legacy)
+  treeCount: 520,               // Anzahl Low-Poly-Bäume (Wilhelmshöhe, Friedhof/Park, Stadtbach, Rand)
   seed: 88299,                  // Deterministischer Seed (PLZ Leutkirch)
 
-  // --- Weltgrenzen & Fahrzeug-Startpunkt (inkl. befahrbarer Wilhelmshöhe im Norden!) ---
+  // --- Weltgrenzen & Fahrzeug-Startpunkt (reale E2..H4 Geodaten-Welt 1000x750m + nördl. Wilhelmshöhe) ---
   worldBounds: {
-    minX: -295,
-    maxX: 235,
-    minZ: -285,
-    maxZ: 215
+    minX: -515,
+    maxX: 515,
+    minZ: -415,
+    maxZ: 390
   },
   spawn: {
-    // Start auf der westlichen Marktstraße mit Blick auf Gotisches Haus, Gänsbühl, Rathaus & St. Martin
-    x: -116,
-    z: 2,
-    angle: 1.82
+    // Start mitten auf der echten Marktstraße mit Blick Richtung Rathaus, Gänsbühl, Bockturm & Wilhelmshöhe
+    x: 150,
+    z: -55,
+    angle: Math.PI
   },
 
   // --- Blaupausen-Modus (Taste B) – nutzt jetzt direkt assets/ref/map.svg ---
@@ -84,13 +90,13 @@ export const MAP_CONFIG = {
     treeFoliageDeciduous: ['#7EB05B', '#8DBD64', '#6DA152']
   },
 
-  // --- Beleuchtung & Nebel ---
+  // --- Beleuchtung & Nebel (für 1000x750m Real-Leutkirch + 70m Wilhelmshöhe) ---
   lighting: {
-    hemiIntensity: 1.45,
-    sunIntensity: 2.05,
-    sunPosition: [155, 128, 135],
-    fogNear: 205,
-    fogFar: 560
+    hemiIntensity: 1.48,
+    sunIntensity: 2.08,
+    sunPosition: [260, 240, 210],
+    fogNear: 380,
+    fogFar: 1180
   },
 
   // --- Leicht ansteigende Topografie am Gänsbühl (1) ---
@@ -174,19 +180,8 @@ export const MAP_CONFIG = {
     ]
   },
 
-  // --- Stadtbach entlang der Unteren Grabenstraße (Ost/Südost) ---
-  stadtbach: {
-    width: 6.8,
-    points: [
-      [190, -112],
-      [180, -34],
-      [164, 42],
-      [130, 108],
-      [76, 158],
-      [16, 184],
-      [-42, 198]
-    ]
-  },
+  // --- Eschach / Stadtbach entlang der Unteren Grabenstraße (aus DGM1/Geodaten) ---
+  stadtbach: GEODATA_TERRAIN.stadtbach,
 
   // --- Alle 8 Leutkircher Hero-Spots + Steinkuh-Platz + Autokino (jeweils mit glbPath-Hook!) ---
   heroSpots: {
@@ -396,46 +391,46 @@ export const MAP_CONFIG = {
     }
   },
 
-  // --- Interaktive Minispiel-Stationen auf der verfeinerten Leutkirch-Map ---
+  // --- Interaktive Minispiel-Stationen auf der echten Geodaten-Leutkirch-Map (E2..H4) ---
   stations: [
-    {
-      id: 'kuh',
-      title: 'Leutkirch: Kuh aus Stein',
-      shortLabel: 'Steinkuh-Platz',
-      desc: 'Hier entsteht das Physik-Wurfspiel vor der berühmten Leutkircher Kuh aus Stein: Flaschen oder Lasso werfen, Kollisionen treffen und Punkte sammeln!',
-      x: -98,
-      z: 82,
-      radius: 7.5,
-      color: 0x38bdf8
-    },
-    {
-      id: 'autokino',
-      title: 'Autokino Leutkirch',
-      shortLabel: 'Autokino',
-      desc: 'Parke direkt vor der großen Leinwand am Stadtrand und schau dir später Familien- und Wichtel-Kurzfilme per VideoTexture an.',
-      x: -240,
-      z: 24,
-      radius: 8.5,
-      color: 0xa855f7
-    },
     {
       id: 'gaensbuehl',
       title: 'Gänsbühl & Historisches Rathaus',
       shortLabel: 'Gänsbühl',
-      desc: 'Das mittelalterliche Herz Leutkirchs – umrahmt von Rathaus (1740/41), Bockgebäude und dem 30 m hohen Bockturm.',
-      x: -54,
-      z: -30,
-      radius: 7.5,
+      desc: 'Das echte Herz der Leutkircher Altstadt – direkt zwischen Marktstraße, Rathaus, Bockgebäude und dem 33 m hohen Bockturm.',
+      x: 184,
+      z: -182,
+      radius: 8.5,
       color: 0xf97316
     },
     {
-      id: 'wald',
-      title: 'Stadtbach & Wilhelmshöhe-Blick',
-      shortLabel: 'Am Stadtbach',
-      desc: 'Am grünen Rand der Unteren Grabenstraße warten später Brennholz- und Biber-Abenteuer.',
-      x: 142,
-      z: 46,
-      radius: 7.0,
+      id: 'rewe_bahnhof',
+      title: 'Bahnhofsarkaden (REWE) & Bahnhof',
+      shortLabel: 'Bahnhof / REWE',
+      desc: 'Der westliche Treffpunkt zwischen Bahnhof Leutkirch und den Bahnhofsarkaden – ideal als Ausgangspunkt für Liefer-Quests.',
+      x: -180,
+      z: -42,
+      radius: 9.0,
+      color: 0x38bdf8
+    },
+    {
+      id: 'festhalle',
+      title: 'Festhalle & Friedhof-Park',
+      shortLabel: 'Festhalle',
+      desc: 'Am Seelhausweg direkt vor der Festhalle Leutkirch mit offenem Parkgelände und weiter Drift-Strecke.',
+      x: 75,
+      z: 295,
+      radius: 9.0,
+      color: 0xa855f7
+    },
+    {
+      id: 'wilhelmshoehe',
+      title: 'Wilhelmshöhe Gipfelblick',
+      shortLabel: 'Wilhelmshöhe',
+      desc: 'Hoch oben über der Altstadt auf dem echten DGM1-Berg – Panorama-Aussicht über ganz Leutkirch!',
+      x: 395,
+      z: -135,
+      radius: 9.5,
       color: 0x22c55e
     }
   ]

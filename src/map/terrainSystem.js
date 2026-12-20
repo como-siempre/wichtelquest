@@ -16,13 +16,13 @@ function smoothstep(edge0, edge1, x) {
  * Unterstützt Live-Sculpting im Editor (Anheben, Gruben/Absenken, Glätten, Einebnen)
  * inkl. Vertex-Farbverlauf (Talwiese, sandiges Bachbett/Gruben, Bergwiese) und JSON-Persistenz.
  */
-export function createTerrainSystem({ config, stadtbachDistFn }) {
-  const SIZE_X = 680;
-  const SIZE_Z = 680;
-  const CENTER_X = -15;
-  const CENTER_Z = -35;
-  const SEG_X = 160;
-  const SEG_Z = 160;
+export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = null }) {
+  const SIZE_X = geodataTerrain ? geodataTerrain.sizeX : 680;
+  const SIZE_Z = geodataTerrain ? geodataTerrain.sizeZ : 680;
+  const CENTER_X = geodataTerrain ? geodataTerrain.centerX : -15;
+  const CENTER_Z = geodataTerrain ? geodataTerrain.centerZ : -35;
+  const SEG_X = geodataTerrain ? geodataTerrain.segX : 160;
+  const SEG_Z = geodataTerrain ? geodataTerrain.segZ : 160;
 
   const cols = SEG_X + 1;
   const rows = SEG_Z + 1;
@@ -76,14 +76,27 @@ export function createTerrainSystem({ config, stadtbachDistFn }) {
     return h;
   }
 
-  for (let r = 0; r < rows; r++) {
-    const wz = minZ + r * cellZ;
-    for (let c = 0; c < cols; c++) {
-      const wx = minX + c * cellX;
-      const idx = r * cols + c;
-      const h = computeInitialHeight(wx, wz);
-      baseHeights[idx] = h;
-      heights[idx] = h;
+  if (geodataTerrain && geodataTerrain.heightsCmB64) {
+    const bin = atob(geodataTerrain.heightsCmB64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const cmArr = new Int16Array(bytes.buffer);
+    const len = Math.min(cmArr.length, cols * rows);
+    for (let i = 0; i < len; i++) {
+      const h = cmArr[i] * 0.01;
+      baseHeights[i] = h;
+      heights[i] = h;
+    }
+  } else {
+    for (let r = 0; r < rows; r++) {
+      const wz = minZ + r * cellZ;
+      for (let c = 0; c < cols; c++) {
+        const wx = minX + c * cellX;
+        const idx = r * cols + c;
+        const h = computeInitialHeight(wx, wz);
+        baseHeights[idx] = h;
+        heights[idx] = h;
+      }
     }
   }
 
@@ -97,6 +110,7 @@ export function createTerrainSystem({ config, stadtbachDistFn }) {
 
   const cGrass = new THREE.Color(config.colors.groundGrass);
   const cMountain = new THREE.Color(config.colors.wilhelmshoeheGrass);
+  const cSummit = new THREE.Color('#95B263');
   const cPitSoil = new THREE.Color('#B4A486');
   const cDeepBed = new THREE.Color('#8E826E');
   const cTmp = new THREE.Color();
@@ -111,17 +125,21 @@ export function createTerrainSystem({ config, stadtbachDistFn }) {
         const h = heights[idx];
         pos.setY(idx, h);
 
-        if (h < -0.15) {
+        if (h < (geodataTerrain ? -2.2 : -0.15)) {
           // Gruben & eingeschnittenes Bachbett: sandig-steinige Böschungsfarbe
-          const t = Math.min(1, Math.abs(h + 0.15) / 2.2);
-          cTmp.copy(cGrass).lerp(cPitSoil, Math.min(1, t * 1.1));
-          if (h < -2.4) {
-            cTmp.lerp(cDeepBed, Math.min(1, (-h - 2.4) / 4.0));
+          const baseThr = geodataTerrain ? -2.2 : -0.15;
+          const t = Math.min(1, Math.abs(h - baseThr) / 2.6);
+          cTmp.copy(cGrass).lerp(cPitSoil, Math.min(1, t * 0.95));
+          if (h < baseThr - 2.4) {
+            cTmp.lerp(cDeepBed, Math.min(1, (baseThr - 2.4 - h) / 4.0));
           }
-        } else if (h > 3.0) {
-          // Berghänge (Wilhelmshöhe / selbst modellierte Hügel): sattes Hügelgrün
-          const t = Math.min(1, (h - 3.0) / 22.0);
+        } else if (h > 4.0) {
+          // Berghänge (Wilhelmshöhe / echte DGM1-Höhenstufen): sattes Hügelgrün -> sonniges Gipfelgrün
+          const t = Math.min(1, (h - 4.0) / 28.0);
           cTmp.copy(cGrass).lerp(cMountain, t);
+          if (h > 36.0) {
+            cTmp.lerp(cSummit, Math.min(1, (h - 36.0) / 28.0));
+          }
         } else {
           cTmp.copy(cGrass);
         }
@@ -256,10 +274,10 @@ export function createTerrainSystem({ config, stadtbachDistFn }) {
         const idx = r * cols + c;
 
         if (tool === 'raise') {
-          heights[idx] = Math.min(55, heights[idx] + strength * falloff * dt);
+          heights[idx] = Math.min(95, heights[idx] + strength * falloff * dt);
           changed = true;
         } else if (tool === 'lower') {
-          heights[idx] = Math.max(-14, heights[idx] - strength * falloff * dt);
+          heights[idx] = Math.max(-18, heights[idx] - strength * falloff * dt);
           changed = true;
         } else if (tool === 'flatten') {
           const blend = Math.min(1, strength * 0.45 * falloff * dt);
@@ -313,7 +331,7 @@ export function createTerrainSystem({ config, stadtbachDistFn }) {
         if (Array.isArray(entry) && typeof entry[0] === 'number' && typeof entry[1] === 'number') {
           const idx = entry[0];
           if (idx >= 0 && idx < heights.length) {
-            heights[idx] = THREE.MathUtils.clamp(baseHeights[idx] + entry[1], -14, 55);
+            heights[idx] = THREE.MathUtils.clamp(baseHeights[idx] + entry[1], -18, 95);
           }
         }
       }

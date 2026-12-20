@@ -1,21 +1,23 @@
 {
-  "version": 1,
-  "map": "spielzeug-leutkirch-v1.1",
+  "version": 3,
+  "map": "Leutkirch_Geodata_LoD2_DGM1_E2H4",
   "objects": [
-    { "type": "boost", "x": -76, "z": -8, "rotYDeg": 285, "variant": 0 },
-    { "type": "ramp", "x": -6, "z": -18, "rotYDeg": 270, "variant": 1 },
-    { "type": "collectible", "x": 16, "z": -18, "rotYDeg": 0, "variant": 2 },
-    { "type": "collectible", "x": 58, "z": -18, "rotYDeg": 0, "variant": 3 },
-    { "type": "collectible", "x": -54, "z": -48, "rotYDeg": 0, "variant": 4 },
-    { "type": "collectible", "x": -40, "z": 42, "rotYDeg": 0, "variant": 5 },
-    { "type": "collectible", "x": -98, "z": 82, "rotYDeg": 0, "variant": 6 },
-    { "type": "collectible", "x": -202, "z": 20, "rotYDeg": 0, "variant": 7 },
-    { "type": "boost", "x": 38, "z": 148, "rotYDeg": 75, "variant": 8 },
-    { "type": "ramp", "x": -10, "z": 154, "rotYDeg": 90, "variant": 9 },
-    { "type": "obstacle", "x": -18, "z": -131, "rotYDeg": 15, "variant": 0 },
-    { "type": "animal", "x": 144, "z": 36, "rotYDeg": 105, "variant": 0 },
-    { "type": "animal", "x": -116, "z": -84, "rotYDeg": 45, "variant": 1 },
-    { "type": "npcCar", "x": -148, "z": 48, "rotYDeg": 0, "variant": 0 },
-    { "type": "npcCar", "x": 96, "z": -136, "rotYDeg": 180, "variant": 1 }
-  ]
+    { "type": "boost", "x": 150, "z": -95, "rotDeg": 180 },
+    { "type": "collectible", "x": 152, "z": -145, "rotDeg": 0 },
+    { "type": "collectible", "x": 188, "z": -182, "rotDeg": 0 },
+    { "type": "ramp", "x": 146, "z": -224, "rotDeg": 180 },
+    { "type": "boost", "x": -140, "z": -174, "rotDeg": 248 },
+    { "type": "collectible", "x": -220, "z": -48, "rotDeg": 0 },
+    { "type": "collectible", "x": -370, "z": -70, "rotDeg": 0 },
+    { "type": "ramp", "x": 255, "z": 78, "rotDeg": 112 },
+    { "type": "collectible", "x": 122, "z": 220, "rotDeg": 0 },
+    { "type": "collectible", "x": 75, "z": 295, "rotDeg": 0 },
+    { "type": "boost", "x": 340, "z": -18, "rotDeg": 72 },
+    { "type": "collectible", "x": 452, "z": -95, "rotDeg": 0 },
+    { "type": "collectible", "x": 395, "z": -135, "rotDeg": 0 },
+    { "type": "ramp", "x": 348, "z": -205, "rotDeg": 315 }
+  ],
+  "buildingOverrides": {},
+  "roadOverrides": null,
+  "terrainDeltas": []
 }
