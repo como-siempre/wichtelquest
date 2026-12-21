@@ -210,13 +210,13 @@ export function buildLod2Buildings({ config, getTerrainHeight, addBoxCollider })
     box.getSize(size);
     box.getCenter(center);
 
-    // Straßenfreie, polygon-interne AABB-Sub-Collider (100 % innerhalb der sichtbaren Wände,
-    // niemals über schräge Straßen ragend – verhindert alle unsichtbaren Blockaden!)
+    // Straßenfreie, polygon-interne AABB-Sub-Collider (inkl. realer Dachhöhe box.max.y,
+    // damit man hoch über die Dächer hinweg schanzen kann!)
     let primaryCollider = null;
     if (Array.isArray(safeCols) && safeCols.length > 0) {
       for (let k = 0; k < safeCols.length; k++) {
         const [bx, bz, bw, bd] = safeCols[k];
-        const col = addBoxCollider(bx, bz, bw, bd, k === 0 ? id : undefined);
+        const col = addBoxCollider(bx, bz, bw, bd, k === 0 ? id : undefined, box.max.y);
         if (k === 0) primaryCollider = col;
       }
     }

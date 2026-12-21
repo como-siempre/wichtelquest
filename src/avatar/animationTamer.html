@@ -1,0 +1,1731 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Wichtel-Quest – Animation Tamer V3.1 (Mixamo &amp; Interaktion)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #0b1120;
+      color: #f8fafc;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    .studio-panel {
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+    .studio-scroll::-webkit-scrollbar { width: 5px; }
+    .studio-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); border-radius: 4px; }
+    .studio-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 4px; }
+    input[type="range"] { accent-color: #38bdf8; }
+    input[type="text"], select { user-select: text; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Drag & Drop Overlay -->
+  <div id="drop-overlay" class="hidden fixed inset-0 z-50 bg-sky-950/85 backdrop-blur-md border-4 border-dashed border-sky-400 flex flex-col items-center justify-center pointer-events-none">
+    <div class="text-5xl mb-3">🕺</div>
+    <div id="drop-overlay-title" class="text-2xl font-extrabold text-white">Mixamo-Animation(en) hier ablegen</div>
+    <div class="text-sm text-sky-200 mt-1">.fbx-Dateien werden direkt auf Fabian gemappt (mehrere gleichzeitig möglich)</div>
+  </div>
+
+  <!-- Volltreffer-Banner oben mittig -->
+  <div id="hit-banner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-40 pointer-events-none px-6 py-3 rounded-2xl bg-emerald-500/90 border-2 border-emerald-200 shadow-2xl shadow-emerald-500/40 text-center">
+    <div id="hit-banner-title" class="text-lg font-black tracking-wide text-slate-950">🎯 VOLLTREFFER! +1</div>
+    <div id="hit-banner-sub" class="text-xs font-bold text-emerald-950">Zielscheibe getroffen</div>
+  </div>
+
+  <!-- Kontext-Prompt (Aufheben / Präzisions-Zielen / Kraftbalken) -->
+  <div id="interact-prompt" class="hidden fixed bottom-28 left-1/2 -translate-x-1/2 z-30 studio-panel px-4 py-3 rounded-2xl border-amber-400/50 text-center min-w-[290px] max-w-[440px] transition-colors">
+    <div class="flex items-center justify-center gap-2 flex-wrap">
+      <span id="interact-prompt-text" class="text-xs font-extrabold text-amber-200">📦 [E / ○] Aufheben</span>
+      <span id="aim-ammo-badge" class="hidden px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-[10px] font-mono font-bold text-amber-200">3/3 Würfe</span>
+      <span id="aim-pitch-badge" class="hidden px-2 py-0.5 rounded-full bg-slate-800 border border-slate-600 text-[10px] font-mono font-bold text-sky-300">24°</span>
+    </div>
+    <div id="aim-hint-line" class="hidden text-[10px] text-slate-300 mt-1">
+      <span class="text-white font-semibold">WASD</span> Standort wechseln · <span class="text-white font-semibold">←/→ · Rechtsklick</span> Fein zielen · <span class="text-white font-semibold">↑/↓ · Mausrad</span> Höhe · <span class="text-sky-300 font-semibold">V</span> Zielkamera · <span class="text-rose-300 font-semibold">F / △</span> Werfen
+    </div>
+    <div id="throw-charge-wrap" class="hidden mt-2">
+      <div class="flex justify-between text-[10px] text-slate-300 mb-0.5">
+        <span>Wurfkraft <span class="text-slate-400">(Shift = Mikro-Fein)</span></span>
+        <span id="throw-charge-pct" class="font-mono font-bold text-amber-300">65%</span>
+      </div>
+      <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+        <div id="throw-charge-bar" class="h-full bg-gradient-to-r from-amber-400 to-rose-500 rounded-full" style="width: 65%"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 studio-panel px-4 py-2.5 rounded-xl text-xs font-semibold text-white border-sky-400/50 transition-all">
+    Status
+  </div>
+
+  <!-- OBEN RECHTS: STATUS-HUD -->
+  <div class="fixed top-3 right-3 sm:top-4 sm:right-4 z-30 flex flex-col items-end gap-2 pointer-events-none">
+    <div class="studio-panel rounded-2xl px-4 py-3 flex items-center gap-4 pointer-events-auto">
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">State</div>
+        <div id="hud-state-badge" class="text-sm font-black tracking-wide text-emerald-400">IDLE</div>
+      </div>
+
+      <div class="h-8 w-px bg-slate-700/80"></div>
+
+      <div class="min-w-[130px] max-w-[195px]">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Aktiver Clip</div>
+        <div id="hud-clip-name" class="text-xs font-bold text-white truncate">Lade Fabian...</div>
+        <div id="hud-clip-time" class="text-[10px] font-mono text-sky-300 tabular-nums">0.00 s / 0.00 s</div>
+      </div>
+
+      <div class="h-8 w-px bg-slate-700/80"></div>
+
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Treffer</div>
+        <div id="hud-score" class="text-sm font-black text-amber-300 tabular-nums">0</div>
+      </div>
+
+      <div class="h-8 w-px bg-slate-700/80"></div>
+
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Controller</div>
+        <div class="flex items-center gap-1.5 mt-0.5">
+          <span id="hud-gp-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+          <span id="hud-gp-label" class="text-xs font-bold text-slate-400">Getrennt</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap justify-end items-center gap-2 pointer-events-auto">
+      <button id="btn-walk-cam-mode" type="button" class="studio-panel px-3 py-1.5 rounded-xl text-[11px] font-bold text-sky-300 hover:bg-slate-800 transition cursor-pointer" title="Kameramodus beim Laufen umschalten (Taste K): Verfolger (hinter Fabian) vs. Statisch/Frei (Gesicht sichtbar)">
+        🎥 Kamera: Statisch [K]
+      </button>
+      <button id="btn-beaver-speed" type="button" class="studio-panel px-3 py-1.5 rounded-xl text-[11px] font-bold text-orange-300 hover:bg-slate-800 transition cursor-pointer" title="Biber-Geschwindigkeit umschalten (Normal / Schnell / Langsam / Pause)">
+        🦫 Biber: Normal
+      </button>
+      <button id="btn-respawn-props" type="button" class="studio-panel px-3 py-1.5 rounded-xl text-[11px] font-bold text-amber-300 hover:bg-slate-800 transition cursor-pointer">
+        🪵 Objekte neu spawnen
+      </button>
+      <button id="btn-reload-fabian" type="button" class="studio-panel px-3 py-1.5 rounded-xl text-[11px] font-bold text-emerald-300 hover:bg-slate-800 transition cursor-pointer">
+        🔄 Fabian + 9 Mixamo laden
+      </button>
+      <button id="btn-reset-pos" type="button" class="studio-panel px-3 py-1.5 rounded-xl text-[11px] font-bold text-slate-200 hover:bg-slate-800 transition cursor-pointer">
+        Reset [R]
+      </button>
+    </div>
+  </div>
+
+  <!-- UNTEN RECHTS: LIVE-AKTIONS-BAR & STEUERUNG -->
+  <div class="fixed bottom-4 right-4 z-20 flex flex-col items-end gap-2 max-w-[600px]">
+    <div id="quick-actions-bar" class="studio-panel rounded-2xl p-2 flex flex-wrap justify-end gap-1.5">
+      <button type="button" data-trigger="JUMP" class="quick-act-btn px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-[11px] font-bold text-amber-200 transition cursor-pointer">
+        ⬆ Jump [Space]
+      </button>
+      <button type="button" data-trigger="PICKUP" class="quick-act-btn px-2.5 py-1.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/50 text-[11px] font-bold text-emerald-200 transition cursor-pointer">
+        🤲 Aufheben [E]
+      </button>
+      <button id="btn-aim-cam" type="button" data-trigger="AIM" class="quick-act-btn px-2.5 py-1.5 rounded-lg bg-sky-400 text-slate-950 border border-sky-200 text-[11px] font-black transition cursor-pointer">
+        🔭 Zielkamera: Auto [V]
+      </button>
+      <button type="button" data-trigger="THROW" class="quick-act-btn px-2.5 py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-[11px] font-bold text-rose-200 transition cursor-pointer">
+        🎯 Werfen [F]
+      </button>
+      <button type="button" data-trigger="CROUCH" class="quick-act-btn px-2.5 py-1.5 rounded-lg bg-teal-500/20 hover:bg-teal-500/35 border border-teal-400/40 text-[11px] font-bold text-teal-200 transition cursor-pointer">
+        🧎 Ducken [C]
+      </button>
+      <button type="button" data-trigger="SIT" class="quick-act-btn px-2.5 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/40 text-[11px] font-bold text-indigo-200 transition cursor-pointer">
+        🪑 Sitzen [5]
+      </button>
+      <button type="button" data-trigger="VICTORY" class="quick-act-btn px-2.5 py-1.5 rounded-lg bg-yellow-500/20 hover:bg-yellow-500/35 border border-yellow-400/40 text-[11px] font-bold text-yellow-200 transition cursor-pointer">
+        🏆 Jubeln [1]
+      </button>
+      <button type="button" data-trigger="CLAP" class="quick-act-btn px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-[11px] font-bold text-sky-200 transition cursor-pointer">
+        👏 Klatschen [2]
+      </button>
+      <button type="button" data-trigger="WAVE" class="quick-act-btn px-2.5 py-1.5 rounded-lg bg-fuchsia-500/20 hover:bg-fuchsia-500/35 border border-fuchsia-400/40 text-[11px] font-bold text-fuchsia-200 transition cursor-pointer">
+        👋 Winken [3]
+      </button>
+      <button type="button" data-trigger="DANCE" class="quick-act-btn px-2.5 py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/40 text-[11px] font-bold text-purple-200 transition cursor-pointer">
+        💃 Tanzen [4]
+      </button>
+    </div>
+
+    <div class="hidden sm:block studio-panel rounded-2xl px-4 py-2 text-[11px] text-slate-300 space-y-0.5 pointer-events-none">
+      <div><span class="text-white font-semibold">WASD / Stick</span> Laufen · <span class="text-white font-semibold">Shift / R2</span> Sprint · <span class="text-amber-300 font-semibold">Space / X</span> Springen · <span class="text-teal-300 font-semibold">C / L1</span> Ducken</div>
+      <div><span class="text-emerald-300 font-semibold">E / ○</span> Bücken &amp; Aufheben · <span class="text-rose-300 font-semibold">F / Q / △</span> Werfen (halten = Kraft) · <span class="text-sky-300 font-semibold">1–5</span> Posen/Emotes</div>
+    </div>
+  </div>
+
+  <!-- LINKS: STUDIO-PANEL -->
+  <div class="fixed top-3 left-3 sm:top-4 sm:left-4 z-30 w-[calc(100vw-24px)] max-w-[405px] flex flex-col gap-2">
+    <div class="studio-panel rounded-2xl px-4 py-3 flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] shrink-0"></span>
+          <h1 class="text-sm font-extrabold text-white tracking-tight truncate">Animation Tamer V3.1 · Mixamo</h1>
+        </div>
+        <p id="loaded-model-name" class="text-[11px] text-slate-400 truncate mt-0.5">Initialisiere...</p>
+      </div>
+      <button id="btn-toggle-panel" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition cursor-pointer shrink-0">
+        Einklappen
+      </button>
+    </div>
+
+    <div id="panel-body" class="studio-panel rounded-2xl p-4 space-y-4 max-h-[calc(100vh-105px)] overflow-y-auto studio-scroll">
+
+      <!-- 1. MODUS-UMSCHALTER -->
+      <div class="p-1 rounded-xl bg-slate-900/90 border border-slate-700/80 grid grid-cols-2 gap-1">
+        <button id="btn-mode-play" type="button" class="py-2 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 transition cursor-pointer">
+          🎮 Spiel-Modus
+        </button>
+        <button id="btn-mode-inspector" type="button" class="py-2 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition cursor-pointer">
+          🔍 Clip-Inspektor
+        </button>
+      </div>
+
+      <!-- 2. MIXAMO-ANIMATIONEN & AVATAR LADEN -->
+      <div class="p-3 rounded-xl bg-slate-900/80 border border-sky-500/35 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-sky-300">🕺 Mixamo-Repertoire erweitern</span>
+          <span id="rig-bone-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 font-mono">0 Knochen</span>
+        </div>
+
+        <input id="mixamo-file-input" type="file" accept=".fbx,.glb,.gltf" multiple class="hidden" />
+        <input id="avatar-file-input" type="file" accept=".glb,.gltf,.fbx" class="hidden" />
+
+        <button id="btn-add-mixamo" type="button" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-sky-600/25 transition flex items-center justify-center gap-2 cursor-pointer">
+          <span>➕</span>
+          <span>Mixamo-Animation(en) hinzufügen (.fbx / .glb)</span>
+        </button>
+
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btn-change-avatar" type="button" class="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 transition cursor-pointer">
+            🧍 Avatar wechseln
+          </button>
+          <select id="sel-drop-mode" class="px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-[11px] text-sky-300 font-semibold focus:outline-none">
+            <option value="mixamo">Drop: + Mixamo-Clip</option>
+            <option value="avatar">Drop: Avatar ersetzen</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 3. CLIP-BIBLIOTHEK -->
+      <div class="border-t border-slate-700/60 pt-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Animations-Bibliothek</span>
+          <span id="clip-count-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-semibold">0 Clips</span>
+        </div>
+        <div id="clip-list" class="space-y-1.5 max-h-44 overflow-y-auto studio-scroll pr-1">
+          <div class="text-[11px] text-slate-400 italic">Lade Clips...</div>
+        </div>
+      </div>
+
+      <!-- 4. MIXAMO / CLIP-KONFIGURATION -->
+      <div id="section-clip-config" class="p-3 rounded-xl bg-slate-900/75 border border-amber-400/30 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-amber-300 truncate">⚙️ Clip-Konfiguration</span>
+          <span id="clip-diag-badge" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-emerald-300 font-mono shrink-0">–</span>
+        </div>
+
+        <div class="flex gap-1.5">
+          <input id="input-clip-rename" type="text" placeholder="Clip-Name..." class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400" />
+          <button id="btn-delete-clip" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-xs font-bold transition cursor-pointer" title="Clip entfernen">
+            🗑
+          </button>
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Clip-Geschwindigkeit</span>
+            <span id="val-clip-speed" class="text-amber-300 font-mono font-semibold">1.00x</span>
+          </div>
+          <input id="slider-clip-speed" type="range" min="0.2" max="4.5" step="0.05" value="1.0" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+        </div>
+
+        <div>
+          <div class="text-[10px] text-slate-400 mb-1">Abspielmodus (Loop)</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button type="button" data-loop="repeat" class="clip-loop-btn py-1.5 px-2 rounded-lg text-[11px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/50 cursor-pointer">🔁 Dauerschleife</button>
+            <button type="button" data-loop="once" class="clip-loop-btn py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer">1️⃣ Einmalig</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="text-[10px] text-slate-400 mb-1">Root-Motion-Sperre (In-Place pro Clip)</div>
+          <div class="grid grid-cols-3 gap-1">
+            <button type="button" data-rlock="xz" class="clip-rlock-btn py-1.5 px-1.5 rounded-lg text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-pointer">Nur XZ</button>
+            <button type="button" data-rlock="xyz" class="clip-rlock-btn py-1.5 px-1.5 rounded-lg text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer">XYZ fix</button>
+            <button type="button" data-rlock="off" class="clip-rlock-btn py-1.5 px-1.5 rounded-lg text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer">Aus</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Hüft-Bewegung / Sprung-Hub</span>
+            <span id="val-hips-scale" class="text-slate-200 font-mono font-semibold">1.00x</span>
+          </div>
+          <input id="slider-hips-scale" type="range" min="0" max="2.0" step="0.05" value="1.0" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+        </div>
+
+        <div class="pt-2 border-t border-slate-800 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Timeline &amp; Trim</span>
+            <button id="btn-play-pause" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-bold text-white cursor-pointer">⏸ Pause</button>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[10px] text-slate-400 mb-0.5">
+              <span>Scrubber</span>
+              <span id="val-scrub" class="text-sky-300 font-mono">0.00 s / 0.00 s</span>
+            </div>
+            <input id="slider-scrub" type="range" min="0" max="1" step="0.01" value="0" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <div class="flex justify-between text-[10px] text-slate-400 mb-0.5">
+                <span>Start-Trim</span>
+                <span id="val-trim-start" class="text-slate-200 font-mono">0.00 s</span>
+              </div>
+              <input id="slider-trim-start" type="range" min="0" max="1" step="0.02" value="0" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[10px] text-slate-400 mb-0.5">
+                <span>End-Trim</span>
+                <span id="val-trim-end" class="text-slate-200 font-mono">1.00 s</span>
+              </div>
+              <input id="slider-trim-end" type="range" min="0" max="1" step="0.02" value="1" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+          </div>
+
+          <div class="flex gap-1.5 pt-0.5">
+            <input id="input-subclip-name" type="text" placeholder="Neuer Sub-Clip-Name..." class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
+            <button id="btn-save-subclip" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition shrink-0 cursor-pointer">✂️ Sub-Clip</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. STATE-MACHINE (BEWEGUNGSREPERTOIRE) -->
+      <div class="border-t border-slate-700/60 pt-3 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Bewegungsrepertoire (12 Slots)</span>
+        </div>
+
+        <div id="state-machine-grid" class="grid grid-cols-2 gap-2"></div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <div>
+            <div class="flex justify-between text-[10px] text-slate-400 mb-1">
+              <span>Global-Speed</span>
+              <span id="val-global-speed" class="text-slate-200 font-mono">1.00x</span>
+            </div>
+            <input id="slider-global-speed" type="range" min="0.4" max="2.0" step="0.05" value="1.0" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[10px] text-slate-400 mb-1">
+              <span>Crossfade</span>
+              <span id="val-blend" class="text-slate-200 font-mono">0.20 s</span>
+            </div>
+            <input id="slider-blend" type="range" min="0.05" max="0.6" step="0.05" value="0.20" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. LICHT, MATERIAL-FIX & KALIBRIERUNG -->
+      <details class="border-t border-slate-700/60 pt-3">
+        <summary class="text-[11px] font-bold uppercase tracking-wider text-slate-300 cursor-pointer list-none flex items-center justify-between">
+          <span>☀️ Licht, Material-Fix &amp; Kalibrierung</span>
+          <span class="text-sky-400 text-[10px]">Aufklappen ▾</span>
+        </summary>
+
+        <div class="mt-3 space-y-3">
+          <div class="grid grid-cols-2 gap-1.5">
+            <button type="button" data-preset="studio" class="light-preset-btn py-1.5 px-2 rounded-lg text-[11px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/50 cursor-pointer">Studio (Hell)</button>
+            <button type="button" data-preset="daylight" class="light-preset-btn py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer">Tageslicht</button>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+              <span>Belichtung (Exposure)</span>
+              <span id="val-exposure" class="text-amber-300 font-mono font-semibold">1.35</span>
+            </div>
+            <input id="slider-exposure" type="range" min="0.6" max="2.5" step="0.05" value="1.35" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+          </div>
+
+          <div class="space-y-1.5 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800">
+            <label class="flex items-center justify-between text-[11px] text-slate-200 cursor-pointer">
+              <span>Alpha-Blend Fix (DepthWrite)</span>
+              <input id="chk-alpha-fix" type="checkbox" checked class="accent-sky-400 cursor-pointer" />
+            </label>
+            <label class="flex items-center justify-between text-[11px] text-slate-200 cursor-pointer">
+              <span>PBR Matte-Fix</span>
+              <input id="chk-matte-fix" type="checkbox" checked class="accent-sky-400 cursor-pointer" />
+            </label>
+            <div class="grid grid-cols-2 gap-1.5 pt-1">
+              <button type="button" data-side="front" class="face-side-btn py-1 rounded-lg text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer">FrontSide</button>
+              <button type="button" data-side="double" class="face-side-btn py-1 rounded-lg text-[10px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/50 cursor-pointer">DoubleSide</button>
+            </div>
+          </div>
+
+          <div class="space-y-2 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800">
+            <div class="grid grid-cols-4 gap-1">
+              <button type="button" data-deg="0" class="rot-btn py-1 rounded-lg text-[11px] font-bold bg-sky-500 text-slate-950 cursor-pointer">0°</button>
+              <button type="button" data-deg="90" class="rot-btn py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 cursor-pointer">90°</button>
+              <button type="button" data-deg="180" class="rot-btn py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 cursor-pointer">180°</button>
+              <button type="button" data-deg="270" class="rot-btn py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 cursor-pointer">270°</button>
+            </div>
+            <div>
+              <div class="flex justify-between text-[10px] text-slate-400">
+                <span>Skalierung</span>
+                <span id="val-scale" class="text-slate-200 font-mono">1.00x (1.80 m)</span>
+              </div>
+              <input id="slider-scale" type="range" min="0.5" max="2.0" step="0.05" value="1.0" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[10px] text-slate-400">
+                <span>Boden-Offset (Y)</span>
+                <span id="val-offset" class="text-slate-200 font-mono">0.00 m</span>
+              </div>
+              <input id="slider-offset" type="range" min="-0.5" max="0.5" step="0.02" value="0.0" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer" />
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mesh-Inspektor</span>
+              <span id="mesh-count-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">0 Meshes</span>
+            </div>
+            <div id="mesh-list" class="space-y-1 max-h-28 overflow-y-auto studio-scroll pr-1"></div>
+          </div>
+        </div>
+      </details>
+
+      <!-- 7. KONFIGURATION EXPORTIEREN / IMPORTIEREN -->
+      <div class="border-t border-slate-700/60 pt-3 grid grid-cols-2 gap-1.5">
+        <button id="btn-copy-json" type="button" class="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold text-sky-300 transition cursor-pointer">📋 JSON kopieren</button>
+        <button id="btn-download-json" type="button" class="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold text-emerald-300 transition cursor-pointer">💾 JSON speichern</button>
+        <input id="json-import-input" type="file" accept=".json" class="hidden" />
+        <button id="btn-import-json" type="button" class="col-span-2 py-1.5 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-300 transition cursor-pointer">📂 Gespeicherte Avatar-Config (.json) importieren</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { createWichtelAvatarController, AVATAR_STATES } from './avatarController.js';
+    import { createThrowablesSystem } from './throwablesSystem.js';
+
+    const DEFAULT_AVATAR_URL = '../../assets/models/fabian_v2.glb';
+    const DEFAULT_MIXAMO_CLIPS = [
+      { name: 'Walking', url: '../../assets/models/mixamo/Walking.fbx', state: 'WALK', loop: 'repeat', rootLock: 'xz' },
+      { name: 'Running', url: '../../assets/models/mixamo/Running.fbx', state: 'RUN', loop: 'repeat', rootLock: 'xz' },
+      { name: 'Jumping', url: '../../assets/models/mixamo/Jumping.fbx', state: 'JUMP', loop: 'once', rootLock: 'xz' },
+      { name: 'Picking Up', url: '../../assets/models/mixamo/Picking_Up.fbx', state: 'PICKUP', loop: 'once', rootLock: 'xz', speed: 1.4 },
+      { name: 'Throw', url: '../../assets/models/mixamo/Throw.fbx', state: 'THROW', loop: 'once', rootLock: 'xz', speed: 3.5 },
+      { name: 'Victory', url: '../../assets/models/mixamo/Victory.fbx', state: 'VICTORY', loop: 'once', rootLock: 'xz' },
+      { name: 'Clapping', url: '../../assets/models/mixamo/Clapping.fbx', state: 'CLAP', loop: 'repeat', rootLock: 'xz' },
+      { name: 'Sitting Idle', url: '../../assets/models/mixamo/Sitting_Idle.fbx', state: 'SIT', loop: 'repeat', rootLock: 'xz' },
+      { name: 'Crouching Idle', url: '../../assets/models/mixamo/Crouching_Idle.fbx', state: 'CROUCH', loop: 'repeat', rootLock: 'xz' }
+    ];
+
+    /* =====================================================================
+       1. SZENE, KAMERA, LICHT & REFERENZ-CADDY
+       ===================================================================== */
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111827);
+    scene.fog = new THREE.Fog(0x111827, 36, 95);
+
+    const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 500);
+    camera.position.set(0.8, 2.5, 5.6);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.35;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+    scene.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x64748b, 1.45);
+    hemiLight.position.set(0, 25, 0);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfffdf5, 2.1);
+    keyLight.position.set(8, 16, 12);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 65;
+    keyLight.shadow.camera.left = -22;
+    keyLight.shadow.camera.right = 22;
+    keyLight.shadow.camera.top = 22;
+    keyLight.shadow.camera.bottom = -22;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xe0f2fe, 1.25);
+    fillLight.position.set(-10, 8, 10);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.0);
+    rimLight.position.set(-6, 10, -12);
+    scene.add(rimLight);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 1.4;
+    controls.maxDistance = 18;
+    controls.maxPolarAngle = Math.PI / 2 - 0.03;
+    controls.target.set(0, 1.05, 0);
+
+    const WORLD_HALF = 25;
+    const floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9, metalness: 0.04 })
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    const gridHelper = new THREE.GridHelper(WORLD_HALF * 2, 50, 0x38bdf8, 0x334155);
+    gridHelper.position.y = 0.01;
+    scene.add(gridHelper);
+
+    // Maßstabsgetreuer roter Referenz-Caddy (4,4 m lang)
+    (function buildReferenceCaddy() {
+      const caddy = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.2 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.7 });
+
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.75, 4.4), bodyMat);
+      lower.position.y = 0.775;
+      lower.castShadow = true;
+      lower.receiveShadow = true;
+      caddy.add(lower);
+
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.65, 2.95), bodyMat);
+      cabin.position.set(0, 1.475, -0.35);
+      cabin.castShadow = true;
+      caddy.add(cabin);
+
+      const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.48, 0.08), glassMat);
+      frontGlass.position.set(0, 1.44, 1.14);
+      caddy.add(frontGlass);
+
+      [[-0.95, 1.38], [0.95, 1.38], [-0.95, -1.38], [0.95, -1.38]].forEach(([wx, wz]) => {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.28, 20), darkMat);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(wx, 0.4, wz);
+        wheel.castShadow = true;
+        caddy.add(wheel);
+      });
+
+      caddy.position.set(4.2, 0, -1.5);
+      caddy.rotation.y = -0.35;
+      scene.add(caddy);
+    })();
+
+    let lightPreset = 'studio';
+    let exposure = 1.35;
+    function applyLightPreset(preset) {
+      lightPreset = preset;
+      if (preset === 'daylight') {
+        scene.background.setHex(0xcbdff2);
+        scene.fog.color.setHex(0xcbdff2);
+        floorMesh.material.color.setHex(0xd6e6c9);
+        ambientLight.intensity = 1.05;
+        hemiLight.color.setHex(0xffffff);
+        hemiLight.groundColor.setHex(0x94a3b8);
+        hemiLight.intensity = 1.65;
+        keyLight.color.setHex(0xfffbeb);
+        keyLight.intensity = 2.4;
+      } else {
+        scene.background.setHex(0x111827);
+        scene.fog.color.setHex(0x111827);
+        floorMesh.material.color.setHex(0x1e293b);
+        ambientLight.intensity = 0.9;
+        hemiLight.color.setHex(0xf8fafc);
+        hemiLight.groundColor.setHex(0x64748b);
+        hemiLight.intensity = 1.45;
+        keyLight.color.setHex(0xfffdf5);
+        keyLight.intensity = 2.1;
+      }
+      document.querySelectorAll('.light-preset-btn').forEach((btn) => {
+        const active = btn.dataset.preset === preset;
+        btn.className = active
+          ? 'light-preset-btn py-1.5 px-2 rounded-lg text-[11px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/50 cursor-pointer'
+          : 'light-preset-btn py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer';
+      });
+    }
+
+    /* =====================================================================
+       2. AVATAR-CONTROLLER & GREIF-/WURF-SANDBOX
+       ===================================================================== */
+    const STUDIO = {
+      mode: 'play',
+      selectedClipId: null,
+      inspectorPlaying: true,
+      chargingThrow: false,
+      throwChargeTime: 0,
+      walkCamMode: 'static', // 'follow' (immer hinter Fabian) | 'static' (frei/statisch, Gesicht sichtbar)
+      aimCamToggle: true,
+      aimCamHold: false,
+      wasFollowCamActive: false,
+      postThrowCamTimer: 0,
+      mouseAimYawQueue: 0,
+      mouseAimPitchQueue: 0,
+      mouseLeftThrowHold: false,
+      hitBannerTimer: 0
+    };
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 3400);
+    }
+
+    function showHitBanner(score, itemLabel = '', targetName = 'Zielscheibe', pts = 1) {
+      const el = document.getElementById('hit-banner');
+      const isBeaver = targetName === 'Biber';
+      document.getElementById('hit-banner-title').textContent = isBeaver
+        ? `🦫 BIBER GETROFFEN! (+${pts})`
+        : `🎯 VOLLTREFFER! (+${pts})`;
+      document.getElementById('hit-banner-sub').textContent = itemLabel
+        ? `${itemLabel} → ${targetName} (Gesamt: ${score} Pkt)`
+        : `${targetName} getroffen! (Gesamt: ${score} Pkt)`;
+      el.classList.remove('hidden');
+      STUDIO.hitBannerTimer = 1.75;
+    }
+
+    const avatar = createWichtelAvatarController({
+      targetHeight: 1.8,
+      worldHalf: WORLD_HALF,
+      onStatusChange: () => renderAllUI()
+    });
+    scene.add(avatar.root);
+
+    const throwables = createThrowablesSystem({
+      scene,
+      avatar,
+      worldHalf: WORLD_HALF - 1,
+      onToast: showToast,
+      onScoreChange: (newScore, itemLabel, targetName, pts) => {
+        document.getElementById('hud-score').textContent = String(newScore);
+        showHitBanner(newScore, itemLabel, targetName, pts);
+      }
+    });
+
+    window.__wichtelAvatar = avatar;
+    window.__wichtelThrowables = throwables;
+
+    async function loadDefaultFabianAndMixamo() {
+      showToast('⏳ Lade fabian_v2.glb & alle 9 Mixamo-Animationen...');
+      try {
+        await avatar.loadAvatarFromUrl(DEFAULT_AVATAR_URL, 'fabian_v2.glb');
+        let loadedCount = 0;
+        for (const item of DEFAULT_MIXAMO_CLIPS) {
+          try {
+            await avatar.addMixamoAnimationFromUrl(item.url, {
+              name: item.name,
+              state: item.state,
+              loop: item.loop,
+              rootLock: item.rootLock,
+              speed: item.speed ?? 1.0
+            });
+            loadedCount++;
+          } catch (mixErr) {
+            console.warn(`Mixamo-Clip ${item.name} konnte nicht geladen werden:`, mixErr);
+          }
+        }
+        const preferred = avatar.state.clips.find((c) => c.id === avatar.state.stateMap.PICKUP) || avatar.state.clips[0];
+        if (preferred) selectClip(preferred.id, false);
+        if (avatar.state.stateMap.IDLE) {
+          avatar.playClip(avatar.state.stateMap.IDLE, 0.1, true);
+        }
+        renderAllUI();
+        showToast(`✅ Fabian geladen + ${loadedCount} Mixamo-Animationen einsatzbereit!`);
+      } catch (err) {
+        console.warn('Auto-Load fehlgeschlagen, starte mit Dummy:', err);
+        avatar.loadDummy();
+        showToast('ℹ️ Dummy aktiv – ziehe fabian_v2.glb ins Fenster');
+      }
+    }
+
+    /* =====================================================================
+       3. UI-RENDERING
+       ===================================================================== */
+    function setMode(mode) {
+      STUDIO.mode = mode;
+      const btnPlay = document.getElementById('btn-mode-play');
+      const btnInsp = document.getElementById('btn-mode-inspector');
+      if (mode === 'play') {
+        btnPlay.className = 'py-2 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 transition cursor-pointer';
+        btnInsp.className = 'py-2 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition cursor-pointer';
+      } else {
+        btnInsp.className = 'py-2 rounded-lg text-xs font-bold bg-sky-500 text-slate-950 transition cursor-pointer';
+        btnPlay.className = 'py-2 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition cursor-pointer';
+        if (STUDIO.selectedClipId) {
+          avatar.playClip(STUDIO.selectedClipId, 0.12, true);
+        }
+      }
+    }
+
+    function selectClip(clipId, switchToInspector = true) {
+      const entry = avatar.state.clips.find((c) => c.id === clipId);
+      if (!entry) return;
+      STUDIO.selectedClipId = clipId;
+      if (switchToInspector) setMode('inspector');
+      if (STUDIO.mode === 'inspector') {
+        avatar.playClip(clipId, 0.12, true);
+      }
+      renderClipList();
+      renderSelectedClipConfig();
+    }
+
+    function renderClipList() {
+      const list = document.getElementById('clip-list');
+      const clips = avatar.state.clips;
+      document.getElementById('clip-count-badge').textContent = `${clips.length} Clips`;
+      list.innerHTML = '';
+
+      if (clips.length === 0) {
+        list.innerHTML = '<div class="text-[11px] text-slate-400 italic">Noch keine Clips geladen.</div>';
+        return;
+      }
+
+      const clipToSlots = new Map();
+      Object.entries(avatar.state.stateMap).forEach(([slot, cid]) => {
+        if (!cid) return;
+        if (!clipToSlots.has(cid)) clipToSlots.set(cid, []);
+        clipToSlots.get(cid).push(slot);
+      });
+
+      clips.forEach((c) => {
+        const active = c.id === STUDIO.selectedClipId;
+        const slots = clipToSlots.get(c.id) || [];
+        const typeBadge =
+          c.sourceType === 'mixamo'
+            ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[9px] font-bold">MIXAMO</span>'
+            : c.sourceType === 'subclip'
+              ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">SUB</span>'
+              : '<span class="px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 text-[9px] font-bold">GLB</span>';
+
+        const slotHtml = slots
+          .map((s) => `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[9px] font-bold">${s}</span>`)
+          .join('');
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = active
+          ? 'w-full text-left px-3 py-2 rounded-xl bg-sky-500/20 border border-sky-400/70 transition cursor-pointer'
+          : 'w-full text-left px-3 py-2 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700/80 transition cursor-pointer';
+        btn.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-white truncate">${c.name}</span>
+            <span class="text-[10px] font-mono text-slate-400 shrink-0">${c.processedClip.duration.toFixed(2)}s · ${c.config.speed.toFixed(2)}x</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1 mt-1">
+            ${typeBadge}
+            ${slotHtml}
+            <span class="text-[9px] text-slate-400 ml-auto">${c.config.loop === 'once' ? '1x' : 'Loop'} · Lock:${c.config.rootLock.toUpperCase()}</span>
+          </div>
+        `;
+        btn.addEventListener('click', () => selectClip(c.id, true));
+        list.appendChild(btn);
+      });
+    }
+
+    function renderSelectedClipConfig() {
+      const entry = avatar.state.clips.find((c) => c.id === STUDIO.selectedClipId) || avatar.state.clips[0];
+      const box = document.getElementById('section-clip-config');
+      if (!entry) {
+        box.classList.add('opacity-50', 'pointer-events-none');
+        return;
+      }
+      box.classList.remove('opacity-50', 'pointer-events-none');
+      STUDIO.selectedClipId = entry.id;
+
+      document.getElementById('input-clip-rename').value = entry.name;
+      const stats = entry.stats || {};
+      document.getElementById('clip-diag-badge').textContent =
+        stats.matchedBoneCount ? `${stats.matchedBoneCount} Knochen ✅` : `${entry.processedClip.tracks.length} Tracks`;
+
+      document.getElementById('slider-clip-speed').value = entry.config.speed;
+      document.getElementById('val-clip-speed').textContent = `${entry.config.speed.toFixed(2)}x`;
+
+      document.querySelectorAll('.clip-loop-btn').forEach((b) => {
+        const active = b.dataset.loop === entry.config.loop;
+        b.className = active
+          ? 'clip-loop-btn py-1.5 px-2 rounded-lg text-[11px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/50 cursor-pointer'
+          : 'clip-loop-btn py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer';
+      });
+
+      document.querySelectorAll('.clip-rlock-btn').forEach((b) => {
+        const active = b.dataset.rlock === entry.config.rootLock;
+        b.className = active
+          ? 'clip-rlock-btn py-1.5 px-1.5 rounded-lg text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-pointer'
+          : 'clip-rlock-btn py-1.5 px-1.5 rounded-lg text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer';
+      });
+
+      document.getElementById('slider-hips-scale').value = entry.config.hipsMotionScale;
+      document.getElementById('val-hips-scale').textContent = `${entry.config.hipsMotionScale.toFixed(2)}x`;
+
+      const rawDur = Math.max(0.05, entry.rawClip.duration);
+      const tStart = entry.config.trimStart || 0;
+      const tEnd = entry.config.trimEnd ?? rawDur;
+
+      document.getElementById('slider-scrub').max = Math.max(0.05, entry.processedClip.duration).toFixed(2);
+      const sStart = document.getElementById('slider-trim-start');
+      sStart.max = rawDur.toFixed(2);
+      sStart.value = tStart.toFixed(2);
+      document.getElementById('val-trim-start').textContent = `${tStart.toFixed(2)} s`;
+
+      const sEnd = document.getElementById('slider-trim-end');
+      sEnd.max = rawDur.toFixed(2);
+      sEnd.value = Math.min(rawDur, tEnd).toFixed(2);
+      document.getElementById('val-trim-end').textContent = `${Math.min(rawDur, tEnd).toFixed(2)} s`;
+    }
+
+    function renderStateMachineDropdowns() {
+      const grid = document.getElementById('state-machine-grid');
+      grid.innerHTML = '';
+
+      AVATAR_STATES.forEach(({ key, label, hotkey }) => {
+        const wrap = document.createElement('div');
+        wrap.innerHTML = `
+          <label class="flex items-center justify-between text-[10px] text-slate-400 mb-1">
+            <span class="truncate font-semibold text-slate-300">${label}</span>
+            <span class="text-[9px] text-slate-500 font-mono ml-1">${hotkey}</span>
+          </label>
+        `;
+        const sel = document.createElement('select');
+        sel.className = 'w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-white focus:outline-none focus:border-emerald-400';
+        sel.innerHTML = '<option value="">-- Keiner --</option>';
+        avatar.state.clips.forEach((c) => {
+          const opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = `${c.sourceType === 'mixamo' ? '[M] ' : ''}${c.name}`;
+          if (avatar.state.stateMap[key] === c.id) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.addEventListener('change', (e) => {
+          avatar.state.stateMap[key] = e.target.value;
+          renderClipList();
+        });
+        wrap.appendChild(sel);
+        grid.appendChild(wrap);
+      });
+    }
+
+    function renderMeshInspector() {
+      const list = document.getElementById('mesh-list');
+      const meshes = avatar.state.loadedMeshes;
+      document.getElementById('mesh-count-badge').textContent = `${meshes.length} Meshes`;
+      list.innerHTML = '';
+      meshes.forEach((entry) => {
+        const row = document.createElement('label');
+        row.className = 'flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-800/70 text-[10px] cursor-pointer';
+        row.innerHTML = `
+          <span class="flex items-center gap-2 min-w-0">
+            <input type="checkbox" ${entry.mesh.visible ? 'checked' : ''} class="accent-sky-400 cursor-pointer shrink-0" />
+            <span class="text-slate-200 truncate">${entry.name}</span>
+          </span>
+          <span class="text-[9px] text-slate-400 font-mono">${entry.isSkinned ? 'Skinned' : 'Mesh'}</span>
+        `;
+        row.querySelector('input').addEventListener('change', (e) => {
+          entry.mesh.visible = e.target.checked;
+        });
+        list.appendChild(row);
+      });
+    }
+
+    function renderAllUI() {
+      document.getElementById('loaded-model-name').textContent = avatar.state.modelName;
+      const boneCount = avatar.state.targetRig ? avatar.state.targetRig.boneMap.size : 0;
+      document.getElementById('rig-bone-badge').textContent = `${boneCount} Knochen`;
+      renderClipList();
+      renderSelectedClipConfig();
+      renderStateMachineDropdowns();
+      renderMeshInspector();
+    }
+
+    /* =====================================================================
+       4. INPUT (TASTATUR + DUALSENSE / DUALSHOCK 4)
+       ===================================================================== */
+    const keys = {};
+    const prevPressed = {
+      jump: false,
+      pickup: false,
+      throwHold: false,
+      aimToggle: false,
+      crouch: false,
+      sit: false,
+      victory: false,
+      clap: false,
+      wave: false,
+      dance: false
+    };
+    const input = {
+      moveX: 0,
+      moveZ: 0,
+      camX: 0,
+      camY: 0,
+      sprint: false,
+      aimMode: false,
+      aimCameraActive: false,
+      fineYawDelta: 0,
+      finePitchDelta: 0,
+      jumpTrigger: false,
+      pickupTrigger: false,
+      throwHeld: false,
+      throwReleased: false,
+      poseToggle: null,
+      actionTrigger: null,
+      gpConnected: false
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+      keys[e.code] = true;
+      if (e.code === 'KeyR') resetCameraAndPos();
+      if (e.code === 'KeyK') toggleWalkCamMode();
+      if (e.code === 'Escape' && STUDIO.aimCamToggle) {
+        STUDIO.aimCamToggle = false;
+        showToast('🔭 Zielkamera beendet');
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    // Maus-Feinzielen (Rechtsklick halten = Over-the-Shoulder Zielkamera; Mausrad = Wurfwinkel beim Halten)
+    renderer.domElement.addEventListener('contextmenu', (e) => {
+      if (STUDIO.mode === 'play' && throwables.heldItem) e.preventDefault();
+    });
+
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (STUDIO.mode !== 'play') return;
+      if (e.button === 2 && throwables.heldItem) {
+        STUDIO.aimCamHold = true;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+      } else if (e.button === 0 && throwables.heldItem && (STUDIO.aimCamToggle || STUDIO.aimCamHold)) {
+        STUDIO.mouseLeftThrowHold = true;
+      }
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (e.button === 2) STUDIO.aimCamHold = false;
+      if (e.button === 0) STUDIO.mouseLeftThrowHold = false;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (STUDIO.mode !== 'play' || !throwables.heldItem) return;
+      if (!STUDIO.aimCamHold) return;
+      const dx = e.movementX || (e.clientX - lastMouseX);
+      const dy = e.movementY || (e.clientY - lastMouseY);
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      const fineScale = keys['ShiftLeft'] || keys['ShiftRight'] ? 0.0022 : 0.0052;
+      STUDIO.mouseAimYawQueue -= dx * fineScale;
+      STUDIO.mouseAimPitchQueue -= dy * (fineScale * 22);
+    });
+
+    renderer.domElement.addEventListener(
+      'wheel',
+      (e) => {
+        if (STUDIO.mode === 'play' && throwables.heldItem) {
+          e.preventDefault();
+          const step = e.deltaY > 0 ? -2.2 : 2.2;
+          throwables.adjustPitch(step);
+        }
+      },
+      { passive: false }
+    );
+
+    function toggleWalkCamMode() {
+      STUDIO.walkCamMode = STUDIO.walkCamMode === 'follow' ? 'static' : 'follow';
+      updateWalkCamButton();
+      showToast(
+        STUDIO.walkCamMode === 'follow'
+          ? '🎥 Kamera: VERFOLGER (immer hinter Fabian beim Laufen)'
+          : '🎥 Kamera: STATISCH / FREI (Gesicht jederzeit sichtbar)'
+      );
+    }
+
+    function updateWalkCamButton() {
+      const btn = document.getElementById('btn-walk-cam-mode');
+      if (!btn) return;
+      const isFollow = STUDIO.walkCamMode === 'follow';
+      btn.textContent = isFollow ? '🎥 Kamera: Verfolger [K]' : '🎥 Kamera: Statisch [K]';
+      btn.className = isFollow
+        ? 'studio-panel px-3 py-1.5 rounded-xl text-[11px] font-black text-slate-950 bg-sky-400 border-sky-200 transition cursor-pointer'
+        : 'studio-panel px-3 py-1.5 rounded-xl text-[11px] font-bold text-sky-300 hover:bg-slate-800 transition cursor-pointer';
+    }
+
+    function resetCameraAndPos() {
+      STUDIO.aimCamHold = false;
+      STUDIO.postThrowCamTimer = 0;
+      avatar.resetPosition();
+      controls.target.set(0, 1.05, 0);
+      camera.position.set(0.8, 2.5, 5.6);
+    }
+
+    function readInputs(dt) {
+      const isHolding = STUDIO.mode === 'play' && Boolean(throwables.heldItem);
+      const hasAmmo = STUDIO.mode === 'play' && Boolean(throwables.hasActiveAmmo);
+      const kShift = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+      const kJump = Boolean(keys['Space']);
+      const kPickup = Boolean(keys['KeyE']);
+      const kThrow = Boolean(keys['KeyF'] || keys['KeyQ'] || STUDIO.mouseLeftThrowHold);
+      const kAimToggle = Boolean(keys['KeyV']);
+      const kCrouch = Boolean(keys['KeyC']);
+      const kSit = Boolean(keys['Digit5']);
+      const kVictory = Boolean(keys['Digit1']);
+      const kClap = Boolean(keys['Digit2']);
+      const kWave = Boolean(keys['Digit3']);
+      const kDance = Boolean(keys['Digit4']);
+
+      let gx = 0, gz = 0, gCamX = 0, gCamY = 0;
+      let gSprint = false, gAimHold = false, gJump = false, gPickup = false, gThrow = false, gCrouch = false, gVictory = false, gWave = false;
+
+      const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+      const gp = Array.from(gps).find((g) => g && g.connected);
+
+      if (gp) {
+        if (!input.gpConnected) {
+          input.gpConnected = true;
+          document.getElementById('hud-gp-dot').className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]';
+          document.getElementById('hud-gp-label').textContent = gp.id.toLowerCase().includes('dualsense') ? 'PS5 DualSense' : 'Controller';
+          document.getElementById('hud-gp-label').className = 'text-xs font-bold text-emerald-400';
+        }
+        const dz = 0.14;
+        if (Math.hypot(gp.axes[0] || 0, gp.axes[1] || 0) > dz) {
+          gx = gp.axes[0] || 0;
+          gz = gp.axes[1] || 0;
+        }
+        if (Math.abs(gp.axes[2] || 0) > dz) gCamX = gp.axes[2] || 0;
+        if (Math.abs(gp.axes[3] || 0) > dz) gCamY = gp.axes[3] || 0;
+
+        gAimHold = Boolean(gp.buttons[6] && gp.buttons[6].value > 0.25); // L2 = Feinzielen
+        gSprint = Boolean(gp.buttons[7] && gp.buttons[7].value > 0.3); // R2
+        gJump = Boolean(gp.buttons[0] && gp.buttons[0].pressed);       // X
+        gPickup = Boolean(gp.buttons[1] && gp.buttons[1].pressed);     // Kreis
+        gWave = Boolean(gp.buttons[2] && gp.buttons[2].pressed);       // Quadrat
+        gThrow = Boolean((gp.buttons[3] && gp.buttons[3].pressed) || (isHolding && gAimHold && gSprint)); // Dreieck (oder R2 beim L2-Zielen)
+        gCrouch = Boolean(gp.buttons[4] && gp.buttons[4].pressed);     // L1
+        gVictory = Boolean(gp.buttons[5] && gp.buttons[5].pressed);    // R1
+      } else if (input.gpConnected) {
+        input.gpConnected = false;
+        document.getElementById('hud-gp-dot').className = 'w-2 h-2 rounded-full bg-slate-500';
+        document.getElementById('hud-gp-label').textContent = 'Getrennt';
+        document.getElementById('hud-gp-label').className = 'text-xs font-bold text-slate-400';
+      }
+
+      const edge = (key, now) => {
+        const res = now && !prevPressed[key];
+        prevPressed[key] = now;
+        return res;
+      };
+
+      if (edge('aimToggle', kAimToggle)) {
+        STUDIO.aimCamToggle = !STUDIO.aimCamToggle;
+        showToast(STUDIO.aimCamToggle ? '🔭 Zielkamera: AUTO (immer genau hinter Fabian im Zielmodus)' : '🔭 Zielkamera: FREI (manuelle Maus-Kamera)');
+      }
+
+      // Wenn Fabian keine Munition mehr hat, Zielkamera-Halten entspannen
+      if (!hasAmmo) {
+        STUDIO.aimCamHold = false;
+      }
+
+      const aimCamNow = (hasAmmo || STUDIO.postThrowCamTimer > 0) && (STUDIO.aimCamToggle || STUDIO.aimCamHold || gAimHold);
+      input.aimMode = hasAmmo;
+      input.aimCameraActive = aimCamNow;
+
+      // Navigation & Feinzielen sauber getrennt:
+      // - WASD (linke Hand / Linker Stick) = IMMER laufen & Standort wechseln (in Zielkamera als Strafe!)
+      // - Pfeiltasten / Maus-Rechtsklick / Rechter Stick = IMMER fein Zielen (Yaw & Höhe)!
+      let kx = 0, kz = 0;
+      let fineYaw = 0;
+      let finePitch = 0;
+      const yawSpeed = kShift ? 0.5 : 1.35; // Shift = Mikro-Präzision beim Zielen
+      const pitchSpeed = kShift ? 16 : 36;
+
+      if (isHolding) {
+        if (keys['KeyW']) kz -= 1;
+        if (keys['KeyS']) kz += 1;
+        if (keys['KeyA']) kx -= 1;
+        if (keys['KeyD']) kx += 1;
+        if (keys['ArrowLeft']) fineYaw += yawSpeed * dt;
+        if (keys['ArrowRight']) fineYaw -= yawSpeed * dt;
+        if (keys['ArrowUp']) finePitch += pitchSpeed * dt;
+        if (keys['ArrowDown']) finePitch -= pitchSpeed * dt;
+
+        // Controller: Linker Stick läuft/straft, Rechter Stick zielt fein (Yaw + Pitch)
+        if (Math.abs(gCamX) > 0.01) fineYaw -= gCamX * 1.45 * dt;
+        if (Math.abs(gCamY) > 0.01) finePitch -= gCamY * 36 * dt;
+
+        fineYaw += STUDIO.mouseAimYawQueue;
+        finePitch += STUDIO.mouseAimPitchQueue;
+        STUDIO.mouseAimYawQueue = 0;
+        STUDIO.mouseAimPitchQueue = 0;
+      } else {
+        if (keys['KeyA'] || keys['ArrowLeft']) kx -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) kx += 1;
+        if (keys['KeyW'] || keys['ArrowUp']) kz -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) kz += 1;
+        STUDIO.mouseAimYawQueue = 0;
+        STUDIO.mouseAimPitchQueue = 0;
+      }
+
+      const useGp = Math.hypot(gx, gz) > 0.01;
+      input.moveX = useGp ? gx : kx;
+      input.moveZ = useGp ? gz : kz;
+      input.camX = isHolding ? 0 : gCamX;
+      input.camY = isHolding ? 0 : gCamY;
+      input.fineYawDelta = fineYaw;
+      input.finePitchDelta = finePitch;
+      input.sprint = !isHolding && (kShift || gSprint);
+
+      input.jumpTrigger = edge('jump', kJump || gJump);
+      input.pickupTrigger = edge('pickup', kPickup || gPickup);
+
+      const throwNow = kThrow || gThrow;
+      input.throwHeld = throwNow;
+      input.throwReleased = !throwNow && prevPressed.throwHold;
+      prevPressed.throwHold = throwNow;
+
+      input.poseToggle = null;
+      if (edge('crouch', kCrouch || gCrouch)) input.poseToggle = 'CROUCH';
+      else if (edge('sit', kSit)) input.poseToggle = 'SIT';
+
+      input.actionTrigger = null;
+      if (edge('victory', kVictory || gVictory)) input.actionTrigger = 'VICTORY';
+      else if (edge('clap', kClap)) input.actionTrigger = 'CLAP';
+      else if (edge('wave', kWave || gWave)) input.actionTrigger = 'WAVE';
+      else if (edge('dance', kDance)) input.actionTrigger = 'DANCE';
+    }
+
+    /* =====================================================================
+       5. EVENT-BINDINGS
+       ===================================================================== */
+    function initEvents() {
+      const panelBody = document.getElementById('panel-body');
+      const toggleBtn = document.getElementById('btn-toggle-panel');
+      toggleBtn.addEventListener('click', () => {
+        const hidden = panelBody.classList.toggle('hidden');
+        toggleBtn.textContent = hidden ? 'Öffnen' : 'Einklappen';
+      });
+
+      document.getElementById('btn-mode-play').addEventListener('click', () => setMode('play'));
+      document.getElementById('btn-mode-inspector').addEventListener('click', () => setMode('inspector'));
+      document.getElementById('btn-reload-fabian').addEventListener('click', loadDefaultFabianAndMixamo);
+      document.getElementById('btn-reset-pos').addEventListener('click', resetCameraAndPos);
+      document.getElementById('btn-walk-cam-mode').addEventListener('click', toggleWalkCamMode);
+      document.getElementById('btn-respawn-props').addEventListener('click', () => {
+        throwables.resetProps();
+        showToast('🪵 Flaschen & Brennholz neu platziert!');
+      });
+
+      const beaverModes = [
+        { id: 'normal', label: '🦫 Biber: Normal' },
+        { id: 'fast', label: '🦫 Biber: Schnell' },
+        { id: 'slow', label: '🦫 Biber: Langsam' },
+        { id: 'pause', label: '🦫 Biber: Pause' }
+      ];
+      let beaverModeIdx = 0;
+      document.getElementById('btn-beaver-speed').addEventListener('click', (e) => {
+        beaverModeIdx = (beaverModeIdx + 1) % beaverModes.length;
+        const m = beaverModes[beaverModeIdx];
+        throwables.setBeaverSpeedMode(m.id);
+        e.target.textContent = m.label;
+        showToast(`${m.label} aktiviert`);
+      });
+
+      // Quick-Actions unten rechts
+      document.querySelectorAll('.quick-act-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setMode('play');
+          const slot = btn.dataset.trigger;
+          if (slot === 'JUMP') avatar.triggerJump();
+          else if (slot === 'PICKUP') throwables.tryPickupNearest();
+          else if (slot === 'AIM') {
+            STUDIO.aimCamToggle = !STUDIO.aimCamToggle;
+            showToast(
+              STUDIO.aimCamToggle
+                ? '🔭 Zielkamera: AUTO (immer genau hinter Fabian im Zielmodus)'
+                : '🔭 Zielkamera: FREI (manuelle Kamera)'
+            );
+          } else if (slot === 'THROW') {
+            if (throwables.heldItem) STUDIO.postThrowCamTimer = 0.9;
+            throwables.tryThrow(0.65);
+          }
+          else if (slot === 'CROUCH' || slot === 'SIT') avatar.togglePose(slot);
+          else avatar.triggerAction(slot);
+        });
+      });
+
+      const mixInput = document.getElementById('mixamo-file-input');
+      document.getElementById('btn-add-mixamo').addEventListener('click', () => mixInput.click());
+      mixInput.addEventListener('change', async (e) => {
+        await handleMixamoFiles(Array.from(e.target.files || []));
+        mixInput.value = '';
+      });
+
+      const avInput = document.getElementById('avatar-file-input');
+      document.getElementById('btn-change-avatar').addEventListener('click', () => avInput.click());
+      avInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) {
+          try {
+            await avatar.loadAvatarFromFile(file);
+            showToast(`✅ Avatar "${file.name}" geladen!`);
+          } catch (err) {
+            showToast(`❌ Fehler: ${err.message}`);
+          }
+        }
+        avInput.value = '';
+      });
+
+      const dropOverlay = document.getElementById('drop-overlay');
+      const dropModeSel = document.getElementById('sel-drop-mode');
+      let dragDepth = 0;
+
+      window.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        dragDepth++;
+        document.getElementById('drop-overlay-title').textContent =
+          dropModeSel.value === 'mixamo' ? 'Mixamo-Animation(en) hier ablegen' : 'Neuen 3D-Avatar hier ablegen';
+        dropOverlay.classList.remove('hidden');
+      });
+      window.addEventListener('dragover', (e) => e.preventDefault());
+      window.addEventListener('dragleave', () => {
+        dragDepth--;
+        if (dragDepth <= 0) {
+          dragDepth = 0;
+          dropOverlay.classList.add('hidden');
+        }
+      });
+      window.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        dropOverlay.classList.add('hidden');
+        const files = Array.from(e.dataTransfer.files || []);
+        if (files.length === 0) return;
+
+        if (dropModeSel.value === 'avatar' || avatar.state.isDummy) {
+          try {
+            await avatar.loadAvatarFromFile(files[0]);
+            showToast(`✅ Avatar "${files[0].name}" geladen!`);
+          } catch (err) {
+            showToast(`❌ Fehler: ${err.message}`);
+          }
+        } else {
+          await handleMixamoFiles(files);
+        }
+      });
+
+      document.getElementById('input-clip-rename').addEventListener('input', (e) => {
+        const entry = avatar.state.clips.find((c) => c.id === STUDIO.selectedClipId);
+        if (!entry) return;
+        entry.name = e.target.value;
+        renderClipList();
+        renderStateMachineDropdowns();
+      });
+
+      document.getElementById('btn-delete-clip').addEventListener('click', () => {
+        if (!STUDIO.selectedClipId) return;
+        const entry = avatar.state.clips.find((c) => c.id === STUDIO.selectedClipId);
+        if (!entry) return;
+        avatar.removeClip(entry.id);
+        STUDIO.selectedClipId = avatar.state.clips[0]?.id || null;
+        renderAllUI();
+        showToast(`🗑 Clip "${entry.name}" entfernt`);
+      });
+
+      document.getElementById('slider-clip-speed').addEventListener('input', (e) => {
+        if (!STUDIO.selectedClipId) return;
+        const val = parseFloat(e.target.value);
+        document.getElementById('val-clip-speed').textContent = `${val.toFixed(2)}x`;
+        avatar.updateClipConfig(STUDIO.selectedClipId, { speed: val });
+      });
+
+      document.querySelectorAll('.clip-loop-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!STUDIO.selectedClipId) return;
+          avatar.updateClipConfig(STUDIO.selectedClipId, { loop: btn.dataset.loop });
+        });
+      });
+
+      document.querySelectorAll('.clip-rlock-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!STUDIO.selectedClipId) return;
+          avatar.updateClipConfig(STUDIO.selectedClipId, { rootLock: btn.dataset.rlock });
+        });
+      });
+
+      document.getElementById('slider-hips-scale').addEventListener('input', (e) => {
+        if (!STUDIO.selectedClipId) return;
+        const val = parseFloat(e.target.value);
+        document.getElementById('val-hips-scale').textContent = `${val.toFixed(2)}x`;
+        avatar.updateClipConfig(STUDIO.selectedClipId, { hipsMotionScale: val });
+      });
+
+      document.getElementById('btn-play-pause').addEventListener('click', (e) => {
+        STUDIO.inspectorPlaying = !STUDIO.inspectorPlaying;
+        e.target.textContent = STUDIO.inspectorPlaying ? '⏸ Pause' : '▶ Play';
+      });
+
+      document.getElementById('slider-scrub').addEventListener('input', (e) => {
+        setMode('inspector');
+        if (avatar.state.activeAction && avatar.state.mixer) {
+          avatar.state.activeAction.time = parseFloat(e.target.value);
+          avatar.state.mixer.update(0);
+        }
+      });
+
+      document.getElementById('slider-trim-start').addEventListener('change', (e) => {
+        const entry = avatar.state.clips.find((c) => c.id === STUDIO.selectedClipId);
+        if (!entry) return;
+        const maxVal = (entry.config.trimEnd ?? entry.rawClip.duration) - 0.05;
+        const val = Math.max(0, Math.min(parseFloat(e.target.value), maxVal));
+        avatar.updateClipConfig(entry.id, { trimStart: Number(val.toFixed(2)) });
+      });
+
+      document.getElementById('slider-trim-end').addEventListener('change', (e) => {
+        const entry = avatar.state.clips.find((c) => c.id === STUDIO.selectedClipId);
+        if (!entry) return;
+        const minVal = (entry.config.trimStart || 0) + 0.05;
+        const val = Math.max(minVal, Math.min(parseFloat(e.target.value), entry.rawClip.duration));
+        avatar.updateClipConfig(entry.id, { trimEnd: Number(val.toFixed(2)) });
+      });
+
+      document.getElementById('btn-save-subclip').addEventListener('click', () => {
+        const entry = avatar.state.clips.find((c) => c.id === STUDIO.selectedClipId);
+        if (!entry) return;
+        const nameEl = document.getElementById('input-subclip-name');
+        const customName = nameEl.value.trim() || `${entry.name}_sub`;
+        const tStart = parseFloat(document.getElementById('slider-trim-start').value);
+        const tEnd = parseFloat(document.getElementById('slider-trim-end').value);
+        const sub = avatar.createSubClip(entry.id, customName, tStart, tEnd);
+        if (sub) {
+          nameEl.value = '';
+          selectClip(sub.id, true);
+          showToast(`✂️ Sub-Clip "${sub.name}" erstellt`);
+        }
+      });
+
+      document.getElementById('slider-global-speed').addEventListener('input', (e) => {
+        avatar.state.globalSpeed = parseFloat(e.target.value);
+        document.getElementById('val-global-speed').textContent = `${avatar.state.globalSpeed.toFixed(2)}x`;
+      });
+      document.getElementById('slider-blend').addEventListener('input', (e) => {
+        avatar.state.blendTime = parseFloat(e.target.value);
+        document.getElementById('val-blend').textContent = `${avatar.state.blendTime.toFixed(2)} s`;
+      });
+
+      document.querySelectorAll('.light-preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => applyLightPreset(btn.dataset.preset));
+      });
+      document.getElementById('slider-exposure').addEventListener('input', (e) => {
+        exposure = parseFloat(e.target.value);
+        renderer.toneMappingExposure = exposure;
+        document.getElementById('val-exposure').textContent = exposure.toFixed(2);
+      });
+      document.getElementById('chk-alpha-fix').addEventListener('change', (e) => {
+        avatar.state.materialFix.alphaFix = e.target.checked;
+        avatar.applyMaterialFixes();
+      });
+      document.getElementById('chk-matte-fix').addEventListener('change', (e) => {
+        avatar.state.materialFix.matteFix = e.target.checked;
+        avatar.applyMaterialFixes();
+      });
+      document.querySelectorAll('.face-side-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          avatar.state.materialFix.faceSide = btn.dataset.side;
+          document.querySelectorAll('.face-side-btn').forEach((b) => {
+            const active = b.dataset.side === avatar.state.materialFix.faceSide;
+            b.className = active
+              ? 'face-side-btn py-1 rounded-lg text-[10px] font-bold bg-sky-500/25 text-sky-200 border border-sky-400/50 cursor-pointer'
+              : 'face-side-btn py-1 rounded-lg text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer';
+          });
+          avatar.applyMaterialFixes();
+        });
+      });
+
+      document.querySelectorAll('.rot-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          avatar.state.calibration.rotOffsetDeg = Number(btn.dataset.deg);
+          document.querySelectorAll('.rot-btn').forEach((b) => {
+            const active = Number(b.dataset.deg) === avatar.state.calibration.rotOffsetDeg;
+            b.className = active
+              ? 'rot-btn py-1 rounded-lg text-[11px] font-bold bg-sky-500 text-slate-950 cursor-pointer'
+              : 'rot-btn py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 cursor-pointer';
+          });
+          avatar.applyCalibration();
+        });
+      });
+      document.getElementById('slider-scale').addEventListener('input', (e) => {
+        avatar.state.calibration.userScale = parseFloat(e.target.value);
+        avatar.applyCalibration();
+        document.getElementById('val-scale').textContent =
+          `${avatar.state.calibration.userScale.toFixed(2)}x (${(1.8 * avatar.state.calibration.userScale).toFixed(2)} m)`;
+      });
+      document.getElementById('slider-offset').addEventListener('input', (e) => {
+        avatar.state.calibration.groundOffset = parseFloat(e.target.value);
+        avatar.applyCalibration();
+        document.getElementById('val-offset').textContent = `${avatar.state.calibration.groundOffset.toFixed(2)} m`;
+      });
+
+      const getExportJson = () => JSON.stringify(avatar.exportConfig({ lighting: { preset: lightPreset, exposure } }), null, 2);
+
+      document.getElementById('btn-copy-json').addEventListener('click', () => {
+        const text = getExportJson();
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('📋 Avatar- & Mixamo-Config als JSON kopiert!');
+        } catch {
+          console.log(text);
+          showToast('ℹ️ JSON in der Browser-Konsole ausgegeben.');
+        }
+        document.body.removeChild(ta);
+      });
+
+      document.getElementById('btn-download-json').addEventListener('click', () => {
+        const blob = new Blob([getExportJson()], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'fabian-avatar-config.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('💾 fabian-avatar-config.json heruntergeladen!');
+      });
+
+      const jsonInput = document.getElementById('json-import-input');
+      document.getElementById('btn-import-json').addEventListener('click', () => jsonInput.click());
+      jsonInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const cfg = JSON.parse(await file.text());
+          avatar.applyImportedConfig(cfg);
+          if (cfg.lighting?.preset) applyLightPreset(cfg.lighting.preset);
+          if (typeof cfg.lighting?.exposure === 'number') {
+            exposure = cfg.lighting.exposure;
+            renderer.toneMappingExposure = exposure;
+            document.getElementById('slider-exposure').value = exposure;
+            document.getElementById('val-exposure').textContent = exposure.toFixed(2);
+          }
+          showToast(`✅ Config "${file.name}" importiert!`);
+        } catch (err) {
+          showToast(`❌ Ungültige JSON-Datei: ${err.message}`);
+        }
+        jsonInput.value = '';
+      });
+    }
+
+    async function handleMixamoFiles(files) {
+      let lastEntry = null;
+      let added = 0;
+      for (const file of files) {
+        try {
+          const entries = await avatar.addMixamoAnimationFromFile(file);
+          if (entries.length > 0) {
+            lastEntry = entries[entries.length - 1];
+            added += entries.length;
+          }
+        } catch (err) {
+          console.error('Mixamo-Import-Fehler:', err);
+          showToast(`❌ ${file.name}: ${err.message}`);
+        }
+      }
+      if (lastEntry) {
+        selectClip(lastEntry.id, true);
+        showToast(`✅ ${added} Mixamo-Clip(s) gemappt (${lastEntry.stats.matchedBoneCount} Knochen)`);
+      }
+    }
+
+    /* =====================================================================
+       6. ANIMATION-LOOP
+       ===================================================================== */
+    const clock = new THREE.Clock();
+    const camOffset = new THREE.Vector3();
+    const spherical = new THREE.Spherical();
+
+    function updateStatusHUD() {
+      const badge = document.getElementById('hud-state-badge');
+      if (STUDIO.mode === 'inspector') {
+        badge.textContent = 'INSPEKTOR';
+        badge.className = 'text-sm font-black tracking-wide text-amber-400';
+      } else {
+        badge.textContent = avatar.state.playState;
+        const colors = {
+          IDLE: 'text-emerald-400',
+          WALK: 'text-sky-400',
+          RUN: 'text-orange-400',
+          JUMP: 'text-amber-300',
+          PICKUP: 'text-emerald-300',
+          THROW: 'text-rose-400',
+          CROUCH: 'text-teal-300',
+          SIT: 'text-indigo-300',
+          VICTORY: 'text-yellow-300',
+          CLAP: 'text-sky-300',
+          WAVE: 'text-fuchsia-400',
+          DANCE: 'text-purple-400'
+        };
+        badge.className = `text-sm font-black tracking-wide ${colors[avatar.state.playState] || 'text-white'}`;
+      }
+
+      const activeEntry = avatar.state.clips.find((c) => c.id === avatar.state.activeClipId);
+      if (activeEntry && avatar.state.activeAction) {
+        const t = avatar.state.activeAction.time;
+        const d = activeEntry.processedClip.duration;
+        const timeStr = `${t.toFixed(2)} s / ${d.toFixed(2)} s`;
+        document.getElementById('hud-clip-name').textContent = activeEntry.name;
+        document.getElementById('hud-clip-time').textContent = timeStr;
+        document.getElementById('val-scrub').textContent = timeStr;
+        if (STUDIO.mode === 'inspector') {
+          document.getElementById('slider-scrub').value = t.toFixed(2);
+        }
+      }
+
+      // Kontext-Prompt für Aufheben / Präzisions-Zielen
+      const promptEl = document.getElementById('interact-prompt');
+      const promptTxt = document.getElementById('interact-prompt-text');
+      const ammoBadge = document.getElementById('aim-ammo-badge');
+      const pitchBadge = document.getElementById('aim-pitch-badge');
+      const hintLine = document.getElementById('aim-hint-line');
+      const chargeWrap = document.getElementById('throw-charge-wrap');
+      const aimBtn = document.getElementById('btn-aim-cam');
+
+      if (aimBtn) {
+        const autoOn = Boolean(STUDIO.aimCamToggle || STUDIO.aimCamHold);
+        aimBtn.textContent = autoOn ? '🔭 Zielkamera: Auto [V]' : '🔭 Zielkamera: Frei [V]';
+        aimBtn.className = autoOn
+          ? 'quick-act-btn px-2.5 py-1.5 rounded-lg bg-sky-400 text-slate-950 border border-sky-200 text-[11px] font-black transition cursor-pointer'
+          : 'quick-act-btn px-2.5 py-1.5 rounded-lg bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 text-[11px] font-bold text-sky-200 transition cursor-pointer';
+      }
+
+      if (STUDIO.mode === 'play') {
+        if (throwables.heldItem) {
+          promptEl.classList.remove('hidden');
+          const locked = throwables.aim.willHitTarget;
+          const lockedName = throwables.aim.lockedTargetName;
+          promptEl.style.borderColor = locked ? 'rgba(34, 197, 94, 0.9)' : 'rgba(56, 189, 248, 0.55)';
+          promptTxt.textContent = locked
+            ? (lockedName === 'Biber'
+                ? `🦫 BIBER IM VISIER! (${throwables.heldItem.label} – jetzt werfen!)`
+                : `🎯 ZIELSCHEIBE IM VISIER! (${throwables.heldItem.label} – jetzt werfen!)`)
+            : `🎯 Zielen & Laufen · ${throwables.heldItem.label}`;
+          promptTxt.className = locked
+            ? 'text-xs font-black text-emerald-400'
+            : 'text-xs font-extrabold text-sky-300';
+          ammoBadge.classList.remove('hidden');
+          const ammoIcon = throwables.heldItem.kind === 'bottle' ? '🍾' : '🪵';
+          ammoBadge.textContent = `${ammoIcon} ${throwables.ammoRemaining}/${throwables.maxAmmo}`;
+          pitchBadge.classList.remove('hidden');
+          pitchBadge.textContent = `Winkel ${Math.round(throwables.aim.pitchDeg)}°`;
+          hintLine.classList.remove('hidden');
+          chargeWrap.classList.remove('hidden');
+
+          const pwr = Math.round((STUDIO.chargingThrow ? Math.min(1, 0.25 + STUDIO.throwChargeTime * 0.85) : 0.65) * 100);
+          document.getElementById('throw-charge-pct').textContent = `${pwr}%`;
+          document.getElementById('throw-charge-bar').style.width = `${pwr}%`;
+        } else if (throwables.nearbyItem) {
+          promptEl.classList.remove('hidden');
+          promptEl.style.borderColor = 'rgba(251, 191, 36, 0.5)';
+          promptTxt.textContent = `📦 [E / ○] Aufheben: ${throwables.nearbyItem.label}`;
+          promptTxt.className = 'text-xs font-extrabold text-amber-200';
+          ammoBadge.classList.add('hidden');
+          pitchBadge.classList.add('hidden');
+          hintLine.classList.add('hidden');
+          chargeWrap.classList.add('hidden');
+        } else {
+          promptEl.classList.add('hidden');
+        }
+      } else {
+        promptEl.classList.add('hidden');
+      }
+    }
+
+    const aimCamTargetPos = new THREE.Vector3();
+    const aimCamLookAt = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+      readInputs(dt);
+
+      if (STUDIO.hitBannerTimer > 0) {
+        STUDIO.hitBannerTimer -= dt;
+        if (STUDIO.hitBannerTimer <= 0) {
+          document.getElementById('hit-banner').classList.add('hidden');
+        }
+      }
+      if (STUDIO.postThrowCamTimer > 0) {
+        STUDIO.postThrowCamTimer = Math.max(0, STUDIO.postThrowCamTimer - dt);
+      }
+
+      if (Math.abs(input.camX) > 0.01 || Math.abs(input.camY) > 0.01) {
+        camOffset.copy(camera.position).sub(controls.target);
+        spherical.setFromVector3(camOffset);
+        spherical.theta -= input.camX * 2.2 * dt;
+        spherical.phi = THREE.MathUtils.clamp(spherical.phi - input.camY * 1.5 * dt, 0.25, Math.PI / 2 - 0.04);
+        camOffset.setFromSpherical(spherical);
+        camera.position.copy(controls.target).add(camOffset);
+      }
+
+      if (STUDIO.mode === 'play') {
+        // Wurfwinkel fein verstellen
+        if (Math.abs(input.finePitchDelta) > 1e-4) {
+          throwables.adjustPitch(input.finePitchDelta);
+        }
+
+        // Aufheben-Trigger
+        if (input.pickupTrigger) {
+          throwables.tryPickupNearest();
+        }
+        // Wurf-Aufladung & Release
+        if (input.throwHeld) {
+          STUDIO.chargingThrow = true;
+          STUDIO.throwChargeTime = Math.min(1.0, STUDIO.throwChargeTime + dt);
+        }
+        if (input.throwReleased) {
+          const power = Math.min(1.0, 0.25 + STUDIO.throwChargeTime * 0.85);
+          STUDIO.chargingThrow = false;
+          STUDIO.throwChargeTime = 0;
+          if (throwables.heldItem) STUDIO.postThrowCamTimer = 0.9;
+          throwables.tryThrow(power);
+        }
+
+        const { dx, dz } = avatar.updatePlayMode(dt, input, camera);
+
+        // Kamera-Steuerung:
+        // 1. Im Zielmodus (Zielkamera: Auto) ODER im Verfolger-Modus (Kamera: Verfolger [K]) -> exakt hinter Fabian!
+        // 2. Im Statisch/Frei-Modus -> freie Orbit-Kamera (Gesicht von vorne sichtbar!)
+        const followNow = input.aimCameraActive || STUDIO.walkCamMode === 'follow';
+        if (followNow) {
+          controls.enabled = false;
+          const yaw = avatar.state.player.angle;
+          const fwdX = Math.sin(yaw);
+          const fwdZ = Math.cos(yaw);
+          const backDist = input.aimCameraActive ? 3.6 : 4.2;
+          const camH = input.aimCameraActive ? 2.35 : 2.45;
+          const lookDist = input.aimCameraActive ? 10.0 : 6.0;
+
+          aimCamTargetPos.set(
+            avatar.state.player.x - fwdX * backDist,
+            avatar.state.player.y + camH,
+            avatar.state.player.z - fwdZ * backDist
+          );
+          const pitchLift = input.aimCameraActive ? THREE.MathUtils.degToRad(throwables.aim.pitchDeg - 22) * 4.2 : 0;
+          aimCamLookAt.set(
+            avatar.state.player.x + fwdX * lookDist,
+            avatar.state.player.y + 1.45 + pitchLift,
+            avatar.state.player.z + fwdZ * lookDist
+          );
+          camera.position.lerp(aimCamTargetPos, Math.min(1, dt * 10));
+          controls.target.lerp(aimCamLookAt, Math.min(1, dt * 11));
+          camera.lookAt(controls.target);
+          STUDIO.wasFollowCamActive = true;
+        } else {
+          if (STUDIO.wasFollowCamActive) {
+            controls.target.set(avatar.state.player.x, avatar.state.player.y + 1.05, avatar.state.player.z);
+            STUDIO.wasFollowCamActive = false;
+          }
+          controls.enabled = true;
+          controls.enablePan = !throwables.heldItem;
+          controls.target.x += dx;
+          controls.target.z += dz;
+          camera.position.x += dx;
+          camera.position.z += dz;
+        }
+
+        const livePower = STUDIO.chargingThrow ? Math.min(1.0, 0.25 + STUDIO.throwChargeTime * 0.85) : 0.65;
+        throwables.update(dt, elapsed, {
+          isAiming: input.aimMode,
+          isChargingThrow: STUDIO.chargingThrow,
+          throwPower: livePower
+        });
+      } else if (avatar.state.mixer && avatar.state.activeAction) {
+        controls.enabled = true;
+        const entry = avatar.state.clips.find((c) => c.id === avatar.state.activeClipId);
+        const clipSpd = entry ? entry.config.speed : 1.0;
+        avatar.state.activeAction.setEffectiveTimeScale(STUDIO.inspectorPlaying ? clipSpd * avatar.state.globalSpeed : 0);
+        avatar.state.mixer.timeScale = 1;
+        avatar.state.mixer.update(dt);
+      }
+
+      if (controls.enabled) controls.update();
+      updateStatusHUD();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    initEvents();
+    applyLightPreset('studio');
+    setMode('play');
+    animate();
+    loadDefaultFabianAndMixamo();
+  </script>
+</body>
+</html>

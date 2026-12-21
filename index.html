@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
   <title>Wichtel-Quest – 3D-Prototyp V3 (Hybrid-GLB &amp; Physik)</title>
   <!-- Tailwind CSS für modernes Dark-Glass-UI -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -293,7 +294,23 @@
 
       <!-- Schnell-Buttons (Kamera, Editor & Reset) + Einklappbares GLB-Tuning-Panel -->
       <div id="hud-top-right" class="flex flex-col items-end gap-2 pointer-events-auto">
-        <div class="glass-panel rounded-2xl p-2 flex items-center gap-2">
+        <div class="glass-panel rounded-2xl p-2 flex flex-wrap items-center justify-end gap-1.5">
+          <button
+            id="teleport-wilhelmshoehe-btn"
+            type="button"
+            class="px-2.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-xs font-bold text-emerald-200 transition cursor-pointer"
+            title="Direkt auf die Wilhelmshöhe springen (Taste 1)"
+          >
+            ⛰️ Wilhelmshöhe
+          </button>
+          <button
+            id="teleport-rathaus-btn"
+            type="button"
+            class="px-2.5 py-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/40 text-xs font-bold text-orange-200 transition cursor-pointer"
+            title="Direkt zum Rathaus / Marktstraße springen (Taste 2)"
+          >
+            🏛️ Rathaus
+          </button>
           <button
             id="editor-toggle-btn"
             type="button"
@@ -871,15 +888,19 @@
     const colliders = [];
     const smallStones = []; // Leer (altes Geröllfeld entfernt; updatePhysics bleibt unverändert)
 
-    function addBoxCollider(cx, cz, width, depth, buildingId = null) {
+    function addBoxCollider(cx, cz, width, depth, buildingId = null, maxY = null) {
       const entry = {
         minX: cx - width / 2,
         maxX: cx + width / 2,
         minZ: cz - depth / 2,
         maxZ: cz + depth / 2
       };
+      if (typeof maxY === 'number' && Number.isFinite(maxY)) {
+        entry.maxY = maxY;
+      }
       if (buildingId) entry.__buildingId = buildingId;
       colliders.push(entry);
+      return entry;
     }
 
     function buildWorld() {
@@ -1246,37 +1267,27 @@
         updateGlbStatusUI('Ziehe eine beliebige .glb-Datei ins Fenster (lokaler Modus)');
         return;
       }
-      // Leiser Auto-Load-Versuch über http(s) / localhost (erst Root, dann Fallback assets/models/)
-      const candidates = [`./${DEFAULT_GLB_FILENAME}`, DEFAULT_GLB_FALLBACK_URL];
+      // Direkt per GLTFLoader laden (kein anfälliger HEAD-Probe, zuerst den echten Pfad assets/models/)
+      const candidates = [DEFAULT_GLB_FALLBACK_URL, `./${DEFAULT_GLB_FILENAME}`];
       const tryNext = (idx) => {
         if (idx >= candidates.length) {
+          setGlbLoading(false);
           updateGlbStatusUI('Ziehe eine beliebige .glb-Datei ins Fenster');
           return;
         }
         const candidateUrl = candidates[idx];
-        fetch(candidateUrl, { method: 'HEAD' })
-          .then((res) => {
-            if (!res.ok) {
-              tryNext(idx + 1);
-              return;
-            }
-            setGlbLoading(true, `Auto-Load: ${DEFAULT_GLB_FILENAME}...`, 'Gefunden im Projektordner');
-            gltfLoader.load(
-              candidateUrl,
-              (gltf) => {
-                mountLoadedCarGlb(gltf.scene, DEFAULT_GLB_FILENAME);
-                setGlbLoading(false);
-              },
-              undefined,
-              () => {
-                setGlbLoading(false);
-                tryNext(idx + 1);
-              }
-            );
-          })
-          .catch(() => {
+        setGlbLoading(true, `Auto-Load: ${DEFAULT_GLB_FILENAME}...`, 'Lade 3D-Fahrzeug aus dem Projektordner');
+        gltfLoader.load(
+          candidateUrl,
+          (gltf) => {
+            mountLoadedCarGlb(gltf.scene, DEFAULT_GLB_FILENAME);
+            setGlbLoading(false);
+          },
+          undefined,
+          () => {
             tryNext(idx + 1);
-          });
+          }
+        );
       };
       tryNext(0);
     }
@@ -1497,9 +1508,32 @@
       friction: 6.2
     };
 
+    function teleportVehicleTo(x, z, angle, label) {
+      const g = getGroundInfo(x, z);
+      carPhysics.x = x;
+      carPhysics.y = g.height + 0.15;
+      carPhysics.z = z;
+      carPhysics.vy = 0;
+      carPhysics.angle = angle;
+      carPhysics.speed = 0;
+      carPhysics.steerAngle = 0;
+      carPhysics.pitch = 0;
+      carPhysics.roll = 0;
+      carPhysics.suspOffset = 0;
+      carPhysics.suspVel = 0;
+      carPhysics.grounded = true;
+      carPhysics.wasOnRamp = false;
+      carPhysics.airtime = 0;
+      carRoot.position.set(carPhysics.x, carPhysics.y, carPhysics.z);
+      carRoot.rotation.y = carPhysics.angle;
+      snapCameraToCar();
+      if (label) showToast(`📍 Teleportiert: ${label}`);
+    }
+
     function resetVehicle() {
+      const g = getGroundInfo(MAP_CONFIG.spawn.x, MAP_CONFIG.spawn.z);
       carPhysics.x = MAP_CONFIG.spawn.x;
-      carPhysics.y = 0;
+      carPhysics.y = g.height;
       carPhysics.z = MAP_CONFIG.spawn.z;
       carPhysics.vy = 0;
       carPhysics.angle = MAP_CONFIG.spawn.angle;
@@ -1511,7 +1545,7 @@
       carPhysics.suspVel = 0;
       carPhysics.grounded = true;
       carPhysics.airtime = 0;
-      carRoot.position.set(carPhysics.x, 0, carPhysics.z);
+      carRoot.position.set(carPhysics.x, carPhysics.y, carPhysics.z);
       carRoot.rotation.y = carPhysics.angle;
     }
 
@@ -1578,9 +1612,22 @@
       carPhysics.x += forwardX * carPhysics.speed * dt;
       carPhysics.z += forwardZ * carPhysics.speed * dt;
 
-      // 4. Kollisionsprüfung (Wände, Bäume, Kisten, Kuh, große Felsen)
+      // 4. 3D-Kollisionsprüfung (Gebäude haben echte Dachhöhe -> über Dächer schanzen ist frei!)
       let collided = false;
       for (const box of colliders) {
+        // Wenn das Fahrzeug über der Dachoberkante (box.maxY) fliegt/fährt, keine Wand-Kollision!
+        if (typeof box.maxY === 'number') {
+          if (carPhysics.y > box.maxY - 0.35) continue;
+        } else if (!carPhysics.grounded) {
+          // Fallback für einfache Collider ohne gespeicherte Dachhöhe: ab 12 m über lokalem Boden frei überfliegbar
+          const cx = (box.minX + box.maxX) * 0.5;
+          const cz = (box.minZ + box.maxZ) * 0.5;
+          const localBaseY = leutkirchMap && typeof leutkirchMap.getGroundInfo === 'function'
+            ? leutkirchMap.getGroundInfo(cx, cz).height
+            : 0;
+          if (carPhysics.y > localBaseY + 12.0) continue;
+        }
+
         const closestX = Math.max(box.minX, Math.min(carPhysics.x, box.maxX));
         const closestZ = Math.max(box.minZ, Math.min(carPhysics.z, box.maxZ));
         const dx = carPhysics.x - closestX;
@@ -2189,6 +2236,15 @@
         document.getElementById('login-overlay').classList.remove('hidden');
       });
 
+      document.getElementById('teleport-wilhelmshoehe-btn').addEventListener('click', () => {
+        const st = STATIONS.find((s) => s.id === 'wilhelmshoehe') || { x: 395, z: -135 };
+        // Blickrichtung talwärts Richtung Altstadt/Rathaus für perfekte Schanzen-Anfahrt!
+        const angleToTown = Math.atan2(150 - st.x, -55 - st.z);
+        teleportVehicleTo(st.x, st.z, angleToTown, '⛰️ Wilhelmshöhe Gipfel');
+      });
+      document.getElementById('teleport-rathaus-btn').addEventListener('click', () => {
+        teleportVehicleTo(MAP_CONFIG.spawn.x, MAP_CONFIG.spawn.z, MAP_CONFIG.spawn.angle, '🏛️ Rathaus / Marktstraße');
+      });
       document.getElementById('editor-toggle-btn').addEventListener('click', () => {
         if (mapEditor) mapEditor.toggleEditor();
       });

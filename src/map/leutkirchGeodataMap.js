@@ -286,7 +286,8 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     });
     customGroup.add(meshGroup);
     meshGroup.updateMatrixWorld(true);
-    const col = addBoxCollider(cp.x, cp.z, cp.colW, cp.colD, cp.id);
+    const cpBox = new THREE.Box3().setFromObject(meshGroup);
+    const col = addBoxCollider(cp.x, cp.z, cp.colW, cp.colD, cp.id, cpBox.max.y);
     buildings.push({ ...meta, object: meshGroup, collider: col });
     footprints.push({ x: cp.x, z: cp.z, radius: Math.max(cp.colW, cp.colD) * 0.65 });
   });
@@ -323,7 +324,9 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     rotationY: 0
   });
   mapRoot.add(summitGroup);
-  const sumCol = addBoxCollider(sumX, sumZ, 6.5, 6.5, 'hero_wilhelmshoehe_pavillon');
+  summitGroup.updateMatrixWorld(true);
+  const sumBox = new THREE.Box3().setFromObject(summitGroup);
+  const sumCol = addBoxCollider(sumX, sumZ, 6.5, 6.5, 'hero_wilhelmshoehe_pavillon', sumBox.max.y);
   buildings.push({ ...summitMeta, object: summitGroup, collider: sumCol });
   footprints.push({ x: sumX, z: sumZ, radius: 9 });
 
@@ -473,8 +476,10 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     rotationY: 0
   });
   mapRoot.add(rbGroup);
+  rbGroup.updateMatrixWorld(true);
+  const rbBox = new THREE.Box3().setFromObject(rbGroup);
   // Enger Collider NUR auf der erhöhten Mittelinsel – der komplette 9,6 m breite Asphalt-Ring bleibt voll befahr- & driftbar!
-  const rbCol = addBoxCollider(rbX, rbZ, 7.2, 7.2, 'hero_kreisverkehr_bahnhof');
+  const rbCol = addBoxCollider(rbX, rbZ, 7.2, 7.2, 'hero_kreisverkehr_bahnhof', rbBox.max.y);
   buildings.push({ ...rbMeta, object: rbGroup, collider: rbCol });
   footprints.push({ x: rbX, z: rbZ, radius: 19 });
 
