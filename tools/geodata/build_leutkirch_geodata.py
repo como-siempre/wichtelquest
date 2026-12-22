@@ -20,12 +20,13 @@ import struct
 import zipfile
 import xml.etree.ElementTree as ET
 
-LOD2_ZIP = "assets/geodata/LoD2_32_575_5296_2_bw.zip"
+LOD2_ZIPS = sorted(glob.glob("assets/geodata/LoD2_*.zip"))
 DGM1_ZIPS = sorted(glob.glob("assets/geodata/dgm1_*.zip"))
 
 OUT_TERRAIN_JS = "src/map/geodataTerrain.js"
 OUT_BUILDINGS_JS = "src/map/geodataBuildings.js"
 SELECTED_WATERS_JSON = "tools/geodata/selected_waters.json"
+SELECTED_ROADS_JSON = "tools/geodata/selected_roads.json"
 OUT_VERIFY_PNG = "/Users/wimmerle/.gemini/antigravity/brain/0331fc70-05f4-41ba-b29b-52c82f93a735/scratch/exp_lod2_verify.png"
 OUT_OVERVIEW_PNG = "/Users/wimmerle/.gemini/antigravity/brain/0331fc70-05f4-41ba-b29b-52c82f93a735/scratch/exp_dgm1_4tiles_overview.png"
 
@@ -111,13 +112,7 @@ ROADS = [
             [-125, -172],     # Zwischen Volksbank & Praxis Dr. Bufler
             [-218, -144],     # Bahnhofstraße West
             [-335, -108],     # Bahnhofsplatz Nord
-            [-418, -96],      # Bahnhof West-Schleife
-            [-400, -34],      # Bahnhof Süd-Schleife
-            [-300, -50],      # Zufahrt Bahnhofsarkaden Nordseite
-            [-205, -56],      # Bahnhofsarkaden Nord-Korridor
-            [-108, -24],      # Bahnhofsarkaden Ost / Poststraße
-            [-22, 16],        # Poststraße Richtung Altstadt
-            [68, 36],         # Anschluss Untere Grabenstraße Südwest
+            [-418, -96],      # Bahnhof Westkurve
         ],
     },
     {
@@ -127,27 +122,16 @@ ROADS = [
         "closed": False,
         "kind": "main",
         "points": [
-            [-475, 148],
-            [-280, 142],
-            [-95, 110],
-            [55, 76],
+            [-475, 165],
+            [-330, 195],
+            [-180, 198],
+            [-45, 195],
+            [75, 185],
+            [145, 130],
             [152, 38],
             [248, 76],
             [355, 118],
             [485, 128],
-        ],
-    },
-    {
-        "id": "isnyer_strasse",
-        "name": "Isnyer Straße",
-        "width": 9.8,
-        "closed": False,
-        "kind": "spur",
-        "points": [
-            [348, 115],
-            [402, 178],
-            [455, 265],
-            [475, 340],
         ],
     },
     {
@@ -162,8 +146,7 @@ ROADS = [
             [116, 240],
             [75, 295],     # Festhalle Vorplatz (Seelhausweg 6)
             [-22, 265],    # Konrad-Adenauer-Platz / Park
-            [-55, 195],    # Gartenstraße
-            [-45, 102],    # Anschluss Wangener Straße
+            [-55, 195],    # Anschluss Wangener Straße
         ],
     },
     {
@@ -220,6 +203,13 @@ STADTBACH_POINTS = [
     [-90, 355],
 ]
 STADTBACH_WIDTH = 5.2
+
+# Ausgewählte DTK10-Straßenachsen (R1, R3, R4, R5, R6, R9, R11) anbinden (ersetzt alten 2-Pkt-Stub memminger_nord)
+if os.path.exists(SELECTED_ROADS_JSON):
+    with open(SELECTED_ROADS_JSON, "r", encoding="utf-8") as rf:
+        _extra_roads = json.load(rf)
+        if _extra_roads:
+            ROADS = [r for r in ROADS if r.get("id") != "memminger_nord"] + _extra_roads
 
 # Ausgewählte DTK10-Gewässer laden (Stadtweiher, Repsweiher, Ochsenweiher, Krahofweiher + komplette Eschach & Stadtweiher-Abfluss)
 SELECTED_LAKES = []
@@ -396,27 +386,32 @@ for r in range(rows):
             h *= fade
         heights[i] = h
 
-# Sanftes Straßenbett-Glätten direkt unter den Straßen (mit BBox-Guard -> 15x schneller!)
+# Sanftes Straßenbett-Glätten direkt unter allen Straßen (per schnellem Segment-BBox-Pass -> < 1s!)
 prev = heights[:]
-for r in range(2, rows - 2):
+road_smooth_cells = set()
+for ax, az, bx, bz, hw in ALL_ROAD_SEGS:
+    pad = hw + 10.0
+    c0 = max(2, int((min(ax, bx) - pad - min_x) / cell_x))
+    c1 = min(cols - 3, int((max(ax, bx) + pad - min_x) / cell_x) + 1)
+    r0 = max(2, int((min(az, bz) - pad - min_z) / cell_z))
+    r1 = min(rows - 3, int((max(az, bz) + pad - min_z) / cell_z) + 1)
+    for r in range(r0, r1 + 1):
+        for c in range(c0, c1 + 1):
+            road_smooth_cells.add((r, c))
+
+for r, c in road_smooth_cells:
+    wx = min_x + c * cell_x
     wz = min_z + r * cell_z
-    if wz < -420.0 or wz > 420.0:
-        continue
-    for c in range(2, cols - 2):
-        wx = min_x + c * cell_x
-        if wx < -520.0 or wx > 520.0:
-            continue
-        d_road, _, _, _ = point_to_segments_dist(wx, wz, ALL_ROAD_SEGS)
-        if d_road < 5.0:
-            # 5x5 Mittelwert für glatte Fahrbahn-Neigung
-            acc = 0.0
-            for dr in (-2, -1, 0, 1, 2):
-                for dc in (-2, -1, 0, 1, 2):
-                    acc += prev[(r + dr) * cols + (c + dc)]
-            avg = acc / 25.0
-            w = 1.0 - smoothstep(-1.5, 5.0, d_road)
-            i = r * cols + c
-            heights[i] = prev[i] * (1.0 - 0.72 * w) + avg * (0.72 * w)
+    d_road, _, _, _ = point_to_segments_dist(wx, wz, ALL_ROAD_SEGS)
+    if d_road < 5.5:
+        acc = 0.0
+        for dr in (-2, -1, 0, 1, 2):
+            for dc in (-2, -1, 0, 1, 2):
+                acc += prev[(r + dr) * cols + (c + dc)]
+        avg = acc / 25.0
+        w = 1.0 - smoothstep(-1.5, 5.5, d_road)
+        i = r * cols + c
+        heights[i] = prev[i] * (1.0 - 0.72 * w) + avg * (0.72 * w)
 
 # Ausgewählte stehende Gewässer (Stadtweiher, Repsweiher, Ochsenweiher, Krahofweiher) als echte 3D-Seebecken einmodellieren!
 def point_in_poly_2d(px, pz, poly):
@@ -541,7 +536,7 @@ terr_b64 = base64.b64encode(bytes(terr_i16)).decode("ascii")
 # =========================================================================
 # 3. ECHTE 3D-LoD2-GEBÄUDE EXTRAHIEREN, TRIANGULIEREN & AUSFILTERN
 # =========================================================================
-print("2) Extrahiere echte 3D-LoD2-Gebäude (WallSurface + RoofSurface) für E2..H4...")
+print(f"2) Extrahiere 3D-LoD2-Gebäude aus {len(LOD2_ZIPS)} Archiven (Kernstadt E2..H4 + symbolische Vorstadt-Kulisse)...")
 
 NS_BLDG = "{http://www.opengis.net/citygml/building/1.0}"
 NS_GML = "{http://www.opengis.net/gml}"
@@ -713,6 +708,8 @@ LANDMARK_OVERRIDES = {
     "Bahnhofsarkaden 19": ("Bahnhofsarkaden West", "commercial"),
     "Bahnhof 1": ("Bahnhof Leutkirch", "landmark"),
     "Bahnhof 11": ("Bahnhof Empfangsgebäude", "landmark"),
+    "Bahnhofsarkaden 19": ("Bahnhofsarkaden (West)", "commercial"),
+    "Bahnhofsarkaden 1, 1/1, 3": ("Bahnhofsarkaden (Ost / REWE)", "commercial"),
     "Obere Vorstadtstraße 1": ("Werdich Eckhaus (WEHR DICH!)", "werdich"),
     "Karlstraße 2": ("Amtsgericht / Historisches Eck-Erkerhaus", "amtsgericht"),
     "Wilhelmshöhe 1": ("Wilhelmshöhe Pavillon", "landmark"),
@@ -748,137 +745,205 @@ HERO_KEEP_OUT_CIRCLES = [
     (-56.2, -186.0, 19.5),  # Kreisverkehr Untere Grabenstraße / Bahnhofstraße / Eschachstraße freihalten!
     (398.1, -90.3, 10.0),   # Wilhelmshöhe Pavillon
 ]
+WISHLIST_STREETS = {"Buchenweg", "Balterazhofer Straße"}
 
 raw_candidates = []
-with zipfile.ZipFile(LOD2_ZIP) as zf:
-    for name in sorted(n for n in zf.namelist() if n.endswith(".gml")):
-        with zf.open(name) as f:
-            for event, elem in ET.iterparse(f, events=("end",)):
-                if elem.tag != NS_BLDG + "Building":
-                    continue
-                fn_el = elem.find(NS_BLDG + "function")
-                fn = fn_el.text.strip() if fn_el is not None and fn_el.text else ""
-                # Strommasten ausschließen
-                if fn.startswith("51002_"):
+for lod2_zip_path in LOD2_ZIPS:
+    print("  Archiv:", os.path.basename(lod2_zip_path))
+    with zipfile.ZipFile(lod2_zip_path) as zf:
+        for name in sorted(n for n in zf.namelist() if n.endswith(".gml")):
+            with zf.open(name) as f:
+                for event, elem in ET.iterparse(f, events=("end",)):
+                    if elem.tag != NS_BLDG + "Building":
+                        continue
+                    fn_el = elem.find(NS_BLDG + "function")
+                    fn = fn_el.text.strip() if fn_el is not None and fn_el.text else ""
+                    # Strommasten ausschließen
+                    if fn.startswith("51002_"):
+                        elem.clear()
+                        continue
+
+                    # Grundriss prüfen (Kernstadt E2..H4 oder erweiterter 3.8x3.8km-Korridor)
+                    ground_polys = []
+                    best_area = 0.0
+                    best_gpoly = None
+                    for gs in elem.findall(".//" + NS_BLDG + "GroundSurface"):
+                        for pl in gs.findall(".//" + NS_GML + "posList"):
+                            if pl.text:
+                                pts = parse_poslist_3d(pl.text)
+                                a = poly_area_xz(pts)
+                                if a > best_area:
+                                    best_area = a
+                                    best_gpoly = pts
+                                if a > 2.0:
+                                    ground_polys.append(pts)
+
+                    if not best_gpoly:
+                        elem.clear()
+                        continue
+
+                    cx = sum(p[0] for p in best_gpoly) / len(best_gpoly)
+                    cz = sum(p[2] for p in best_gpoly) / len(best_gpoly)
+                    st_el = elem.find(".//" + NS_XAL + "ThoroughfareName")
+                    street = st_el.text.strip() if st_el is not None and st_el.text else ""
+                    hn_el = elem.find(".//" + NS_XAL + "ThoroughfareNumber")
+                    hnum = hn_el.text.strip() if hn_el is not None and hn_el.text else ""
+                    addr = f"{street} {hnum}".strip() if street else ""
+
+                    in_core = (BLDG_MIN_X + 6 <= cx <= BLDG_MAX_X - 6 and BLDG_MIN_Z + 6 <= cz <= BLDG_MAX_Z - 6)
+                    is_wishlist_street = street in WISHLIST_STREETS
+                    is_pfingstweide_zone = (500.0 <= cx <= 920.0 and -1560.0 <= cz <= -1150.0)
+                    is_wishlist = False
+                    wishlist_kind = ""
+                    if is_wishlist_street:
+                        is_wishlist = True
+                        wishlist_kind = "buchenweg" if street == "Buchenweg" else "balterazhofer"
+
+                    if not in_core:
+                        if not (-1340.0 <= cx <= 2340.0 and -2465.0 <= cz <= 1215.0):
+                            elem.clear()
+                            continue
+                        if is_wishlist_street:
+                            if best_area < 48.0:
+                                elem.clear()
+                                continue
+                        elif is_pfingstweide_zone:
+                            if best_area < 120.0:
+                                elem.clear()
+                                continue
+                        elif best_area < 110.0:
+                            elem.clear()
+                            continue
+
+                    mh_el = elem.find(NS_BLDG + "measuredHeight")
+                    mh = float(mh_el.text.strip()) if mh_el is not None and mh_el.text else 0.0
+
+                    # Nur echte historische Türme (CityGML-Code 51001_*, z.B. Bockturm & Pulverturm), NICHT normale 15m-Altstadthäuser!
+                    is_tower = fn.startswith("51001_") and best_area < 80.0
+                    is_wilhelmshoehe = "Wilhelmshöhe" in street
+                    if in_core:
+                        # Kleinstschuppen (< 40 m²) rausfiltern, außer Türme (Bockturm, Pulverturm) oder Wilhelmshöhe!
+                        if best_area < 40.0 and not is_tower and not is_wilhelmshoehe:
+                            elem.clear()
+                            continue
+
+                    # Korrupte CityGML-Ausreißer-Spitzen (z.B. Brühlstraße 3 mit 67.7m Lidar-Fehler!) filtern/kappen
+                    max_mh = 36.0 if is_pfingstweide_zone else 34.0
+                    if mh > max_mh and not is_tower and not fn.startswith("31001_304"):
+                        elem.clear()
+                        continue
+
+                    corridor_ok = True
+                    if not in_core:
+                        if not is_wishlist_street:
+                            # Korridor-Filter: nur entlang der ausgewählten Straßen oder nahe der 4 Weiher
+                            d_road_edge = point_to_segments_dist(cx, cz, ALL_ROAD_SEGS)[0]
+                            max_road_dist = 165.0 if best_area >= 450.0 else 75.0
+                            near_road = d_road_edge <= max_road_dist
+                            near_lake = any(dist_to_poly_edges(cx, cz, lk["points"]) <= 70.0 for lk in PROCESSED_LAKES)
+                            corridor_ok = near_road or near_lake
+                            if not corridor_ok and not is_pfingstweide_zone:
+                                elem.clear()
+                                continue
+                        # Seen- & Bach-Freischnitt (auch für Whitelist-Straßen, damit kein Haus im Stadtweiher steht!)
+                        in_or_near_lake = any(
+                            point_in_poly_2d(cx, cz, lk["points"]) or dist_to_poly_edges(cx, cz, lk["points"]) < 6.0
+                            for lk in PROCESSED_LAKES
+                        )
+                        if in_or_near_lake:
+                            elem.clear()
+                            continue
+                        if point_to_segments_dist(cx, cz, BACH_SEGS)[0] < 3.5:
+                            elem.clear()
+                            continue
+
+                    rt_el = elem.find(NS_BLDG + "roofType")
+                    rt = rt_el.text.strip() if rt_el is not None and rt_el.text else ""
+
+                    # Sammle WallSurface & RoofSurface Polygone
+                    walls_raw = []
+                    roofs_raw = []
+                    min_y = 1e9
+                    max_y = -1e9
+                    for ws in elem.findall(".//" + NS_BLDG + "WallSurface"):
+                        for pl in ws.findall(".//" + NS_GML + "posList"):
+                            if pl.text:
+                                pts = parse_poslist_3d(pl.text)
+                                if len(pts) >= 3:
+                                    walls_raw.append(pts)
+                                    for p in pts:
+                                        if p[1] < min_y: min_y = p[1]
+                                        if p[1] > max_y: max_y = p[1]
+                    for rs in elem.findall(".//" + NS_BLDG + "RoofSurface"):
+                        for pl in rs.findall(".//" + NS_GML + "posList"):
+                            if pl.text:
+                                pts = parse_poslist_3d(pl.text)
+                                if len(pts) >= 3:
+                                    roofs_raw.append(pts)
+                                    for p in pts:
+                                        if p[1] < min_y: min_y = p[1]
+                                        if p[1] > max_y: max_y = p[1]
+
+                    if not walls_raw and not roofs_raw:
+                        elem.clear()
+                        continue
+
+                    true_h = max(mh, (max_y - min_y) if max_y > min_y else 0.0)
+                    if mh < 0.5 and max_y > min_y:
+                        mh = max_y - min_y
+
+                    # Pfingstweide-Hochhäuser anhand echter 3D-Höhe (>= 14.5 m) aufnehmen!
+                    if not in_core and is_pfingstweide_zone and not is_wishlist_street:
+                        if true_h >= 14.5:
+                            is_wishlist = True
+                            wishlist_kind = "pfingstweide"
+                        elif not corridor_ok or best_area < 110.0:
+                            elem.clear()
+                            continue
+
+                    # Radius für Straßen- & E4/F4-Abstandsprüfung
+                    max_r = max(math.hypot(p[0] - cx, p[2] - cz) for p in best_gpoly)
+
+                    raw_candidates.append({
+                        "cx": cx,
+                        "cz": cz,
+                        "min_y": min_y,
+                        "max_y": max_y,
+                        "h": mh,
+                        "area": best_area,
+                        "radius": max_r,
+                        "fn": fn,
+                        "rt": rt,
+                        "addr": addr,
+                        "is_tower": is_tower,
+                        "is_wilhelmshoehe": is_wilhelmshoehe,
+                        "in_core": in_core,
+                        "is_wishlist": is_wishlist,
+                        "wishlist_kind": wishlist_kind,
+                        "gpoly": best_gpoly,
+                        "walls": walls_raw,
+                        "roofs": roofs_raw,
+                    })
                     elem.clear()
-                    continue
 
-                # Grundriss prüfen (Fast reject außerhalb E2..H4)
-                ground_polys = []
-                best_area = 0.0
-                best_gpoly = None
-                for gs in elem.findall(".//" + NS_BLDG + "GroundSurface"):
-                    for pl in gs.findall(".//" + NS_GML + "posList"):
-                        if pl.text:
-                            pts = parse_poslist_3d(pl.text)
-                            a = poly_area_xz(pts)
-                            if a > best_area:
-                                best_area = a
-                                best_gpoly = pts
-                            if a > 2.0:
-                                ground_polys.append(pts)
+core_raw_cnt = sum(1 for b in raw_candidates if b["in_core"])
+outer_raw_cnt = len(raw_candidates) - core_raw_cnt
+print(f"   Rohkandidaten: {len(raw_candidates)} (Kernstadt E2..H4: {core_raw_cnt}, Vorstadt-Korridor: {outer_raw_cnt})")
 
-                if not best_gpoly:
-                    elem.clear()
-                    continue
-
-                cx = sum(p[0] for p in best_gpoly) / len(best_gpoly)
-                cz = sum(p[2] for p in best_gpoly) / len(best_gpoly)
-                if not (BLDG_MIN_X + 6 <= cx <= BLDG_MAX_X - 6 and BLDG_MIN_Z + 6 <= cz <= BLDG_MAX_Z - 6):
-                    elem.clear()
-                    continue
-
-                mh_el = elem.find(NS_BLDG + "measuredHeight")
-                mh = float(mh_el.text.strip()) if mh_el is not None and mh_el.text else 0.0
-
-                # Kleinstschuppen (< 40 m²) rausfiltern, außer Türme (Bockturm, Pulverturm) oder Wilhelmshöhe!
-                st_el = elem.find(".//" + NS_XAL + "ThoroughfareName")
-                street = st_el.text.strip() if st_el is not None and st_el.text else ""
-                hn_el = elem.find(".//" + NS_XAL + "ThoroughfareNumber")
-                hnum = hn_el.text.strip() if hn_el is not None and hn_el.text else ""
-                addr = f"{street} {hnum}".strip() if street else ""
-
-                # Nur echte historische Türme (CityGML-Code 51001_*, z.B. Bockturm & Pulverturm), NICHT normale 15m-Altstadthäuser!
-                is_tower = fn.startswith("51001_") and best_area < 80.0
-                is_wilhelmshoehe = "Wilhelmshöhe" in street
-                if best_area < 40.0 and not is_tower and not is_wilhelmshoehe:
-                    elem.clear()
-                    continue
-
-                # Korrupte CityGML-Ausreißer-Spitzen (z.B. Brühlstraße 3 mit 67.7m Lidar-Fehler!) filtern/kappen
-                if mh > 34.0 and not is_tower and not fn.startswith("31001_304"):
-                    elem.clear()
-                    continue
-
-                rt_el = elem.find(NS_BLDG + "roofType")
-                rt = rt_el.text.strip() if rt_el is not None and rt_el.text else ""
-
-                # Sammle WallSurface & RoofSurface Polygone
-                walls_raw = []
-                roofs_raw = []
-                min_y = 1e9
-                max_y = -1e9
-                for ws in elem.findall(".//" + NS_BLDG + "WallSurface"):
-                    for pl in ws.findall(".//" + NS_GML + "posList"):
-                        if pl.text:
-                            pts = parse_poslist_3d(pl.text)
-                            if len(pts) >= 3:
-                                walls_raw.append(pts)
-                                for p in pts:
-                                    if p[1] < min_y: min_y = p[1]
-                                    if p[1] > max_y: max_y = p[1]
-                for rs in elem.findall(".//" + NS_BLDG + "RoofSurface"):
-                    for pl in rs.findall(".//" + NS_GML + "posList"):
-                        if pl.text:
-                            pts = parse_poslist_3d(pl.text)
-                            if len(pts) >= 3:
-                                roofs_raw.append(pts)
-                                for p in pts:
-                                    if p[1] < min_y: min_y = p[1]
-                                    if p[1] > max_y: max_y = p[1]
-
-                if not walls_raw and not roofs_raw:
-                    elem.clear()
-                    continue
-
-                if mh < 0.5 and max_y > min_y:
-                    mh = max_y - min_y
-
-                # Radius für Straßen- & E4/F4-Abstandsprüfung
-                max_r = max(math.hypot(p[0] - cx, p[2] - cz) for p in best_gpoly)
-
-                raw_candidates.append({
-                    "cx": cx,
-                    "cz": cz,
-                    "min_y": min_y,
-                    "max_y": max_y,
-                    "h": mh,
-                    "area": best_area,
-                    "radius": max_r,
-                    "fn": fn,
-                    "rt": rt,
-                    "addr": addr,
-                    "is_tower": is_tower,
-                    "is_wilhelmshoehe": is_wilhelmshoehe,
-                    "gpoly": best_gpoly,
-                    "walls": walls_raw,
-                    "roofs": roofs_raw,
-                })
-                elem.clear()
-
-print(f"   Rohkandidaten in E2..H4 (>=40m² oder Turm): {len(raw_candidates)}")
-
-# Sortiere größere / wichtigere Gebäude zuerst (damit bei E4/F4-Ausdünnung die markanten erhalten bleiben!)
+# Sortiere Kernstadt zuerst (stabile IDs), dann größere / wichtigere Gebäude zuerst!
 raw_candidates.sort(key=lambda b: (
+    0 if b["in_core"] else 1,
     0 if (b["addr"] in LANDMARK_OVERRIDES or b["is_tower"] or b["fn"].startswith("31001_3")) else 1,
     -b["area"]
 ))
 
-# Filter + E4/F4-Ausdünnung + Arcade-Straßen-Freischnitt!
+# Filter + E4/F4-Ausdünnung + symbolische Vorstadt-Ausdünnung + Arcade-Straßen-Freischnitt!
 kept_buildings = []
 e4f4_placed = []
+outer_placed = []
 dropped_road = 0
 dropped_e4f4 = 0
+dropped_outer = 0
 nudged_road = 0
 
 for b in raw_candidates:
@@ -903,8 +968,8 @@ for b in raw_candidates:
     if in_hero_zone:
         continue
 
-    # 1) Gezielte Ausdünnung in E4 & F4 (wx < 15 und wz > 125)
-    in_e4_f4 = (cx < 15.0 and cz > 125.0)
+    # 1) Gezielte Ausdünnung in E4 & F4 (wx < 15 und wz > 125) bzw. symbolische Vorstadt-Kulisse außerhalb E2..H4
+    in_e4_f4 = b["in_core"] and (cx < 15.0 and cz > 125.0)
     if in_e4_f4 and not is_landmark:
         # Große Gebäude (z. B. Gewerbe/Wohnblöcke >= 190 m²) behalten, kleine stark ausdünnen!
         if b["area"] < 190.0:
@@ -916,6 +981,24 @@ for b in raw_candidates:
                     break
             if too_close:
                 dropped_e4f4 += 1
+                continue
+    elif not b["in_core"]:
+        if b.get("is_wishlist"):
+            if b.get("wishlist_kind") == "balterazhofer":
+                # Nur minimaler Dubletten-Abstand von 10 m, sonst alle Häuser behalten
+                too_close = any((cx - ox) ** 2 + (cz - oz) ** 2 < 10.0 * 10.0 for ox, oz in outer_placed)
+                if too_close:
+                    dropped_outer += 1
+                    continue
+        else:
+            min_gap = 24.0 if (b["area"] >= 480.0 or b["fn"].startswith("31001_304")) else 54.0
+            too_close = False
+            for ox, oz in outer_placed:
+                if (cx - ox) ** 2 + (cz - oz) ** 2 < min_gap * min_gap:
+                    too_close = True
+                    break
+            if too_close:
+                dropped_outer += 1
                 continue
 
     # 2) Straßen-Freischnitt: Prüfe Grundriss-Ecken + Zentrum gegen alle breiten Arcade-Straßen
@@ -929,7 +1012,9 @@ for b in raw_candidates:
             p1 = gp[i]
             p2 = gp[(i + 1) % n]
             pts_check.append((p1[0] + dx, p1[2] + dz))
+            pts_check.append((p1[0] * 0.75 + p2[0] * 0.25 + dx, p1[2] * 0.75 + p2[2] * 0.25 + dz))
             pts_check.append(((p1[0] + p2[0]) * 0.5 + dx, (p1[2] + p2[2]) * 0.5 + dz))
+            pts_check.append((p1[0] * 0.25 + p2[0] * 0.75 + dx, p1[2] * 0.25 + p2[2] * 0.75 + dz))
         for px, pz in pts_check:
             d_edge, rcx, rcz, _ = point_to_segments_dist(px, pz, ALL_ROAD_SEGS)
             if d_edge < worst:
@@ -951,7 +1036,7 @@ for b in raw_candidates:
         cand_sx = vec[0] * need
         cand_sz = vec[1] * need
         clr2, _ = min_poly_road_clearance(cand_sx, cand_sz)
-        if clr2 >= 0.85:
+        if clr2 >= 2.2:
             shift_x, shift_z = cand_sx, cand_sz
             nudged_road += 1
         elif is_landmark and clr2 >= -0.2:
@@ -971,13 +1056,20 @@ for b in raw_candidates:
 
     if in_e4_f4:
         e4f4_placed.append((cx + shift_x, cz + shift_z))
+    elif not b["in_core"]:
+        outer_placed.append((cx + shift_x, cz + shift_z))
 
     b["shift_x"] = shift_x
     b["shift_z"] = shift_z
     b["is_landmark"] = is_landmark
     kept_buildings.append(b)
 
-print(f"   Behalten: {len(kept_buildings)} Gebäude (E4/F4 ausgedünnt: -{dropped_e4f4}, Straßen-Freischnitt: -{dropped_road}, sanft abgerückt: {nudged_road})")
+core_kept_cnt = sum(1 for b in kept_buildings if b["in_core"])
+outer_kept_cnt = len(kept_buildings) - core_kept_cnt
+wl_buch = sum(1 for b in kept_buildings if b.get("wishlist_kind") == "buchenweg")
+wl_balt = sum(1 for b in kept_buildings if b.get("wishlist_kind") == "balterazhofer")
+wl_pfingst = sum(1 for b in kept_buildings if b.get("wishlist_kind") == "pfingstweide")
+print(f"   Behalten: {len(kept_buildings)} Gebäude (Kernstadt E2..H4: {core_kept_cnt}, Vorstadt: {outer_kept_cnt} [Whitelist: Buchenweg={wl_buch}, Balterazhofer Str.={wl_balt}, Pfingstweide-HH={wl_pfingst}] | E4/F4: -{dropped_e4f4}, ausgedünnt: -{dropped_outer}, Straßen-Freischnitt: -{dropped_road}, abgerückt: {nudged_road})")
 
 # =========================================================================
 # 4. 3D-DREIECKE IN KOMPAKTEN INT16-BUFFER PACKEN

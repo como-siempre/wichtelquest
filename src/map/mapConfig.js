@@ -4,7 +4,7 @@
  * abgeleitet, mit breiten Arcade-Straßen für flüssiges Fahren und Driften.
  */
 
-import { GEODATA_TERRAIN } from './geodataTerrain.js';
+import { GEODATA_TERRAIN } from './geodataTerrain.js?v=168';
 
 export const MAP_CONFIG = {
   // --- Experiment-Flag (Branch exp/lod2-dgm1): Reales DGM1 + LoD2 Leutkirch (E2..H4) ---

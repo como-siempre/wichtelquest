@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GEODATA_BUILDINGS } from './geodataBuildings.js';
+import { GEODATA_BUILDINGS } from './geodataBuildings.js?v=168';
 import { addArchitecturalEdges } from './heroSpots.js';
 
 function decodeBase64Int16(b64) {
