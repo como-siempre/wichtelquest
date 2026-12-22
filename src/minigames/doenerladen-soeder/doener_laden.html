@@ -200,8 +200,8 @@
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { createWichtelAvatarController } from './avatar/avatarController.js';
     import { createDoenerShopSystem } from './doenerShopSystem.js';
-    import { createDoenerVendorSystem } from './doenerVendorSystem.js';
-    import { createVoiceDialogSystem } from './voiceDialogSystem.js';
+    import { createDoenerVendorSystem } from './doenerVendorSystem.js?v=5';
+    import { createVoiceDialogSystem } from './voiceDialogSystem.js?v=5';
 
     const container = document.getElementById('canvas-container');
     const loadingEl = document.getElementById('loading');
@@ -349,6 +349,7 @@
         }
       },
       onVendorGreet: () => {
+        vendor.setThumbsUp(false);
         vendor.triggerGreeting();
       },
       onOrderConfirmed: (_type, doneCb) => {
@@ -382,6 +383,7 @@
       avatar.state.player.angle = START_POS.angle;
       avatar.root.position.set(START_POS.x, 0, START_POS.z);
       vendor.state.hasGreeted = false;
+      vendor.setThumbsUp(false);
       dialogDismissed = false;
       shop.setServedDoenerVisible(false);
       voiceDialog.reset();

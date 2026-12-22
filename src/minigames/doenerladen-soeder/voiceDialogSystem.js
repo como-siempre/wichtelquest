@@ -30,6 +30,8 @@ export function createVoiceDialogSystem({
     lastSpokenText: '',
     activeUtterance: null, // Starke Referenz gegen Chrome-GC-Bug
     speakTimer: null,
+    fallbackSpeakTimer: null,
+    fallbackEndTimer: null,
     recognition: null,
     germanVoice: null,
     hasRecognition: Boolean(SpeechRecognitionCtor),
@@ -82,6 +84,8 @@ export function createVoiceDialogSystem({
 
   function stopSpeaking() {
     clearTimeout(state.speakTimer);
+    clearTimeout(state.fallbackSpeakTimer);
+    clearTimeout(state.fallbackEndTimer);
     if (hasTTS) {
       try {
         window.speechSynthesis.cancel();
@@ -94,6 +98,19 @@ export function createVoiceDialogSystem({
     onSpeakingChange(false);
   }
 
+  function startFallbackJawAnim(text) {
+    clearTimeout(state.fallbackEndTimer);
+    state.isSpeaking = true;
+    onSpeakingChange(true);
+    const ms = Math.min(5200, Math.max(1500, (text || '').length * 58));
+    state.fallbackEndTimer = setTimeout(() => {
+      if (!window.speechSynthesis?.speaking) {
+        state.isSpeaking = false;
+        onSpeakingChange(false);
+      }
+    }, ms);
+  }
+
   function speak(text, { listenAfter = false } = {}) {
     state.lastSpokenText = text;
     onVendorLine(text);
@@ -103,11 +120,17 @@ export function createVoiceDialogSystem({
       if (!hasTTS) {
         onDiagnostic('Sprachausgabe (speechSynthesis) wird in diesem Browser nicht unterstützt.');
       }
+      // Auch ohne Ton bewegt Söder beim Text-Sprechen sichtbar Kiefer & Mund!
+      startFallbackJawAnim(text);
       return;
     }
 
     clearTimeout(state.speakTimer);
+    clearTimeout(state.fallbackSpeakTimer);
+    clearTimeout(state.fallbackEndTimer);
     pickGermanVoice();
+    // Kiefer-/Mund-Animation sofort mit dem Textstart aktivieren (wird bei echtem TTS von onstart/onend übernommen)
+    startFallbackJawAnim(text);
 
     // Wichtiger Fix für macOS/Chrome: cancel() und speak() NICHT im selben Tick ausführen
     const wasBusy = window.speechSynthesis.speaking || window.speechSynthesis.pending;
@@ -133,22 +156,34 @@ export function createVoiceDialogSystem({
         state.activeUtterance = utter;
 
         let started = false;
+        let startedAt = 0;
         utter.onstart = () => {
           started = true;
+          startedAt = performance.now();
+          clearTimeout(state.fallbackSpeakTimer);
+          clearTimeout(state.fallbackEndTimer);
           state.isSpeaking = true;
           onSpeakingChange(true);
         };
-        const finish = () => {
+        const finish = (fromError = false) => {
+          clearTimeout(state.fallbackSpeakTimer);
           state.activeUtterance = null;
-          state.isSpeaking = false;
-          onSpeakingChange(false);
+          const spokeLongEnough = started && (performance.now() - startedAt) >= 250;
+          if (!fromError && spokeLongEnough) {
+            clearTimeout(state.fallbackEndTimer);
+            state.isSpeaking = false;
+            onSpeakingChange(false);
+          } else if (!state.isSpeaking) {
+            // TTS ist sofort abgebrochen/stumm – Fallback-Kieferanimation laufen lassen
+            startFallbackJawAnim(text);
+          }
           if (listenAfter && state.autoListen && state.hasRecognition && (state.step === 'ask_dish' || state.step === 'ask_weisswurst')) {
             setTimeout(() => startListening(), 250);
           }
         };
-        utter.onend = finish;
+        utter.onend = () => finish(false);
         utter.onerror = (ev) => {
-          finish();
+          finish(true);
           if (ev?.error && ev.error !== 'interrupted' && ev.error !== 'canceled') {
             onDiagnostic(`Sprachausgabe blockiert (${ev.error}) – klick auf „🔊 Vorlesen“ oder öffne die Seite in Chrome/Safari.`);
           }
@@ -159,7 +194,7 @@ export function createVoiceDialogSystem({
         // Falls Browser Autoplay ohne Klick blockiert hat, nach 750ms hilfreichen Hinweis anzeigen
         setTimeout(() => {
           if (!started && state.activeUtterance === utter && !window.speechSynthesis.speaking) {
-            onDiagnostic('Kein Ton hörbar? Klick auf „🔊 Vorlesen“ (oder öffne http://localhost:8766/doener_laden.html direkt in Chrome/Safari).');
+            onDiagnostic(`Kein Ton hörbar? Klick auf „🔊 Vorlesen“ (oder öffne ${window.location.href} direkt in Chrome/Safari).`);
           }
         }, 750);
       } catch (err) {
@@ -363,7 +398,7 @@ export function createVoiceDialogSystem({
 
   function startListening() {
     if (!SpeechRecognitionCtor) {
-      const msg = 'Spracherkennung wird von diesem Browser nicht bereitgestellt. Öffne http://localhost:8766/doener_laden.html in Chrome/Safari – oder nutze hier Textfeld / Buttons.';
+      const msg = `Spracherkennung wird von diesem Browser nicht bereitgestellt. Öffne ${window.location.href} in Chrome/Safari – oder nutze hier Textfeld / Buttons.`;
       onListeningChange(false, 'Nicht unterstützt');
       onDiagnostic(msg);
       return;
@@ -407,7 +442,7 @@ export function createVoiceDialogSystem({
       state.isListening = false;
       let diag = '';
       if (e.error === 'network' || e.error === 'service-not-allowed') {
-        diag = 'Spracherkennung in diesem eingebetteten Browser blockiert (kein Google Speech-Dienst). Öffne http://localhost:8766/doener_laden.html in Chrome oder Safari für echte Mikrofon-Steuerung – oder tippe/klicke hier.';
+        diag = `Spracherkennung in diesem eingebetteten Browser blockiert (kein Google Speech-Dienst). Öffne ${window.location.href} in Chrome oder Safari für echte Mikrofon-Steuerung – oder tippe/klicke hier.`;
       } else if (e.error === 'not-allowed' || e.error === 'audio-capture') {
         diag = 'Mikrofon-Zugriff wurde blockiert oder kein Mikrofon gefunden. Bitte Mikrofon im Browser erlauben – oder Textfeld/Buttons nutzen.';
       } else if (e.error === 'no-speech') {

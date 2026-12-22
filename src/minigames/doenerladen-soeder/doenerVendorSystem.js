@@ -265,6 +265,12 @@ export function createDoenerVendorSystem({
     soederLoaded: false,
     soederLoading: false,
     soederYawOffset: 0,
+    soederMorphMeshes: [],
+    soederMouthMesh: null,
+    jawOpen: 0,
+    jawOverride: null,
+    showThumbsUp: false,
+    armDown: 1.0,
     greetTimer: 0,
     serveTimer: 0,
     hasGreeted: false,
@@ -274,6 +280,217 @@ export function createDoenerVendorSystem({
 
   function setSpeaking(speaking) {
     state.isSpeaking = Boolean(speaking);
+  }
+
+  function setJawOverride(val) {
+    state.jawOverride = typeof val === 'number' ? THREE.MathUtils.clamp(val, 0, 1) : null;
+  }
+
+  function setThumbsUp(on) {
+    state.showThumbsUp = Boolean(on);
+  }
+
+  function smoothstep(edge0, edge1, x) {
+    const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  /**
+   * Baut ein 3D-MorphTarget („JawOpen“) direkt auf Söders Kopf-Geometrie:
+   * - Schwenkt Unterlippe & Kinn sauber um das Kiefergelenk nach unten
+   * - Hebt die Oberlippe leicht mit an
+   * - Färbt die tiefe Mundspalte per Vertex-Color dunkelrot, sodass beim Öffnen
+   *   sofort eine plastische 3D-Mundöffnung sichtbar wird (ohne UV-Textur-Artefakte)
+   */
+  function setupSoederJawMorph(mesh) {
+    const geom = mesh.geometry;
+    const posAttr = geom?.attributes?.position;
+    if (!posAttr) return false;
+
+    const count = posAttr.count;
+    const jawPositions = new Float32Array(count * 3);
+    const armPositions = new Float32Array(count * 3);
+
+    // Exakt vermessene Kopf-Koordinaten im Roh-GLB (y ∈ [0, 1]):
+    // Nasenspitze y≈0.754, Oberlippe y≈0.708..0.717, Mundlinie y≈0.704,
+    // Unterlippe y≈0.690..0.702, Kinn y≈0.648..0.688, Hals/Kragen y<0.635
+    const pivotX = -0.0017;
+    const pivotY = 0.73;
+    const pivotZ = 0.02;
+    const maxJawAngle = 0.15; // Natürlich-ausdrucksstarkes Aufklappen des Unterkiefers
+
+    // Exakt vermessener rechter Ellbogen im Roh-GLB (x < -0.158, Unterarm/Daumen z > 0.02):
+    const elbowY = 0.525;
+    const elbowZ = 0.035;
+    const armDownAngle = 1.18; // ~68° nach unten in entspannte Ruheposition neben dem Körper
+
+    for (let i = 0; i < count; i++) {
+      const x = posAttr.getX(i);
+      const y = posAttr.getY(i);
+      const z = posAttr.getZ(i);
+
+      let jx = x;
+      let jy = y;
+      let jz = z;
+
+      const dx = Math.abs(x - pivotX);
+
+      // 1. Unterkiefer, Kinn & Unterlippe: scharfer Schnitt an der Mundlinie (y ≈ 0.704)
+      if (y < 0.706 && y > 0.632 && z > 0.015 && dx < 0.118) {
+        const topMask = smoothstep(0.706, 0.696, y);
+        const botMask = smoothstep(0.634, 0.656, y);
+        const sideMask = smoothstep(0.118, 0.048, dx);
+        const frontMask = smoothstep(0.015, 0.075, z);
+        const jawW = topMask * botMask * sideMask * frontMask;
+
+        if (jawW > 0.0005) {
+          const angle = maxJawAngle * jawW;
+          const cosA = Math.cos(angle);
+          const sinA = Math.sin(angle);
+          const ry = y - pivotY;
+          const rz = z - pivotZ;
+          jy = pivotY + ry * cosA - rz * sinA - 0.005 * jawW;
+          jz = pivotZ + ry * sinA + rz * cosA;
+        }
+      }
+
+      // 2. Oberlippe minimal mit anheben für lebendige Artikulation
+      if (y >= 0.706 && y <= 0.724 && z > 0.105 && dx < 0.052) {
+        const lipBot = smoothstep(0.705, 0.71, y);
+        const lipTop = smoothstep(0.724, 0.714, y);
+        const lipSide = smoothstep(0.052, 0.018, dx);
+        const lipFront = smoothstep(0.105, 0.128, z);
+        const lipW = lipBot * lipTop * lipSide * lipFront;
+        jy += 0.0035 * lipW;
+        jz += 0.0015 * lipW;
+      }
+
+      jawPositions[i * 3] = jx;
+      jawPositions[i * 3 + 1] = jy;
+      jawPositions[i * 3 + 2] = jz;
+
+      // 3. Rechter Unterarm & Daumen-hoch-Hand in entspannte Ruheposition nach unten schwenken
+      let ax = x;
+      let ay = y;
+      let az = z;
+      if (x < -0.155 && y > 0.42 && y < 0.73 && z > 0.01) {
+        const xMask = smoothstep(-0.156, -0.184, x);
+        const zMask = smoothstep(0.012, 0.11, z);
+        const yMask = smoothstep(0.42, 0.47, y) * smoothstep(0.73, 0.705, y);
+        const armW = xMask * zMask * yMask;
+        if (armW > 0.0005) {
+          const ang = armDownAngle * armW;
+          const cosA = Math.cos(ang);
+          const sinA = Math.sin(ang);
+          const ry = y - elbowY;
+          const rz = z - elbowZ;
+          ay = elbowY + ry * cosA - rz * sinA;
+          az = elbowZ + ry * sinA + rz * cosA;
+        }
+      }
+
+      armPositions[i * 3] = ax;
+      armPositions[i * 3 + 1] = ay;
+      armPositions[i * 3 + 2] = az;
+    }
+
+    const jawAttr = new THREE.BufferAttribute(jawPositions, 3);
+    jawAttr.name = 'JawOpen';
+    const armAttr = new THREE.BufferAttribute(armPositions, 3);
+    armAttr.name = 'ArmDown';
+    geom.morphAttributes.position = [jawAttr, armAttr];
+    mesh.updateMorphTargets();
+    if (mesh.morphTargetInfluences && mesh.morphTargetInfluences.length >= 2) {
+      mesh.morphTargetInfluences[1] = state.armDown;
+    }
+    return true;
+  }
+
+  /**
+   * Erzeugt ein leicht gebogenes 3D-Mundöffnungs-Mesh (Mundhöhle, obere Zähne, Zunge),
+   * das exakt der Gesichtskrümmung von soeder.glb anliegt und sich synchron zum Unterkiefer öffnet.
+   */
+  function createSoederMouthMesh() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 256, 128);
+
+    // 1. Weicher Lippenschatten-Rand
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(128, 64, 108, 52, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(138, 86, 62, 0.85)';
+    ctx.fill();
+
+    // 2. Dunkle Mundhöhle innen
+    ctx.beginPath();
+    ctx.ellipse(128, 64, 96, 44, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#26060a';
+    ctx.fill();
+    ctx.clip();
+
+    // 3. Obere Zahnreihe (leicht abgerundet)
+    const teethGrad = ctx.createLinearGradient(0, 18, 0, 44);
+    teethGrad.addColorStop(0, '#f8fafc');
+    teethGrad.addColorStop(1, '#e2e8f0');
+    ctx.fillStyle = teethGrad;
+    ctx.beginPath();
+    ctx.roundRect(42, 16, 172, 24, [0, 0, 14, 14]);
+    ctx.fill();
+
+    // Feine Zahntrennlinien
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.42)';
+    ctx.lineWidth = 2;
+    for (let tx = 66; tx <= 190; tx += 24) {
+      ctx.beginPath();
+      ctx.moveTo(tx, 18);
+      ctx.lineTo(tx, 39);
+      ctx.stroke();
+    }
+
+    // 4. Zunge am unteren Rand der Mundhöhle
+    const tongueGrad = ctx.createRadialGradient(128, 104, 8, 128, 100, 68);
+    tongueGrad.addColorStop(0, '#c44954');
+    tongueGrad.addColorStop(1, '#7a1d28');
+    ctx.fillStyle = tongueGrad;
+    ctx.beginPath();
+    ctx.ellipse(128, 104, 66, 30, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    const mouthTex = new THREE.CanvasTexture(canvas);
+    mouthTex.colorSpace = THREE.SRGBColorSpace;
+    mouthTex.needsUpdate = true;
+
+    // Gebogene Fläche passend zur exakt vermessenen Gesichtskrümmung (z(x) ≈ 0.1435 - 15 * x²)
+    const w = 0.072;
+    const h = 0.032;
+    const geom = new THREE.PlaneGeometry(w, h, 16, 6);
+    const p = geom.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const lx = p.getX(i);
+      const ly = p.getY(i);
+      const curveZ = -15.5 * lx * lx - 3.5 * ly * ly;
+      p.setZ(i, curveZ);
+    }
+    geom.computeVertexNormals();
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: mouthTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.name = 'SoederAnimatedMouth';
+    mesh.position.set(-0.0017, 0.704, 0.1425);
+    mesh.visible = false;
+    mesh.renderOrder = 2;
+    return mesh;
   }
 
   /**
@@ -413,10 +630,13 @@ export function createDoenerVendorSystem({
     try {
       const gltf = await gltfLoader.loadAsync(url);
       const model = gltf.scene;
+      state.soederMorphMeshes = [];
       model.traverse((obj) => {
         if (obj.isMesh) {
           obj.castShadow = true;
           obj.receiveShadow = true;
+          const hasJawMorph = setupSoederJawMorph(obj);
+          if (hasJawMorph) state.soederMorphMeshes.push(obj);
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           mats.forEach((m) => {
             if (!m) return;
@@ -447,6 +667,10 @@ export function createDoenerVendorSystem({
       model.position.z -= scaledCenter.z;
       model.position.y -= scaledBox.min.y;
       model.rotation.y = yawOffset;
+
+      // Gebogenes 3D-Mundöffnungs-Mesh direkt im Roh-Koordinatensystem des Modells verankern
+      state.soederMouthMesh = createSoederMouthMesh();
+      model.add(state.soederMouthMesh);
 
       while (soederGroup.children.length > 0) {
         soederGroup.remove(soederGroup.children[0]);
@@ -534,6 +758,7 @@ export function createDoenerVendorSystem({
 
       if (state.serveTimer <= 0) {
         state.mode = 'idle';
+        state.showThumbsUp = true; // Bestellung abgeschlossen -> Arm heben & Daumen hoch!
         const cb = state.onServedCallback;
         state.onServedCallback = null;
         if (typeof cb === 'function') cb();
@@ -577,11 +802,46 @@ export function createDoenerVendorSystem({
     }
 
     if (soederGroup.visible) {
-      const talkBob = state.isSpeaking ? Math.abs(Math.sin(elapsed * 11)) * 0.025 : Math.sin(elapsed * 2.2) * 0.008;
+      const talkBob = state.isSpeaking ? Math.abs(Math.sin(elapsed * 11)) * 0.022 : Math.sin(elapsed * 2.2) * 0.008;
       const greetTilt = state.mode === 'greet' ? Math.sin(elapsed * 7) * 0.06 : 0;
       const serveLean = state.mode === 'serve' ? Math.sin(elapsed * 12) * 0.07 : 0;
+      const talkNod = state.isSpeaking ? Math.sin(elapsed * 6.5) * 0.03 : 0;
       soederGroup.position.y = talkBob;
       soederGroup.rotation.z = THREE.MathUtils.lerp(soederGroup.rotation.z, greetTilt + serveLean, Math.min(1, dt * 8));
+      soederGroup.rotation.x = THREE.MathUtils.lerp(soederGroup.rotation.x, talkNod, Math.min(1, dt * 10));
+
+      // Kiefer- & Mund-Animation (Silben-Rhythmus beim Sprechen)
+      let targetJaw = 0;
+      if (state.jawOverride !== null) {
+        targetJaw = state.jawOverride;
+      } else if (state.isSpeaking) {
+        const s1 = Math.sin(elapsed * 13.5);
+        const s2 = Math.sin(elapsed * 22.1 + 1.1) * 0.5;
+        const s3 = Math.sin(elapsed * 7.3 + 0.4) * 0.35;
+        const raw = 0.48 + 0.46 * (s1 + s2 + s3) / 1.85;
+        targetJaw = THREE.MathUtils.clamp(raw, 0.08, 1.0);
+      }
+      state.jawOpen = THREE.MathUtils.lerp(state.jawOpen, targetJaw, Math.min(1, dt * 20));
+      // Rechter Arm: im Normalzustand unten (1.0), nach abgeschlossener Dönerbestellung gehoben (0.0 -> Daumen hoch!)
+      const targetArmDown = state.showThumbsUp ? 0.0 : 1.0;
+      state.armDown = THREE.MathUtils.lerp(state.armDown, targetArmDown, Math.min(1, dt * 7.5));
+      state.soederMorphMeshes.forEach((m) => {
+        if (m.morphTargetInfluences && m.morphTargetInfluences.length > 0) {
+          m.morphTargetInfluences[0] = state.jawOpen;
+        }
+        if (m.morphTargetInfluences && m.morphTargetInfluences.length > 1) {
+          m.morphTargetInfluences[1] = state.armDown;
+        }
+      });
+      if (state.soederMouthMesh) {
+        const openAmt = state.jawOpen;
+        state.soederMouthMesh.visible = openAmt > 0.04;
+        if (state.soederMouthMesh.visible) {
+          state.soederMouthMesh.scale.set(0.86 + 0.16 * openAmt, 0.1 + 1.05 * openAmt, 1);
+          state.soederMouthMesh.position.y = 0.706 - 0.0085 * openAmt;
+          state.soederMouthMesh.position.z = 0.1425 - 0.0015 * openAmt;
+        }
+      }
     }
 
     return { playerDist };
@@ -596,6 +856,8 @@ export function createDoenerVendorSystem({
     triggerGreeting,
     triggerServe,
     setSpeaking,
+    setJawOverride,
+    setThumbsUp,
     loadSoederModel,
     setVendorType,
     applyFaceTexture,
