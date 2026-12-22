@@ -8,6 +8,7 @@ import {
   isInsideRotatedBoost,
   findClosestCurveT
 } from './placeableObjects.js';
+import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from '../map/colliderUtils.js?v=172';
 
 /**
  * In-Game-Map-Editor (Taste E) mit 4 klaren Modi:
@@ -51,10 +52,12 @@ export function createMapEditor({
     objects: [],
     buildingOverrides: {},
     buildingOriginalTransforms: {},
+    buildingOriginalColliders: {},
     // Straßenbau-Zustand
     activeRoadId: 'wilhelmshoehe',
     selectedRoadNode: null,        // { roadId, pointIndex, mesh }
     roadInsertMode: false,         // Wenn aktiv: Klick auf Boden fügt Punkt in aktive Straße ein
+    xrayBuildings: false,          // Röntgenmodus: Häuser halbtransparent, Knotenpunkte darunter klickbar
     // 3D-Terrain-Sculpting-Zustand
     terrainTool: 'raise',          // 'raise' | 'lower' | 'smooth' | 'flatten'
     terrainRadius: 22,
@@ -255,7 +258,7 @@ export function createMapEditor({
     }
   }
 
-  // Original-Transformationen aller Gebäude merken
+  // Original-Transformationen & enge Original-Collider aller Gebäude merken
   if (leutkirchMap && Array.isArray(leutkirchMap.buildings)) {
     leutkirchMap.buildings.forEach((b) => {
       const bId = b && (b.buildingId || b.id);
@@ -270,6 +273,15 @@ export function createMapEditor({
           sy: b.object.scale.y,
           sz: b.object.scale.z
         };
+        state.buildingOriginalColliders[bId] = colliders
+          .filter((c) => c.__buildingId === bId)
+          .map((c) => ({
+            minX: c.minX,
+            maxX: c.maxX,
+            minZ: c.minZ,
+            maxZ: c.maxZ,
+            maxY: typeof c.maxY === 'number' ? c.maxY : undefined
+          }));
       }
     });
   }
@@ -478,6 +490,9 @@ export function createMapEditor({
         <button id="editor-undo-btn" type="button" title="Rückgängig (⌘Z)" class="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-200 hover:bg-slate-800 transition cursor-pointer opacity-40 cursor-not-allowed" disabled>↩</button>
         <button id="editor-redo-btn" type="button" title="Wiederherstellen (⇧⌘Z)" class="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-200 hover:bg-slate-800 transition cursor-pointer opacity-40 cursor-not-allowed" disabled>↪</button>
       </div>
+      <button id="editor-xray-btn" type="button" title="Häuser durchsichtig schalten (Röntgenmodus) [V]" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/80">
+        🦴 Röntgen [V]
+      </button>
       <button id="editor-exit-btn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] transition cursor-pointer">
         Fertig [E]
       </button>
@@ -623,6 +638,9 @@ export function createMapEditor({
             </div>
 
             <div class="grid grid-cols-2 gap-1.5">
+              <button id="road-xray-btn" type="button" class="col-span-2 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-[11px] font-bold transition cursor-pointer">
+                🦴 Häuser-Röntgen [V]
+              </button>
               <button id="road-delete-custom-btn" type="button" class="hidden py-1.5 px-2 rounded-lg bg-rose-900/70 hover:bg-rose-800 border border-rose-500/40 text-rose-200 text-[10px] font-bold cursor-pointer">
                 Löschen
               </button>
@@ -740,6 +758,10 @@ export function createMapEditor({
 
     // --- Event-Bindings ---
     topBadge.querySelector('#editor-exit-btn').addEventListener('click', () => toggleEditor(false));
+    const xrayTopBtn = topBadge.querySelector('#editor-xray-btn');
+    const xrayRoadBtn = sidebar.querySelector('#road-xray-btn');
+    xrayTopBtn.addEventListener('click', () => setBuildingsXray(!state.xrayBuildings));
+    xrayRoadBtn.addEventListener('click', () => setBuildingsXray(!state.xrayBuildings));
     const undoBtn = topBadge.querySelector('#editor-undo-btn');
     const redoBtn = topBadge.querySelector('#editor-redo-btn');
     undoBtn.addEventListener('click', performUndo);
@@ -1099,6 +1121,8 @@ export function createMapEditor({
 
     return {
       topBadge,
+      xrayTopBtn,
+      xrayRoadBtn,
       undoBtn,
       redoBtn,
       topHint: topBadge.querySelector('#editor-top-hint'),
@@ -1168,6 +1192,113 @@ export function createMapEditor({
   const nodeMatSelected = new THREE.MeshBasicMaterial({ color: '#FACC15' });
   const nodeMatOther = new THREE.MeshBasicMaterial({ color: '#E2E8F0', transparent: true, opacity: 0.55 });
 
+  // Röntgenmodus (X-Ray): Häuser halbtransparent + Kantenlinien sichtbar, Straßen-Knoten darunter voll klickbar
+  const xrayMeshMatCache = new WeakMap();
+  const xrayEdgeLineMat = new THREE.LineBasicMaterial({
+    color: '#CBD5E1',
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false
+  });
+
+  function getXrayMeshMaterial(origMat) {
+    if (!origMat) return origMat;
+    if (Array.isArray(origMat)) return origMat.map((m) => getXrayMeshMaterial(m));
+    let cached = xrayMeshMatCache.get(origMat);
+    if (!cached) {
+      cached = origMat.clone();
+      cached.transparent = true;
+      cached.opacity = 0.14;
+      cached.depthWrite = false;
+      cached.side = THREE.DoubleSide;
+      cached.needsUpdate = true;
+      xrayMeshMatCache.set(origMat, cached);
+    }
+    return cached;
+  }
+
+  function refreshXrayUI() {
+    if (!uiRefs) return;
+    const on = Boolean(state.xrayBuildings);
+    if (uiRefs.xrayTopBtn) {
+      uiRefs.xrayTopBtn.className = on
+        ? 'px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer bg-cyan-400 text-slate-950 border border-cyan-300 shadow-sm'
+        : 'px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/80';
+      uiRefs.xrayTopBtn.textContent = on ? '🦴 Röntgen AN [V]' : '🦴 Röntgen [V]';
+    }
+    if (uiRefs.xrayRoadBtn) {
+      uiRefs.xrayRoadBtn.className = on
+        ? 'col-span-2 py-1.5 px-2 rounded-lg bg-cyan-400 text-slate-950 border border-cyan-300 text-[11px] font-extrabold transition cursor-pointer'
+        : 'col-span-2 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-[11px] font-bold transition cursor-pointer';
+      uiRefs.xrayRoadBtn.textContent = on ? '🦴 Häuser-Röntgen AN [V]' : '🦴 Häuser-Röntgen [V]';
+    }
+  }
+
+  function setBuildingsXray(enabled, silent = false) {
+    const next = Boolean(enabled);
+    if (next && leutkirchMap && typeof leutkirchMap.resetCameraOcclusion === 'function') {
+      leutkirchMap.resetCameraOcclusion();
+    }
+    state.xrayBuildings = next;
+
+    if (leutkirchMap && Array.isArray(leutkirchMap.buildings)) {
+      leutkirchMap.buildings.forEach((b) => {
+        if (!b || !b.object) return;
+        const bId = b.buildingId || b.id || '';
+        if (bId === 'hero_gaensbuehl') return;
+        b.object.traverse((child) => {
+          if (child.isMesh) {
+            if (next) {
+              if (!child.userData.__origXrayMat) {
+                child.userData.__origXrayMat = child.material;
+              }
+              child.material = getXrayMeshMaterial(child.userData.__origXrayMat);
+            } else if (child.userData.__origXrayMat) {
+              child.material = child.userData.__origXrayMat;
+              delete child.userData.__origXrayMat;
+            }
+          } else if (child.isLine || child.isLineSegments) {
+            if (next) {
+              if (!child.userData.__origXrayLineMat) {
+                child.userData.__origXrayLineMat = child.material;
+              }
+              child.material = xrayEdgeLineMat;
+            } else if (child.userData.__origXrayLineMat) {
+              child.material = child.userData.__origXrayLineMat;
+              delete child.userData.__origXrayLineMat;
+            }
+          }
+        });
+      });
+    }
+
+    // Straßen- & Bach-Stützpunkte im Röntgenmodus immer klar über den Häusern rendern
+    [nodeMatActive, nodeMatWaterActive, nodeMatSelected, nodeMatOther, nodeMatWaterOther].forEach((m) => {
+      m.depthTest = !next;
+      m.needsUpdate = true;
+    });
+    roadHandlesGroup.children.forEach((ch) => {
+      if (ch.isMesh) {
+        ch.renderOrder = next ? 999 : 0;
+      } else if (ch.isLine) {
+        ch.renderOrder = next ? 998 : 0;
+        if (ch.material) {
+          ch.material.depthTest = !next;
+          ch.material.needsUpdate = true;
+        }
+      }
+    });
+
+    refreshXrayUI();
+    if (!silent) {
+      showToast(
+        next
+          ? '🦴 Röntgenmodus AN – Knotenpunkte unter Gebäuden sichtbar & klickbar [V]'
+          : '🏠 Röntgenmodus AUS – Gebäude wieder solide'
+      );
+    }
+  }
+
   function clearRoadNodeSelection() {
     state.selectedRoadNode = null;
     if (state.editorMode === 'roads') {
@@ -1204,6 +1335,7 @@ export function createMapEditor({
         const sphere = new THREE.Mesh(geo, mat);
         const py = getBaseY(pt[0], pt[1]) + (def.isWater ? 1.85 : 1.25);
         sphere.position.set(pt[0], py, pt[1]);
+        sphere.renderOrder = state.xrayBuildings ? 999 : 0;
         sphere.userData.roadHandle = { roadId: def.id, pointIndex: idx };
         roadHandlesGroup.add(sphere);
 
@@ -1227,8 +1359,13 @@ export function createMapEditor({
           const linePts = sampled.map((p) => new THREE.Vector3(p.x, getBaseY(p.x, p.z) + 0.55, p.z));
           if (def.closed && linePts.length > 0) linePts.push(linePts[0].clone());
           const lGeo = new THREE.BufferGeometry().setFromPoints(linePts);
-          const lMat = new THREE.LineBasicMaterial({ color: def.isWater ? '#38BDF8' : '#22D3EE' });
-          roadHandlesGroup.add(new THREE.Line(lGeo, lMat));
+          const lMat = new THREE.LineBasicMaterial({
+            color: def.isWater ? '#38BDF8' : '#22D3EE',
+            depthTest: !state.xrayBuildings
+          });
+          const guideLine = new THREE.Line(lGeo, lMat);
+          guideLine.renderOrder = state.xrayBuildings ? 998 : 0;
+          roadHandlesGroup.add(guideLine);
         }
       }
     });
@@ -1526,66 +1663,112 @@ export function createMapEditor({
   // =========================================================================
   // 4. LIVE-SYNCHRONISATION BEI TRANSFORMCONTROLS (OBJEKTE, GEBÄUDE, STRASSEN!)
   // =========================================================================
-  function ensureColliderOrigBounds(col) {
-    if (!col.__origBounds) {
-      col.__origBounds = {
-        minX: col.minX,
-        maxX: col.maxX,
-        minZ: col.minZ,
-        maxZ: col.maxZ
-      };
+  function replaceBuildingColliders(buildingId, entries) {
+    for (let i = colliders.length - 1; i >= 0; i--) {
+      if (colliders[i].__buildingId === buildingId) {
+        colliders.splice(i, 1);
+      }
     }
+    if (!Array.isArray(entries)) return;
+    entries.forEach((e) => {
+      const col = {
+        minX: e.minX,
+        maxX: e.maxX,
+        minZ: e.minZ,
+        maxZ: e.maxZ,
+        __buildingId: buildingId
+      };
+      if (typeof e.maxY === 'number' && Number.isFinite(e.maxY)) {
+        col.maxY = e.maxY;
+      }
+      colliders.push(col);
+    });
   }
 
   function restoreOriginalBuildingColliders(buildingId) {
-    colliders.forEach((c) => {
-      if (c.__buildingId !== buildingId) return;
-      ensureColliderOrigBounds(c);
-      c.minX = c.__origBounds.minX;
-      c.maxX = c.__origBounds.maxX;
-      c.minZ = c.__origBounds.minZ;
-      c.maxZ = c.__origBounds.maxZ;
-    });
+    const origCols = state.buildingOriginalColliders[buildingId];
+    if (Array.isArray(origCols)) {
+      replaceBuildingColliders(buildingId, origCols);
+    }
   }
 
   function setBuildingHiddenState(buildingId, rootObj, hidden) {
     if (rootObj) rootObj.visible = !hidden;
-    colliders.forEach((c) => {
-      if (c.__buildingId !== buildingId) return;
-      ensureColliderOrigBounds(c);
-      if (hidden) {
-        c.minX = 1e6;
-        c.maxX = 1e6;
-        c.minZ = 1e6;
-        c.maxZ = 1e6;
-      } else {
-        c.minX = c.__origBounds.minX;
-        c.maxX = c.__origBounds.maxX;
-        c.minZ = c.__origBounds.minZ;
-        c.maxZ = c.__origBounds.maxZ;
-      }
-    });
+    if (hidden) {
+      replaceBuildingColliders(buildingId, []);
+    } else {
+      restoreOriginalBuildingColliders(buildingId);
+    }
   }
 
   function syncBuildingCollider(buildingId, rootObj) {
     rootObj.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(rootObj);
-    const bCols = colliders.filter((c) => c.__buildingId === buildingId);
-    bCols.forEach((c) => ensureColliderOrigBounds(c));
-    if (bCols.length > 0) {
-      bCols[0].minX = box.min.x;
-      bCols[0].maxX = box.max.x;
-      bCols[0].minZ = box.min.z;
-      bCols[0].maxZ = box.max.z;
-      for (let i = 1; i < bCols.length; i++) {
-        bCols[i].minX = 1e6;
-        bCols[i].maxX = 1e6;
-        bCols[i].minZ = 1e6;
-        bCols[i].maxZ = 1e6;
+    const worldBox = new THREE.Box3().setFromObject(rootObj);
+    const orig = state.buildingOriginalTransforms[buildingId];
+    const origCols = state.buildingOriginalColliders[buildingId];
+
+    if (orig && Array.isArray(origCols) && origCols.length > 0) {
+      let dRot = Math.abs((rootObj.rotation.y - orig.rotY) % (Math.PI * 2));
+      if (dRot > Math.PI) dRot = Math.PI * 2 - dRot;
+      if (dRot < 0.03) {
+        const scaleX = (rootObj.scale.x || 1) / (orig.sx || 1);
+        const scaleZ = (rootObj.scale.z || 1) / (orig.sz || 1);
+        const updated = origCols.map((oc) => {
+          const ocx = (oc.minX + oc.maxX) * 0.5;
+          const ocz = (oc.minZ + oc.maxZ) * 0.5;
+          const ow = (oc.maxX - oc.minX) * scaleX;
+          const od = (oc.maxZ - oc.minZ) * scaleZ;
+          const ncx = rootObj.position.x + (ocx - orig.x) * scaleX;
+          const ncz = rootObj.position.z + (ocz - orig.z) * scaleZ;
+          return {
+            minX: ncx - ow * 0.5,
+            maxX: ncx + ow * 0.5,
+            minZ: ncz - od * 0.5,
+            maxZ: ncz + od * 0.5,
+            maxY: worldBox.max.y
+          };
+        });
+        replaceBuildingColliders(buildingId, updated);
+        if (buildingBoxHelper) buildingBoxHelper.box.copy(worldBox);
+        return;
       }
     }
+
+    // Gedrehtes Gebäude: unrotierte lokale Maße bestimmen & in enge gedrehte Innen-Quadrate zerlegen
+    const savedRotY = rootObj.rotation.y;
+    rootObj.rotation.y = 0;
+    rootObj.updateMatrixWorld(true);
+    const localBox = new THREE.Box3().setFromObject(rootObj);
+    const localSize = new THREE.Vector3();
+    const localCenter = new THREE.Vector3();
+    localBox.getSize(localSize);
+    localBox.getCenter(localCenter);
+    const offX = localCenter.x - rootObj.position.x;
+    const offZ = localCenter.z - rootObj.position.z;
+    rootObj.rotation.y = savedRotY;
+    rootObj.updateMatrixWorld(true);
+
+    const rcx = rootObj.position.x + offX * Math.cos(savedRotY) + offZ * Math.sin(savedRotY);
+    const rcz = rootObj.position.z - offX * Math.sin(savedRotY) + offZ * Math.cos(savedRotY);
+    const subs = buildTightRotatedColliders({
+      centerX: rcx,
+      centerZ: rcz,
+      width: localSize.x,
+      depth: localSize.z,
+      rotY: savedRotY,
+      inset: COLLIDER_WALL_INSET
+    });
+    const updated = subs.map((sub) => ({
+      minX: sub.cx - sub.w * 0.5,
+      maxX: sub.cx + sub.w * 0.5,
+      minZ: sub.cz - sub.d * 0.5,
+      maxZ: sub.cz + sub.d * 0.5,
+      maxY: worldBox.max.y
+    }));
+    replaceBuildingColliders(buildingId, updated);
+
     if (buildingBoxHelper) {
-      buildingBoxHelper.box.copy(box);
+      buildingBoxHelper.box.copy(worldBox);
     }
   }
 
@@ -2135,7 +2318,7 @@ export function createMapEditor({
   function autoLoadDataJson() {
     const proto = window.location.protocol;
     if (proto !== 'http:' && proto !== 'https:') return;
-    fetch('./data/map-objects.json')
+    fetch('./data/map-objects.json', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (json) importMapData(json, false);
@@ -2155,6 +2338,9 @@ export function createMapEditor({
     uiRefs.sidebar.classList.toggle('hidden', !next);
 
     if (next) {
+      if (leutkirchMap && typeof leutkirchMap.resetCameraOcclusion === 'function') {
+        leutkirchMap.resetCameraOcclusion();
+      }
       const carY = getBaseY(carPhysics.x, carPhysics.z);
       orbitControls.target.set(carPhysics.x, carY, carPhysics.z);
       camera.position.set(carPhysics.x, carY + 68, carPhysics.z + 56);
@@ -2163,6 +2349,7 @@ export function createMapEditor({
 
       setEditorMode('navigate');
       setTransformMode('translate');
+      refreshXrayUI();
 
       for (const obj of state.objects) {
         if (obj.type === 'collectible') obj.mesh.visible = true;
@@ -2170,6 +2357,9 @@ export function createMapEditor({
       uiRefs.counterPill.classList.add('hidden');
       showToast('🧭 Editor aktiv (Navigationsmodus – nichts wird versehentlich gebaut)');
     } else {
+      if (state.xrayBuildings) {
+        setBuildingsXray(false, true);
+      }
       clearSelection();
       clearRoadNodeSelection();
       state.isSculpting = false;
@@ -2466,6 +2656,11 @@ export function createMapEditor({
     if (code === 'Digit2') { setEditorMode('build'); return true; }
     if (code === 'Digit3') { setEditorMode('roads'); return true; }
     if (code === 'Digit4') { setEditorMode('terrain'); return true; }
+
+    if (code === 'KeyV') {
+      setBuildingsXray(!state.xrayBuildings);
+      return true;
+    }
 
     if (code === 'KeyG' || code === 'KeyT') {
       if (state.editorMode === 'navigate') setTransformMode('translate');

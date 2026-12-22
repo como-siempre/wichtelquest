@@ -550,9 +550,9 @@
     import * as THREE from 'three';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-    import { MAP_CONFIG } from './src/map/mapConfig.js?v=130';
-    import { createLeutkirchMap } from './src/map/leutkirchMap.js?v=130';
-    import { createMapEditor } from './src/editor/mapEditor.js?v=130';
+    import { MAP_CONFIG } from './src/map/mapConfig.js?v=170';
+    import { createLeutkirchMap } from './src/map/leutkirchMap.js?v=172';
+    import { createMapEditor } from './src/editor/mapEditor.js?v=172';
 
     /* =====================================================================
        A. KONFIGURATION & SPIELZUSTAND
@@ -1848,8 +1848,19 @@
         camLookAt.set(carPhysics.x, carPhysics.y, carPhysics.z);
       }
 
-      camera.position.lerp(camTargetPos, Math.min(1, dt * 6.0));
-      camera.lookAt(camLookAt);
+      if (leutkirchMap && typeof leutkirchMap.applyCameraCollision === 'function') {
+        leutkirchMap.applyCameraCollision({
+          camera,
+          carPhysics,
+          camTargetPos,
+          camLookAt,
+          cameraMode: GAME_STATE.cameraMode,
+          dt
+        });
+      } else {
+        camera.position.lerp(camTargetPos, Math.min(1, dt * 6.0));
+        camera.lookAt(camLookAt);
+      }
     }
 
     function snapCameraToCar() {
@@ -2266,6 +2277,9 @@
 
       const editorActive = Boolean(mapEditor && mapEditor.isActive);
       if (editorActive) {
+        if (leutkirchMap && typeof leutkirchMap.resetCameraOcclusion === 'function') {
+          leutkirchMap.resetCameraOcclusion();
+        }
         mapEditor.updateEditorCamera(dt);
         if (leutkirchMap) leutkirchMap.update(dt, elapsed);
         mapEditor.updateGameplay(dt, elapsed, false);

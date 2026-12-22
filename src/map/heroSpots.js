@@ -8,6 +8,7 @@ import {
   createFacadeWindowTexture,
   createAutokinoStandbyTexture
 } from './textures.js';
+import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
 /**
  * Fügt einem Mesh dezente Architekturmodell-Kantenlinien via THREE.EdgesGeometry hinzu.
@@ -156,9 +157,20 @@ export function buildHeroSpots({
     }
 
     if (colliderSize) {
-      const shrink = config.useGeodataMode ? 0.78 : 1.0;
       const sc = typeof spotCfg.scale === 'number' ? spotCfg.scale : 1.0;
-      addBoxCollider(spotCfg.x, spotCfg.z, colliderSize.w * sc * shrink, colliderSize.d * sc * shrink, spotCfg.id);
+      anchor.updateMatrixWorld(true);
+      const hBox = new THREE.Box3().setFromObject(anchor);
+      const subs = buildTightRotatedColliders({
+        centerX: spotCfg.x,
+        centerZ: spotCfg.z,
+        width: colliderSize.w * sc,
+        depth: colliderSize.d * sc,
+        rotY: spotCfg.rotationY || 0,
+        inset: COLLIDER_WALL_INSET
+      });
+      subs.forEach((sub) => {
+        addBoxCollider(sub.cx, sub.cz, sub.w, sub.d, spotCfg.id, hBox.max.y);
+      });
     }
 
     // 1:1 GLB-Austausch-Hook

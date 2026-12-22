@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=130';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js';
-import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=130';
+import { buildLod2Buildings } from './lod2Loader.js?v=172';
+import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
 import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js';
+import { createCameraOcclusionController } from './cameraRig.js?v=170';
+import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
 function createRng(seed) {
   let a = seed >>> 0;
@@ -177,6 +179,10 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
 
   const buildings = [...lod2Result.buildings];
   const footprints = [...lod2Result.footprints];
+  const cameraRig = createCameraOcclusionController({
+    getBuildings: () => buildings,
+    getTerrainHeight
+  });
 
   // =========================================================================
   // 3b. HANDGEBAUTE v1.4 HERO-SPOTS & CUSTOM-GEBÄUDE AN REALEN STANDORTEN!
@@ -287,7 +293,19 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     customGroup.add(meshGroup);
     meshGroup.updateMatrixWorld(true);
     const cpBox = new THREE.Box3().setFromObject(meshGroup);
-    const col = addBoxCollider(cp.x, cp.z, cp.colW, cp.colD, cp.id, cpBox.max.y);
+    const cpSubs = buildTightRotatedColliders({
+      centerX: cp.x,
+      centerZ: cp.z,
+      width: cp.colW,
+      depth: cp.colD,
+      rotY: meshGroup.rotation.y,
+      inset: COLLIDER_WALL_INSET
+    });
+    let col = null;
+    cpSubs.forEach((sub) => {
+      const created = addBoxCollider(sub.cx, sub.cz, sub.w, sub.d, cp.id, cpBox.max.y);
+      if (!col) col = created;
+    });
     buildings.push({ ...meta, object: meshGroup, collider: col });
     footprints.push({ x: cp.x, z: cp.z, radius: Math.max(cp.colW, cp.colD) * 0.65 });
   });
@@ -326,7 +344,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   mapRoot.add(summitGroup);
   summitGroup.updateMatrixWorld(true);
   const sumBox = new THREE.Box3().setFromObject(summitGroup);
-  const sumCol = addBoxCollider(sumX, sumZ, 6.5, 6.5, 'hero_wilhelmshoehe_pavillon', sumBox.max.y);
+  const sumCol = addBoxCollider(sumX, sumZ, 5.2, 5.2, 'hero_wilhelmshoehe_pavillon', sumBox.max.y);
   buildings.push({ ...summitMeta, object: summitGroup, collider: sumCol });
   footprints.push({ x: sumX, z: sumZ, radius: 9 });
 
@@ -792,6 +810,8 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     getGroundInfo,
     syncToTerrain,
     toggleBlueprint,
+    applyCameraCollision: cameraRig.applyCameraCollision,
+    resetCameraOcclusion: cameraRig.resetCameraOcclusion,
     update
   };
 }

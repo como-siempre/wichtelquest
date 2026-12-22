@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GEODATA_BUILDINGS } from './geodataBuildings.js?v=169';
 import { addArchitecturalEdges } from './heroSpots.js';
+import { COLLIDER_WALL_INSET, insetColliderDimensions } from './colliderUtils.js?v=172';
 
 function decodeBase64Int16(b64) {
   const bin = atob(b64);
@@ -210,14 +211,28 @@ export function buildLod2Buildings({ config, getTerrainHeight, addBoxCollider })
     box.getSize(size);
     box.getCenter(center);
 
-    // Straßenfreie, polygon-interne AABB-Sub-Collider (inkl. realer Dachhöhe box.max.y,
-    // damit man hoch über die Dächer hinweg schanzen kann!)
+    // Straßenfreie, polygon-interne & eng eingepasste AABB-Sub-Collider (inkl. realer Dachhöhe box.max.y,
+    // damit enge Altstadt-Lücken realistisch passierbar bleiben und man über Dächer schanzen kann!)
     let primaryCollider = null;
     if (Array.isArray(safeCols) && safeCols.length > 0) {
+      let placedAny = false;
       for (let k = 0; k < safeCols.length; k++) {
         const [bx, bz, bw, bd] = safeCols[k];
-        const col = addBoxCollider(bx, bz, bw, bd, id, box.max.y);
-        if (k === 0) primaryCollider = col;
+        if (safeCols.length > 1 && (bw < 1.5 || bd < 1.5)) continue;
+        const { w: sw, d: sd } = insetColliderDimensions(
+          bw,
+          bd,
+          COLLIDER_WALL_INSET,
+          safeCols.length === 1 ? 0.8 : 0.55
+        );
+        const col = addBoxCollider(bx, bz, sw, sd, id, box.max.y);
+        if (!primaryCollider) primaryCollider = col;
+        placedAny = true;
+      }
+      if (!placedAny) {
+        const [bx, bz, bw, bd] = safeCols[0];
+        const { w: sw, d: sd } = insetColliderDimensions(bw, bd, COLLIDER_WALL_INSET, 0.8);
+        primaryCollider = addBoxCollider(bx, bz, sw, sd, id, box.max.y);
       }
     }
 
