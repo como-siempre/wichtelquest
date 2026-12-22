@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GEODATA_BUILDINGS } from './geodataBuildings.js?v=168';
+import { GEODATA_BUILDINGS } from './geodataBuildings.js?v=169';
 import { addArchitecturalEdges } from './heroSpots.js';
 
 function decodeBase64Int16(b64) {
@@ -216,7 +216,7 @@ export function buildLod2Buildings({ config, getTerrainHeight, addBoxCollider })
     if (Array.isArray(safeCols) && safeCols.length > 0) {
       for (let k = 0; k < safeCols.length; k++) {
         const [bx, bz, bw, bd] = safeCols[k];
-        const col = addBoxCollider(bx, bz, bw, bd, k === 0 ? id : undefined, box.max.y);
+        const col = addBoxCollider(bx, bz, bw, bd, id, box.max.y);
         if (k === 0) primaryCollider = col;
       }
     }

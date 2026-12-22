@@ -362,6 +362,7 @@ export function createMapEditor({
             ? leutkirchMap.buildings.find((item) => (item.buildingId || item.id) === bId)
             : null;
           if (orig && b && b.object) {
+            b.object.visible = true;
             const y = getBaseY(orig.x, orig.z);
             b.object.position.set(orig.x, y, orig.z);
             b.object.rotation.y = orig.rotY;
@@ -369,7 +370,7 @@ export function createMapEditor({
             b.x = orig.x;
             b.z = orig.z;
             b.rotationY = orig.rotY;
-            syncBuildingCollider(bId, b.object);
+            restoreOriginalBuildingColliders(bId);
           }
         }
       });
@@ -548,6 +549,7 @@ export function createMapEditor({
               <button id="editor-copy-building-id" type="button" class="py-1.5 px-2 rounded-lg bg-amber-500/25 hover:bg-amber-500/45 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer">📋 ID kopieren</button>
               <button id="editor-reset-building" type="button" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-bold cursor-pointer">↺ Reset Pos</button>
               <button id="editor-copy-ai-prompt" type="button" class="col-span-2 py-2 px-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 border border-violet-400/50 text-white text-[11px] font-extrabold transition cursor-pointer">✨ KI-Prompt kopieren</button>
+              <button id="editor-delete-building" type="button" class="col-span-2 py-1.5 px-2.5 rounded-lg bg-rose-600/90 hover:bg-rose-500 border border-rose-400/50 text-white text-[11px] font-extrabold transition cursor-pointer">🗑️ Gebäude entfernen [Entf]</button>
             </div>
           </div>
 
@@ -802,6 +804,7 @@ export function createMapEditor({
       document.body.removeChild(ta);
     });
     sidebar.querySelector('#editor-reset-building').addEventListener('click', resetInspectedBuilding);
+    sidebar.querySelector('#editor-delete-building').addEventListener('click', deleteInspectedBuilding);
 
     const copyAiPromptBtn = sidebar.querySelector('#editor-copy-ai-prompt');
 
@@ -1523,15 +1526,63 @@ export function createMapEditor({
   // =========================================================================
   // 4. LIVE-SYNCHRONISATION BEI TRANSFORMCONTROLS (OBJEKTE, GEBÄUDE, STRASSEN!)
   // =========================================================================
+  function ensureColliderOrigBounds(col) {
+    if (!col.__origBounds) {
+      col.__origBounds = {
+        minX: col.minX,
+        maxX: col.maxX,
+        minZ: col.minZ,
+        maxZ: col.maxZ
+      };
+    }
+  }
+
+  function restoreOriginalBuildingColliders(buildingId) {
+    colliders.forEach((c) => {
+      if (c.__buildingId !== buildingId) return;
+      ensureColliderOrigBounds(c);
+      c.minX = c.__origBounds.minX;
+      c.maxX = c.__origBounds.maxX;
+      c.minZ = c.__origBounds.minZ;
+      c.maxZ = c.__origBounds.maxZ;
+    });
+  }
+
+  function setBuildingHiddenState(buildingId, rootObj, hidden) {
+    if (rootObj) rootObj.visible = !hidden;
+    colliders.forEach((c) => {
+      if (c.__buildingId !== buildingId) return;
+      ensureColliderOrigBounds(c);
+      if (hidden) {
+        c.minX = 1e6;
+        c.maxX = 1e6;
+        c.minZ = 1e6;
+        c.maxZ = 1e6;
+      } else {
+        c.minX = c.__origBounds.minX;
+        c.maxX = c.__origBounds.maxX;
+        c.minZ = c.__origBounds.minZ;
+        c.maxZ = c.__origBounds.maxZ;
+      }
+    });
+  }
+
   function syncBuildingCollider(buildingId, rootObj) {
     rootObj.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(rootObj);
-    const col = colliders.find((c) => c.__buildingId === buildingId);
-    if (col) {
-      col.minX = box.min.x;
-      col.maxX = box.max.x;
-      col.minZ = box.min.z;
-      col.maxZ = box.max.z;
+    const bCols = colliders.filter((c) => c.__buildingId === buildingId);
+    bCols.forEach((c) => ensureColliderOrigBounds(c));
+    if (bCols.length > 0) {
+      bCols[0].minX = box.min.x;
+      bCols[0].maxX = box.max.x;
+      bCols[0].minZ = box.min.z;
+      bCols[0].maxZ = box.max.z;
+      for (let i = 1; i < bCols.length; i++) {
+        bCols[i].minX = 1e6;
+        bCols[i].maxX = 1e6;
+        bCols[i].minZ = 1e6;
+        bCols[i].maxZ = 1e6;
+      }
     }
     if (buildingBoxHelper) {
       buildingBoxHelper.box.copy(box);
@@ -1790,6 +1841,7 @@ export function createMapEditor({
     if (!orig) return;
 
     pushUndoSnapshot('Gebäude zurückgesetzt');
+    inspectedBuildingRoot.visible = true;
     const y = getBaseY(orig.x, orig.z);
     inspectedBuildingRoot.position.set(orig.x, y, orig.z);
     inspectedBuildingRoot.rotation.y = orig.rotY;
@@ -1799,10 +1851,33 @@ export function createMapEditor({
     inspectedBuilding.rotationY = orig.rotY;
     delete state.buildingOverrides[inspectedBuilding.buildingId];
 
-    syncBuildingCollider(inspectedBuilding.buildingId, inspectedBuildingRoot);
-    if (buildingBoxHelper) buildingBoxHelper.update();
+    restoreOriginalBuildingColliders(inspectedBuilding.buildingId);
+    if (buildingBoxHelper) {
+      inspectedBuildingRoot.updateMatrixWorld(true);
+      buildingBoxHelper.box.setFromObject(inspectedBuildingRoot);
+    }
     refreshSelectionUI();
     showToast(`↺ "${inspectedBuilding.buildingId}" zurückgesetzt`);
+  }
+
+  function deleteInspectedBuilding() {
+    if (!inspectedBuilding || !inspectedBuildingRoot) return false;
+    const bId = inspectedBuilding.buildingId;
+    const bName = inspectedBuilding.buildingName;
+    pushUndoSnapshot('Gebäude entfernt');
+    state.buildingOverrides[bId] = {
+      x: Number(inspectedBuildingRoot.position.x.toFixed(2)),
+      z: Number(inspectedBuildingRoot.position.z.toFixed(2)),
+      rotYDeg: normalizeDeg(inspectedBuildingRoot.rotation.y),
+      sx: Number(inspectedBuildingRoot.scale.x.toFixed(2)),
+      sy: Number(inspectedBuildingRoot.scale.y.toFixed(2)),
+      sz: Number(inspectedBuildingRoot.scale.z.toFixed(2)),
+      hidden: true
+    };
+    setBuildingHiddenState(bId, inspectedBuildingRoot, true);
+    clearSelection();
+    showToast(`🗑️ "${bName}" (${bId}) entfernt – ⌘Z zum Rückgängigmachen`);
+    return true;
   }
 
   // =========================================================================
@@ -1932,6 +2007,30 @@ export function createMapEditor({
       if (!tr || typeof tr.x !== 'number' || typeof tr.z !== 'number') return;
       const b = leutkirchMap.buildings.find((item) => (item.buildingId || item.id) === buildingId);
       if (!b || !b.object) return;
+      if (tr.hidden === true) {
+        b.object.position.set(tr.x, getBaseY(tr.x, tr.z), tr.z);
+        const rotY = THREE.MathUtils.degToRad(typeof tr.rotYDeg === 'number' ? tr.rotYDeg : 0);
+        b.object.rotation.y = rotY;
+        const sx = typeof tr.sx === 'number' ? tr.sx : 1;
+        const sy = typeof tr.sy === 'number' ? tr.sy : 1;
+        const sz = typeof tr.sz === 'number' ? tr.sz : 1;
+        b.object.scale.set(sx, sy, sz);
+        b.x = tr.x;
+        b.z = tr.z;
+        b.rotationY = rotY;
+        setBuildingHiddenState(buildingId, b.object, true);
+        state.buildingOverrides[buildingId] = {
+          x: Number(tr.x.toFixed(2)),
+          z: Number(tr.z.toFixed(2)),
+          rotYDeg: Math.round(typeof tr.rotYDeg === 'number' ? tr.rotYDeg : 0),
+          sx: Number(sx.toFixed(2)),
+          sy: Number(sy.toFixed(2)),
+          sz: Number(sz.toFixed(2)),
+          hidden: true
+        };
+        return;
+      }
+      b.object.visible = true;
       const baseY = getBaseY(tr.x, tr.z);
       b.object.position.set(tr.x, baseY, tr.z);
       const rotY = THREE.MathUtils.degToRad(typeof tr.rotYDeg === 'number' ? tr.rotYDeg : 0);
@@ -2101,6 +2200,16 @@ export function createMapEditor({
   function findPlacedObjectHit() {
     const hits = raycaster.intersectObjects(placedRoot.children, true);
     for (let i = 0; i < hits.length; i++) {
+      let visible = true;
+      let checkVis = hits[i].object;
+      while (checkVis) {
+        if (checkVis.visible === false) {
+          visible = false;
+          break;
+        }
+        checkVis = checkVis.parent;
+      }
+      if (!visible) continue;
       let cur = hits[i].object;
       while (cur && !cur.userData.editorObjectId && cur.parent) cur = cur.parent;
       if (cur && cur.userData.editorObjectId) return cur.userData.editorObjectId;
@@ -2112,6 +2221,16 @@ export function createMapEditor({
     if (!leutkirchMap || !Array.isArray(leutkirchMap.buildingGroups)) return null;
     const hits = raycaster.intersectObjects(leutkirchMap.buildingGroups, true);
     for (let i = 0; i < hits.length; i++) {
+      let visible = true;
+      let checkVis = hits[i].object;
+      while (checkVis) {
+        if (checkVis.visible === false) {
+          visible = false;
+          break;
+        }
+        checkVis = checkVis.parent;
+      }
+      if (!visible) continue;
       let cur = hits[i].object;
       while (cur && !cur.userData.buildingId && cur.parent) cur = cur.parent;
       if (cur && cur.userData.buildingId) {
@@ -2375,7 +2494,7 @@ export function createMapEditor({
       } else if (state.selectedObjectId) {
         deleteSelectedObject();
       } else if (inspectedBuilding) {
-        showToast('ℹ️ Gebäude können verschoben/rotiert werden – Löschen gilt für platzierte Objekte oder Straßenpunkte.');
+        deleteInspectedBuilding();
       }
       return true;
     }

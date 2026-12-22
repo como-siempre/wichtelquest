@@ -211,6 +211,8 @@ if os.path.exists(SELECTED_ROADS_JSON):
         if _extra_roads:
             ROADS = [r for r in ROADS if r.get("id") != "memminger_nord"] + _extra_roads
 
+ALTSTADT_RING_POLY = next((r["points"] for r in ROADS if r.get("id") == "altstadtring"), ROADS[0]["points"])
+
 # Ausgewählte DTK10-Gewässer laden (Stadtweiher, Repsweiher, Ochsenweiher, Krahofweiher + komplette Eschach & Stadtweiher-Abfluss)
 SELECTED_LAKES = []
 SELECTED_STREAMS = []
@@ -791,6 +793,7 @@ for lod2_zip_path in LOD2_ZIPS:
                     addr = f"{street} {hnum}".strip() if street else ""
 
                     in_core = (BLDG_MIN_X + 6 <= cx <= BLDG_MAX_X - 6 and BLDG_MIN_Z + 6 <= cz <= BLDG_MAX_Z - 6)
+                    in_altstadt = point_in_poly_2d(cx, cz, ALTSTADT_RING_POLY)
                     is_wishlist_street = street in WISHLIST_STREETS
                     is_pfingstweide_zone = (500.0 <= cx <= 920.0 and -1560.0 <= cz <= -1150.0)
                     is_wishlist = False
@@ -822,8 +825,9 @@ for lod2_zip_path in LOD2_ZIPS:
                     is_tower = fn.startswith("51001_") and best_area < 80.0
                     is_wilhelmshoehe = "Wilhelmshöhe" in street
                     if in_core:
-                        # Kleinstschuppen (< 40 m²) rausfiltern, außer Türme (Bockturm, Pulverturm) oder Wilhelmshöhe!
-                        if best_area < 40.0 and not is_tower and not is_wilhelmshoehe:
+                        # Kleinstschuppen rausfiltern (im Altstadt-Ring ab 28 m², sonst ab 40 m²), außer Türme oder Wilhelmshöhe!
+                        min_core_area = 28.0 if in_altstadt else 40.0
+                        if best_area < min_core_area and not is_tower and not is_wilhelmshoehe:
                             elem.clear()
                             continue
 
@@ -918,6 +922,7 @@ for lod2_zip_path in LOD2_ZIPS:
                         "is_tower": is_tower,
                         "is_wilhelmshoehe": is_wilhelmshoehe,
                         "in_core": in_core,
+                        "in_altstadt": in_altstadt,
                         "is_wishlist": is_wishlist,
                         "wishlist_kind": wishlist_kind,
                         "gpoly": best_gpoly,
@@ -960,9 +965,20 @@ for b in raw_candidates:
     # 0) Wenn dieses LoD2-Gebäude durch eines unserer handgebauten Hero-/Custom-Modelle ersetzt wird -> überspringen!
     if addr in HERO_REPLACED_ADDRESSES or b["is_tower"]:
         continue
+    # Kreisverkehr West immer freihalten
+    rb_x, rb_z = ROUNDABOUT_CENTER
+    if (cx - rb_x) ** 2 + (cz - rb_z) ** 2 < 19.5 * 19.5:
+        continue
     in_hero_zone = False
     for hx, hz, hr in HERO_KEEP_OUT_CIRCLES:
-        if (cx - hx) ** 2 + (cz - hz) ** 2 < hr * hr:
+        if hx == rb_x and hz == rb_z:
+            continue
+        if b.get("in_altstadt"):
+            # In der Altstadt keine breiten Sperrkreise, nur unadressierte Direkt-Fragmente im 5.5 m Hero-Zentrum auslassen
+            if not addr and (cx - hx) ** 2 + (cz - hz) ** 2 < 5.5 * 5.5:
+                in_hero_zone = True
+                break
+        elif (cx - hx) ** 2 + (cz - hz) ** 2 < hr * hr:
             in_hero_zone = True
             break
     if in_hero_zone:
@@ -1027,32 +1043,36 @@ for b in raw_candidates:
         return worst, worst_vec
 
     shift_x, shift_z = 0.0, 0.0
-    min_clear = 1.0 if is_landmark else 2.2
-    clr, vec = min_poly_road_clearance(0.0, 0.0)
+    if b.get("in_altstadt"):
+        # Historische Altstadt vollständig am Original-Grundriss wiederherstellen (Nutzer schiebt/entfernt selbst im Editor)
+        shift_x, shift_z = 0.0, 0.0
+    else:
+        min_clear = 1.0 if is_landmark else 1.4
+        clr, vec = min_poly_road_clearance(0.0, 0.0)
 
-    if clr < min_clear:
-        # Versuche sanft von der Straße wegzuschieben (bis 7.5 m)
-        need = min(7.5, (min_clear - clr) + 0.8)
-        cand_sx = vec[0] * need
-        cand_sz = vec[1] * need
-        clr2, _ = min_poly_road_clearance(cand_sx, cand_sz)
-        if clr2 >= 2.2:
-            shift_x, shift_z = cand_sx, cand_sz
-            nudged_road += 1
-        elif is_landmark and clr2 >= -0.2:
-            # Wahrzeichen sanft aus der Fahrbahn rücken
-            if clr2 > clr:
+        if clr < min_clear:
+            # Versuche sanft von der Straße wegzuschieben (bis 7.5 m)
+            need = min(7.5, (min_clear - clr) + 0.8)
+            cand_sx = vec[0] * need
+            cand_sz = vec[1] * need
+            clr2, _ = min_poly_road_clearance(cand_sx, cand_sz)
+            if clr2 >= 0.85:
                 shift_x, shift_z = cand_sx, cand_sz
                 nudged_road += 1
-        else:
+            elif is_landmark:
+                # Wahrzeichen (z. B. Festhalle, Amtsgericht, Bahnhofsarkaden) niemals verwerfen!
+                if clr2 > clr:
+                    shift_x, shift_z = cand_sx, cand_sz
+                    nudged_road += 1
+            else:
+                dropped_road += 1
+                continue
+
+        # Auch Stadtbach-Mitte freihalten (keine Häuser direkt im Wasser!)
+        d_bach, _, _, _ = point_to_segments_dist(cx + shift_x, cz + shift_z, BACH_SEGS)
+        if d_bach < 0.8 and not is_landmark:
             dropped_road += 1
             continue
-
-    # Auch Stadtbach-Mitte freihalten (keine Häuser direkt im Wasser!)
-    d_bach, _, _, _ = point_to_segments_dist(cx + shift_x, cz + shift_z, BACH_SEGS)
-    if d_bach < 0.8 and not is_landmark:
-        dropped_road += 1
-        continue
 
     if in_e4_f4:
         e4f4_placed.append((cx + shift_x, cz + shift_z))
@@ -1065,11 +1085,12 @@ for b in raw_candidates:
     kept_buildings.append(b)
 
 core_kept_cnt = sum(1 for b in kept_buildings if b["in_core"])
+altstadt_kept_cnt = sum(1 for b in kept_buildings if b.get("in_altstadt"))
 outer_kept_cnt = len(kept_buildings) - core_kept_cnt
 wl_buch = sum(1 for b in kept_buildings if b.get("wishlist_kind") == "buchenweg")
 wl_balt = sum(1 for b in kept_buildings if b.get("wishlist_kind") == "balterazhofer")
 wl_pfingst = sum(1 for b in kept_buildings if b.get("wishlist_kind") == "pfingstweide")
-print(f"   Behalten: {len(kept_buildings)} Gebäude (Kernstadt E2..H4: {core_kept_cnt}, Vorstadt: {outer_kept_cnt} [Whitelist: Buchenweg={wl_buch}, Balterazhofer Str.={wl_balt}, Pfingstweide-HH={wl_pfingst}] | E4/F4: -{dropped_e4f4}, ausgedünnt: -{dropped_outer}, Straßen-Freischnitt: -{dropped_road}, abgerückt: {nudged_road})")
+print(f"   Behalten: {len(kept_buildings)} Gebäude (Kernstadt E2..H4: {core_kept_cnt}, Altstadt-Ring: {altstadt_kept_cnt}, Vorstadt: {outer_kept_cnt} [Whitelist: Buchenweg={wl_buch}, Balterazhofer Str.={wl_balt}, Pfingstweide-HH={wl_pfingst}] | E4/F4: -{dropped_e4f4}, ausgedünnt: -{dropped_outer}, Straßen-Freischnitt: -{dropped_road}, abgerückt: {nudged_road})")
 
 # =========================================================================
 # 4. 3D-DREIECKE IN KOMPAKTEN INT16-BUFFER PACKEN
