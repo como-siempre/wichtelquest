@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Bavaria Kebab – Fabian betritt den Dönerladen</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0f172a; color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+    }
+    #canvas-container { width: 100%; height: 100%; position: relative; }
+    .panel {
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+    #hud-left {
+      position: absolute; top: 14px; left: 14px; z-index: 15;
+      width: 310px; padding: 14px 16px;
+    }
+    #hud-left h1 { font-size: 15px; font-weight: 700; margin-bottom: 4px; color: #fff; }
+    .sub { font-size: 11.5px; color: #94a3b8; margin-bottom: 10px; }
+    .status-row {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; padding: 7px 10px; margin-bottom: 10px;
+      border-radius: 8px; background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .status-badge {
+      font-weight: 700; color: #fde68a;
+    }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    button {
+      background: rgba(255, 255, 255, 0.09); color: #f1f5f9;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 8px; padding: 7px 10px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s; flex: 1 1 auto;
+    }
+    button:hover { background: rgba(255, 255, 255, 0.18); }
+    button.primary { background: #f59e0b; border-color: #fbbf24; color: #0f172a; }
+    button.primary:hover { background: #fbbf24; }
+    button.active { background: #10b981; border-color: #34d399; color: #052e16; }
+    .keys-help {
+      font-size: 11px; color: #94a3b8; line-height: 1.55;
+      border-top: 1px solid rgba(148, 163, 184, 0.16); padding-top: 8px; margin-top: 4px;
+    }
+    .keys-help b { color: #e2e8f0; }
+
+    #hud-top-right {
+      position: absolute; top: 14px; right: 14px; z-index: 15;
+      display: flex; gap: 8px; align-items: center;
+    }
+    #hud-top-right button { flex: 0 0 auto; padding: 7px 11px; }
+
+    #dialog-box {
+      position: absolute; bottom: 68px; left: 50%; transform: translateX(-50%); z-index: 20;
+      width: min(560px, calc(100vw - 32px));
+      padding: 14px 18px; display: none;
+      border-color: rgba(251, 191, 36, 0.55);
+    }
+    #dialog-box .dialog-header {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;
+    }
+    #dialog-box .speaker {
+      font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px;
+      color: #fbbf24;
+    }
+    #dialog-status {
+      font-size: 11px; font-weight: 600; color: #94a3b8;
+    }
+    #dialog-status.listening { color: #f87171; }
+    #dialog-status.speaking { color: #34d399; }
+    #dialog-box .text {
+      font-size: 14.5px; line-height: 1.45; color: #f8fafc; margin-bottom: 8px;
+    }
+    #dialog-transcript {
+      font-size: 12px; color: #93c5fd; font-style: italic;
+      min-height: 16px; margin-bottom: 6px;
+    }
+    #dialog-diag {
+      font-size: 11.5px; color: #fca5a5; background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(248, 113, 113, 0.35); border-radius: 8px;
+      padding: 6px 9px; margin-bottom: 8px; display: none; line-height: 1.4;
+    }
+    .dialog-input-row {
+      display: flex; gap: 6px; margin-bottom: 8px;
+    }
+    #dialog-text-input {
+      flex: 1 1 auto; background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 8px;
+      color: #f8fafc; padding: 7px 10px; font-size: 12.5px; outline: none;
+    }
+    #dialog-text-input:focus { border-color: #fbbf24; }
+    #dialog-box .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button.mic-btn { background: #dc2626; border-color: #f87171; color: #fff; flex: 0 0 auto; }
+    button.mic-btn:hover { background: #b91c1c; }
+    button.mic-btn.listening {
+      background: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.45);
+      animation: micPulse 1.1s infinite;
+    }
+    @keyframes micPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.03); }
+    }
+
+    #prompt-bar {
+      position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 15;
+      padding: 9px 16px; font-size: 13px; font-weight: 700; color: #fde68a;
+      border-color: rgba(251, 191, 36, 0.45);
+      display: none; white-space: nowrap;
+    }
+
+    #loading {
+      position: absolute; inset: 0; z-index: 40;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      background: rgba(15, 23, 42, 0.94); font-size: 15px; color: #e2e8f0;
+    }
+    #loading small { color: #94a3b8; font-size: 12px; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container">
+    <div id="hud-left" class="panel">
+      <h1>🥙 Bavaria Kebab – Dönerladen</h1>
+      <div class="sub">Fabian geht hinein &amp; trifft den Dönerverkäufer (mit Kochmütze &amp; Messer)</div>
+
+      <div class="status-row">
+        <span>Position</span>
+        <span id="status-loc" class="status-badge">Vor dem Laden</span>
+      </div>
+
+      <div class="btn-row">
+        <button id="btn-autodemo" class="primary">🤖 Auto-Demo: In den Laden</button>
+      </div>
+      <div class="btn-row" title="Figur hinter der Theke wählen">
+        <button id="btn-vendor-dummy" class="active">🤖 Dummy</button>
+        <button id="btn-vendor-soeder">🥨 Söder</button>
+      </div>
+      <div class="btn-row">
+        <button id="btn-order">💬 Gespräch starten [E]</button>
+        <button id="btn-reset">🔄 Reset [R]</button>
+      </div>
+
+      <div class="keys-help">
+        <b>WASD / Pfeile:</b> Laufen · <b>Shift:</b> Sprint · <b>Space:</b> Springen<br>
+        <b>E:</b> Gespräch starten · <b>V:</b> Mikrofon · <b>Maus:</b> Kamera
+      </div>
+    </div>
+
+    <div id="hud-top-right">
+      <button id="btn-voice-toggle" class="panel active">🔊 Stimme: An</button>
+      <button id="btn-cam-mode" class="panel">🎥 Kamera: Folge</button>
+      <button id="btn-cam-counter" class="panel">👨‍🍳 Theken-Blick</button>
+    </div>
+
+    <div id="dialog-box" class="panel">
+      <div class="dialog-header">
+        <div class="speaker">👨‍🍳 Dönerverkäufer (Chef hinter der Theke)</div>
+        <div id="dialog-status">Bereit</div>
+      </div>
+      <div class="text" id="dialog-text">„Servus! Was wollen Sie – Döner oder Käsespätzle?“</div>
+      <div id="dialog-transcript"></div>
+      <div id="dialog-diag"></div>
+      <div class="dialog-input-row">
+        <input id="dialog-text-input" type="text" placeholder="Antwort tippen (z. B. Döner / Nein, auf keinen Fall) &amp; Enter …" />
+        <button id="btn-dialog-send" style="flex:0 0 auto;">Senden</button>
+      </div>
+      <div class="actions">
+        <button id="btn-mic" class="mic-btn">🎤 Antworten [V]</button>
+        <button id="btn-replay" style="flex:0 0 auto;" title="Aktuellen Satz laut vorlesen">🔊 Vorlesen</button>
+        <div id="dialog-options" style="display:flex; gap:8px; flex:1 1 auto; flex-wrap:wrap;"></div>
+        <button id="btn-dialog-close" style="flex:0 0 auto;">✕</button>
+      </div>
+    </div>
+
+    <div id="prompt-bar" class="panel"></div>
+
+    <div id="loading">
+      <div>⏳ Lade Fabian, Mixamo-Animationen &amp; Bavaria Kebab …</div>
+      <small id="loading-sub">Initialisiere Dönerladen, Dönerspieß &amp; Verkäufer …</small>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { createWichtelAvatarController } from './avatar/avatarController.js';
+    import { createDoenerShopSystem } from './doenerShopSystem.js';
+    import { createDoenerVendorSystem } from './doenerVendorSystem.js?v=5';
+    import { createVoiceDialogSystem } from './voiceDialogSystem.js?v=5';
+
+    const container = document.getElementById('canvas-container');
+    const loadingEl = document.getElementById('loading');
+    const loadingSub = document.getElementById('loading-sub');
+    const statusLocEl = document.getElementById('status-loc');
+    const promptBar = document.getElementById('prompt-bar');
+    const dialogBox = document.getElementById('dialog-box');
+    const dialogText = document.getElementById('dialog-text');
+    const dialogStatus = document.getElementById('dialog-status');
+    const dialogTranscript = document.getElementById('dialog-transcript');
+    const dialogDiag = document.getElementById('dialog-diag');
+    const dialogTextInput = document.getElementById('dialog-text-input');
+    const dialogOptionsEl = document.getElementById('dialog-options');
+    const btnMic = document.getElementById('btn-mic');
+    const btnReplay = document.getElementById('btn-replay');
+    const btnVoiceToggle = document.getElementById('btn-voice-toggle');
+
+    /* =====================================================================
+       1. SZENE, LICHT & KAMERA
+       ===================================================================== */
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xc8dff4);
+    scene.fog = new THREE.Fog(0xc8dff4, 22, 65);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 160);
+    camera.position.set(0.4, 2.7, 8.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 1.5;
+    controls.maxDistance = 15;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.target.set(0, 1.3, 1.5);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+    scene.add(new THREE.HemisphereLight(0xf8fafc, 0x8b7e74, 0.9));
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.75);
+    sunLight.position.set(8, 15, 11);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = 45;
+    sunLight.shadow.camera.left = -12;
+    sunLight.shadow.camera.right = 12;
+    sunLight.shadow.camera.top = 12;
+    sunLight.shadow.camera.bottom = -12;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    /* =====================================================================
+       2. DÖNERLADEN, VERKÄUFER & FABIAN AVATAR
+       ===================================================================== */
+    const shop = createDoenerShopSystem({ scene });
+    const vendor = createDoenerVendorSystem({
+      scene,
+      position: shop.vendorAnchorPos,
+      spitPosition: shop.spitWorldPos
+    });
+
+    const avatar = createWichtelAvatarController({
+      targetHeight: 1.8,
+      worldHalf: 15
+    });
+    const START_POS = { x: 0.0, z: 4.5, angle: Math.PI };
+    avatar.state.player.x = START_POS.x;
+    avatar.state.player.z = START_POS.z;
+    avatar.state.player.angle = START_POS.angle; // schaut Richtung Laden (-Z)
+    scene.add(avatar.root);
+
+    let followCam = true;
+    let dialogDismissed = false;
+
+    function showDialogBox() {
+      dialogBox.style.display = 'block';
+    }
+
+    function hideDialog() {
+      dialogBox.style.display = 'none';
+      voiceDialog.stopListening();
+    }
+
+    function isNearCounter() {
+      const p = avatar.state.player;
+      return Math.hypot(p.x - shop.counterStandPoint.x, p.z - shop.counterStandPoint.z) < 2.25;
+    }
+
+    const voiceDialog = createVoiceDialogSystem({
+      onVendorLine: (text) => {
+        dialogText.textContent = `„${text}“`;
+        showDialogBox();
+      },
+      onOptionsChange: (options) => {
+        dialogOptionsEl.innerHTML = '';
+        options.forEach((opt) => {
+          const btn = document.createElement('button');
+          btn.textContent = opt.label;
+          if (opt.primary) btn.className = 'primary';
+          btn.addEventListener('click', () => voiceDialog.handleUserInput(opt.value));
+          dialogOptionsEl.appendChild(btn);
+        });
+      },
+      onTranscript: (line) => {
+        dialogTranscript.textContent = line;
+      },
+      onDiagnostic: (msg) => {
+        if (msg) {
+          dialogDiag.textContent = msg;
+          dialogDiag.style.display = 'block';
+        } else {
+          dialogDiag.textContent = '';
+          dialogDiag.style.display = 'none';
+        }
+      },
+      onListeningChange: (listening, statusMsg) => {
+        btnMic.classList.toggle('listening', listening);
+        btnMic.textContent = listening ? '🔴 Höre zu …' : '🎤 Antworten [V]';
+        dialogStatus.classList.toggle('listening', listening);
+        if (listening) {
+          dialogStatus.textContent = statusMsg || 'Höre zu …';
+        } else if (statusMsg) {
+          dialogStatus.textContent = statusMsg;
+        } else if (!voiceDialog.state.isSpeaking) {
+          dialogStatus.textContent = 'Bereit (Sprache oder Klick)';
+        }
+      },
+      onSpeakingChange: (speaking) => {
+        vendor.setSpeaking(speaking);
+        dialogStatus.classList.toggle('speaking', speaking);
+        if (speaking) {
+          dialogStatus.textContent = '🔊 Verkäufer spricht …';
+        } else if (!voiceDialog.state.isListening) {
+          dialogStatus.textContent = 'Bereit (Sprache oder Klick)';
+        }
+      },
+      onVendorGreet: () => {
+        vendor.setThumbsUp(false);
+        vendor.triggerGreeting();
+      },
+      onOrderConfirmed: (_type, doneCb) => {
+        avatar.facePoint(vendor.root.position.x, vendor.root.position.z);
+        shop.setServedDoenerVisible(false);
+        vendor.triggerServe(() => {
+          shop.setServedDoenerVisible(true);
+          avatar.triggerAction('VICTORY');
+          if (typeof doneCb === 'function') doneCb();
+        });
+      }
+    });
+
+    function startCounterDialog() {
+      if (!isNearCounter()) {
+        dialogText.textContent = 'Geh erst in den Laden bis vor die Theke, um mit dem Verkäufer zu sprechen!';
+        dialogOptionsEl.innerHTML = '';
+        showDialogBox();
+        return;
+      }
+      dialogDismissed = false;
+      avatar.facePoint(vendor.root.position.x, vendor.root.position.z);
+      voiceDialog.startDialog();
+    }
+
+    function resetScene() {
+      setAutoDemo(false);
+      avatar.state.player.x = START_POS.x;
+      avatar.state.player.y = 0;
+      avatar.state.player.z = START_POS.z;
+      avatar.state.player.angle = START_POS.angle;
+      avatar.root.position.set(START_POS.x, 0, START_POS.z);
+      vendor.state.hasGreeted = false;
+      vendor.setThumbsUp(false);
+      dialogDismissed = false;
+      shop.setServedDoenerVisible(false);
+      voiceDialog.reset();
+      hideDialog();
+      camera.position.set(0.4, 2.7, 8.2);
+      controls.target.set(0, 1.3, 1.5);
+    }
+
+    /* =====================================================================
+       3. AUTO-DEMO (FABIAN GEHT DURCH DIE TÜR BIS ZUR THEKE & BESTELLT)
+       ===================================================================== */
+    const autoDemo = {
+      active: false,
+      phase: 'idle', // 'to_door' | 'to_counter' | 'greeted'
+      timer: 0
+    };
+    const btnAutoDemo = document.getElementById('btn-autodemo');
+
+    function setAutoDemo(on) {
+      autoDemo.active = on;
+      btnAutoDemo.classList.toggle('active', on);
+      btnAutoDemo.textContent = on ? '⏹ Auto-Demo stoppen' : '🤖 Auto-Demo: In den Laden';
+      if (on) {
+        dialogDismissed = false;
+        const inside = shop.isPointInsideShop(avatar.state.player.x, avatar.state.player.z);
+        autoDemo.phase = inside ? 'to_counter' : 'to_door';
+        autoDemo.timer = 0;
+      } else {
+        autoDemo.phase = 'idle';
+      }
+    }
+
+    function computeAutoDemoInput(dt) {
+      const inp = { moveX: 0, moveZ: 0, sprint: false, aimMode: false, aimCameraActive: false, fineYawDelta: 0 };
+      if (!autoDemo.active) return inp;
+
+      const p = avatar.state.player;
+      const moveToward = (tx, tz, stopDist = 0.28) => {
+        const dx = tx - p.x;
+        const dz = tz - p.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= stopDist) return true;
+        const camFwd = new THREE.Vector3();
+        camera.getWorldDirection(camFwd);
+        camFwd.y = 0;
+        if (camFwd.lengthSq() < 0.001) camFwd.set(0, 0, -1);
+        camFwd.normalize();
+        const camRight = new THREE.Vector3().crossVectors(camFwd, THREE.Object3D.DEFAULT_UP).normalize();
+        const dir = new THREE.Vector3(dx / dist, 0, dz / dist);
+        inp.moveZ = -dir.dot(camFwd);
+        inp.moveX = dir.dot(camRight);
+        return false;
+      };
+
+      if (autoDemo.phase === 'to_door') {
+        if (moveToward(0, 1.0, 0.32)) {
+          autoDemo.phase = 'to_counter';
+        }
+      } else if (autoDemo.phase === 'to_counter') {
+        if (moveToward(shop.counterStandPoint.x, shop.counterStandPoint.z, 0.25)) {
+          setAutoDemo(false);
+          startCounterDialog();
+        }
+      }
+      return inp;
+    }
+
+    /* =====================================================================
+       4. TASTATUR & BUTTONS
+       ===================================================================== */
+    const keys = {};
+    window.addEventListener('pointerdown', () => voiceDialog.unlockAudio(), { once: true });
+    window.addEventListener('keydown', (e) => {
+      // Wenn im Textfeld getippt wird, Spiel-Hotkeys nicht abfangen!
+      if (document.activeElement === dialogTextInput) {
+        if (e.code === 'Enter') {
+          const val = dialogTextInput.value.trim();
+          if (val) {
+            dialogTextInput.value = '';
+            voiceDialog.handleUserInput(val);
+          }
+        }
+        return;
+      }
+      voiceDialog.unlockAudio();
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      keys[e.code] = true;
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        if (autoDemo.active) setAutoDemo(false);
+      }
+      if (e.code === 'Space') avatar.triggerJump();
+      if (e.code === 'KeyE') startCounterDialog();
+      if (e.code === 'KeyV') voiceDialog.startListening();
+      if (e.code === 'KeyR') resetScene();
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    document.getElementById('btn-dialog-send').addEventListener('click', () => {
+      const val = dialogTextInput.value.trim();
+      if (val) {
+        dialogTextInput.value = '';
+        voiceDialog.handleUserInput(val);
+      }
+    });
+    btnReplay.addEventListener('click', () => voiceDialog.replayLastLine());
+
+    btnAutoDemo.addEventListener('click', () => setAutoDemo(!autoDemo.active));
+    document.getElementById('btn-order').addEventListener('click', startCounterDialog);
+    document.getElementById('btn-reset').addEventListener('click', resetScene);
+    btnMic.addEventListener('click', () => voiceDialog.startListening());
+    document.getElementById('btn-dialog-close').addEventListener('click', () => {
+      dialogDismissed = true;
+      hideDialog();
+    });
+
+    btnVoiceToggle.addEventListener('click', () => {
+      const next = !voiceDialog.state.soundEnabled;
+      voiceDialog.setSoundEnabled(next);
+      btnVoiceToggle.classList.toggle('active', next);
+      btnVoiceToggle.textContent = next ? '🔊 Stimme: An' : '🔇 Stimme: Aus';
+    });
+
+    const btnVendorDummy = document.getElementById('btn-vendor-dummy');
+    const btnVendorSoeder = document.getElementById('btn-vendor-soeder');
+    const speakerLabel = document.querySelector('#dialog-box .speaker');
+
+    async function selectVendor(type) {
+      btnVendorDummy.disabled = true;
+      btnVendorSoeder.disabled = true;
+      if (type === 'soeder' && !vendor.state.soederLoaded) {
+        btnVendorSoeder.textContent = '⏳ Lade Söder …';
+      }
+      try {
+        await vendor.setVendorType(type, '../../../assets/models/soeder.glb');
+        btnVendorDummy.classList.toggle('active', type === 'dummy');
+        btnVendorSoeder.classList.toggle('active', type === 'soeder');
+        btnVendorSoeder.textContent = '🥨 Söder';
+        if (speakerLabel) {
+          speakerLabel.textContent = type === 'soeder'
+            ? '🥨 Markus Söder (Chef hinter der Theke)'
+            : '👨‍🍳 Dönerverkäufer (Chef hinter der Theke)';
+        }
+      } catch (err) {
+        console.error('Fehler beim Laden von Söder GLB:', err);
+        btnVendorSoeder.textContent = '❌ Fehler';
+      } finally {
+        btnVendorDummy.disabled = false;
+        btnVendorSoeder.disabled = false;
+      }
+    }
+
+    btnVendorDummy.addEventListener('click', () => selectVendor('dummy'));
+    btnVendorSoeder.addEventListener('click', () => selectVendor('soeder'));
+
+    const btnCam = document.getElementById('btn-cam-mode');
+    btnCam.addEventListener('click', () => {
+      followCam = !followCam;
+      btnCam.textContent = followCam ? '🎥 Kamera: Folge' : '🎥 Kamera: Frei';
+    });
+
+    document.getElementById('btn-cam-counter').addEventListener('click', () => {
+      followCam = false;
+      btnCam.textContent = '🎥 Kamera: Frei';
+      camera.position.set(-1.35, 1.95, 0.25);
+      controls.target.set(0.45, 1.35, -3.2);
+    });
+
+    /* =====================================================================
+       5. ASSETS LADEN
+       ===================================================================== */
+    const MIXAMO_CLIPS = [
+      { name: 'Walking', url: '../../../assets/models/mixamo/Walking.fbx', state: 'WALK', loop: 'repeat', rootLock: 'xz' },
+      { name: 'Running', url: '../../../assets/models/mixamo/Running.fbx', state: 'RUN', loop: 'repeat', rootLock: 'xz' },
+      { name: 'Jumping', url: '../../../assets/models/mixamo/Jumping.fbx', state: 'JUMP', loop: 'once', rootLock: 'xz' },
+      { name: 'Victory', url: '../../../assets/models/mixamo/Victory.fbx', state: 'VICTORY', loop: 'once', rootLock: 'xz' }
+    ];
+
+    async function init() {
+      try {
+        loadingSub.textContent = 'Lade Fabian Avatar (fabian_v2.glb) …';
+        await avatar.loadAvatarFromUrl('../../../assets/models/fabian_v2.glb', 'fabian_v2.glb');
+
+        loadingSub.textContent = 'Lade Mixamo-Animationen …';
+        for (const c of MIXAMO_CLIPS) {
+          try {
+            await avatar.addMixamoAnimationFromUrl(c.url, c);
+          } catch (err) {
+            console.warn('Mixamo Clip Fehler:', c.name, err);
+          }
+        }
+        if (avatar.state.stateMap.IDLE) {
+          avatar.playClip(avatar.state.stateMap.IDLE, 0.1, true);
+        }
+        loadingEl.style.display = 'none';
+        // Söder GLB im Hintergrund vorladen, damit der Wechsel sofort klappt
+        vendor.loadSoederModel('../../../assets/models/soeder.glb').catch((e) => console.warn('Söder Preload:', e));
+      } catch (err) {
+        console.error(err);
+        loadingEl.textContent = 'Fehler beim Laden: ' + (err?.message || err);
+      }
+    }
+
+    window.__doenerScene = { avatar, shop, vendor, voiceDialog, setAutoDemo, startCounterDialog, resetScene };
+    init();
+
+    /* =====================================================================
+       6. HAUPTSCHLEIFE
+       ===================================================================== */
+    const clock = new THREE.Clock();
+    let elapsed = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      elapsed += dt;
+
+      let input;
+      if (autoDemo.active) {
+        input = computeAutoDemoInput(dt);
+      } else {
+        let moveX = 0, moveZ = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) moveZ -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) moveZ += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
+        input = {
+          moveX,
+          moveZ,
+          sprint: Boolean(keys['ShiftLeft'] || keys['ShiftRight']),
+          aimMode: false,
+          aimCameraActive: false,
+          fineYawDelta: 0
+        };
+      }
+
+      const deltaMove = avatar.updatePlayMode(dt, input, camera);
+      shop.resolveAvatarCollision(avatar.state.player, 0.34);
+      avatar.root.position.set(avatar.state.player.x, avatar.state.player.y, avatar.state.player.z);
+
+      const playerPos = new THREE.Vector3(avatar.state.player.x, avatar.state.player.y, avatar.state.player.z);
+      shop.update(dt, elapsed, playerPos);
+      vendor.update(dt, elapsed, playerPos);
+
+      // Status & Begegnungs-Trigger
+      const inside = shop.isPointInsideShop(playerPos.x, playerPos.z);
+      const nearCounter = isNearCounter();
+      statusLocEl.textContent = nearCounter ? 'An der Theke' : (inside ? 'Im Dönerladen' : 'Vor dem Laden');
+
+      if (nearCounter) {
+        if (!vendor.state.hasGreeted && !dialogDismissed) {
+          vendor.state.hasGreeted = true;
+          voiceDialog.startDialog();
+        }
+        promptBar.textContent = '💬 [E] Gespräch starten · 🎤 [V] Antworten per Sprache';
+        promptBar.style.display = 'block';
+      } else {
+        promptBar.style.display = 'none';
+        if (!inside) {
+          dialogDismissed = false;
+          hideDialog();
+        }
+      }
+
+      // Folge-Kamera (passt sich sanft an, wenn Fabian den Laden betritt)
+      if (followCam && deltaMove) {
+        camera.position.x += deltaMove.dx * 0.85;
+        camera.position.z += deltaMove.dz * 0.85;
+
+        const desiredCamX = THREE.MathUtils.clamp(playerPos.x * 0.7, -3.5, 3.5);
+        const desiredCamY = inside ? 2.15 : 2.65;
+        const desiredCamZ = inside ? Math.min(playerPos.z + 2.65, 1.15) : playerPos.z + 3.6;
+
+        camera.position.x = THREE.MathUtils.lerp(camera.position.x, desiredCamX, Math.min(1, dt * 2.2));
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, desiredCamY, Math.min(1, dt * 2.5));
+        camera.position.z = THREE.MathUtils.lerp(camera.position.z, desiredCamZ, Math.min(1, dt * 2.5));
+
+        const targetLook = nearCounter
+          ? new THREE.Vector3(0.25, 1.38, -2.55)
+          : new THREE.Vector3(playerPos.x * 0.7, 1.25, playerPos.z - 1.5);
+        controls.target.lerp(targetLook, Math.min(1, dt * 4.0));
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

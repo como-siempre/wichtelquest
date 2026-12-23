@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Steinkuh-Zerstörungs-Simulator – Fabian & Vorschlaghammer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0f172a; color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+    }
+    #canvas-container { width: 100%; height: 100%; position: relative; }
+    .panel {
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+    #hud-left {
+      position: absolute; top: 14px; left: 14px; z-index: 15;
+      width: 315px; padding: 14px 16px;
+    }
+    #hud-left h1 { font-size: 15px; font-weight: 700; margin-bottom: 4px; color: #fff; }
+    .sub { font-size: 11.5px; color: #94a3b8; margin-bottom: 10px; }
+    .meter-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px; }
+    .meter-bar {
+      width: 100%; height: 10px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1); overflow: hidden; margin-bottom: 10px;
+    }
+    #integrity-fill {
+      height: 100%; width: 100%;
+      background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e);
+      transition: width 0.25s ease;
+    }
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px;
+    }
+    .stat-box {
+      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 8px; padding: 6px 8px; text-align: center;
+    }
+    .stat-val { font-size: 15px; font-weight: 700; color: #fff; }
+    .stat-lbl { font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.4px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    button {
+      background: rgba(255, 255, 255, 0.09); color: #f1f5f9;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 8px; padding: 7px 10px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s; flex: 1 1 auto;
+    }
+    button:hover { background: rgba(255, 255, 255, 0.18); }
+    button.primary { background: #f59e0b; border-color: #fbbf24; color: #0f172a; }
+    button.primary:hover { background: #fbbf24; }
+    button.danger { background: #ef4444; border-color: #f87171; color: #fff; }
+    button.danger:hover { background: #dc2626; }
+    button.active { background: #10b981; border-color: #34d399; color: #052e16; }
+    .keys-help {
+      font-size: 11px; color: #94a3b8; line-height: 1.55;
+      border-top: 1px solid rgba(148, 163, 184, 0.16); padding-top: 8px; margin-top: 4px;
+    }
+    .keys-help b { color: #e2e8f0; }
+
+    #hud-top-right {
+      position: absolute; top: 14px; right: 14px; z-index: 15;
+      display: flex; gap: 8px; align-items: center;
+    }
+    #hud-top-right button { flex: 0 0 auto; padding: 7px 11px; }
+
+    #prompt-bar {
+      position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 15;
+      padding: 10px 18px; font-size: 13px; font-weight: 700; color: #fde68a;
+      border-color: rgba(251, 191, 36, 0.45);
+      display: none; white-space: nowrap;
+    }
+
+    #toast {
+      position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%); z-index: 20;
+      padding: 9px 16px; font-size: 12.5px; font-weight: 600; color: #fff;
+      background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 10px; display: none; white-space: nowrap;
+    }
+
+    #victory-banner {
+      position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 25;
+      padding: 12px 24px; border-radius: 14px;
+      background: rgba(16, 185, 129, 0.94); border: 2px solid #a7f3d0;
+      color: #022c22; text-align: center; display: none;
+      box-shadow: 0 12px 35px rgba(16, 185, 129, 0.4);
+    }
+    #victory-banner .title { font-size: 17px; font-weight: 900; }
+    #victory-banner .desc { font-size: 12px; font-weight: 600; margin-top: 2px; }
+
+    #loading {
+      position: absolute; inset: 0; z-index: 40;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      background: rgba(15, 23, 42, 0.94); font-size: 15px; color: #e2e8f0;
+    }
+    #loading small { color: #94a3b8; font-size: 12px; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container">
+    <div id="hud-left" class="panel">
+      <h1>🔨 Steinkuh-Zerstörungs-Simulator</h1>
+      <div class="sub">Fabian (Vorwärts-Schlag) + 110 Steinbrocken + 40 cm 3D-Trefferzone</div>
+
+      <div class="meter-row">
+        <span>Steinkuh-Integrität</span>
+        <b id="integrity-text">100%</b>
+      </div>
+      <div class="meter-bar"><div id="integrity-fill"></div></div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-val" id="stat-broken">0 / 110</div>
+          <div class="stat-lbl">Brocken</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="stat-strikes">0</div>
+          <div class="stat-lbl">Schläge</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="stat-hammer">Boden</div>
+          <div class="stat-lbl">Hammer</div>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btn-autodemo" class="primary">🤖 Auto-Demo starten</button>
+      </div>
+      <div class="btn-row">
+        <button id="btn-pickup">🤲 Aufheben [E]</button>
+        <button id="btn-swing" class="danger">💥 Zuschlagen [F]</button>
+      </div>
+      <div class="btn-row">
+        <button id="btn-reset-cow">🔄 Kuh neu zusammensetzen [R]</button>
+      </div>
+      <div class="btn-row">
+        <button id="btn-upload-fbx" title="Optional: eigene Mixamo Hammer-Swing .fbx laden">📂 Eigene Mixamo-Swing .fbx</button>
+        <input id="input-fbx" type="file" accept=".fbx" style="display:none" />
+      </div>
+
+      <div class="keys-help">
+        <b>W / S (↑ / ↓):</b> Vor / Zurück · <b>A / D (← / →):</b> Links / Rechts drehen<br>
+        <b>E:</b> Hammer aufheben · <b>F / Klick:</b> Zuschlagen · <b>C:</b> Kamera umschalten
+      </div>
+    </div>
+
+    <div id="hud-top-right">
+      <button id="btn-hitzone" class="panel" title="40 cm 3D-Trefferzone rund um die Kuh ein-/ausblenden">🎯 40cm-Zone: Aus</button>
+      <button id="btn-cam-mode" class="panel active" title="Kamera umschalten [C]">🎥 Kamera: Hinter Fabian</button>
+      <button id="btn-light" class="panel">☀️ Tageslicht</button>
+    </div>
+
+    <div id="victory-banner">
+      <div class="title">🏆 STEINKUH ZERTRÜMMERT!</div>
+      <div class="desc" id="victory-desc">Alle Steinbrocken zerlegt!</div>
+    </div>
+
+    <div id="toast"></div>
+    <div id="prompt-bar" class="panel"></div>
+
+    <div id="loading">
+      <div>⏳ Lade Fabian, Mixamo-Animationen &amp; bereinigte Steinkuh …</div>
+      <small id="loading-sub">Berechne 3D-Voronoi-Bruchstücke &amp; Physik …</small>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import * as CANNON from 'cannon-es';
+    import { createWichtelAvatarController } from './avatar/avatarController.js';
+    import { createCowFractureSystem } from './cowFractureSystem.js';
+    import { createHammerSystem, buildForwardHammerSmashClip } from './hammerSystem.js';
+
+    const container = document.getElementById('canvas-container');
+    const loadingEl = document.getElementById('loading');
+    const loadingSub = document.getElementById('loading-sub');
+    const promptBar = document.getElementById('prompt-bar');
+    const toastEl = document.getElementById('toast');
+    const victoryBanner = document.getElementById('victory-banner');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.style.display = 'block';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toastEl.style.display = 'none'; }, 3200);
+    }
+
+    /* =====================================================================
+       1. SZENE, LICHT, KAMERA & CANNON-ES PHYSIK-WELT
+       ===================================================================== */
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xc8dff4);
+    scene.fog = new THREE.Fog(0xc8dff4, 24, 70);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 200);
+    camera.position.set(3.2, 2.8, 5.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 2.0;
+    controls.maxDistance = 16;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.target.set(0, 1.0, -1.5);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+    scene.add(ambientLight);
+    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x8da07d, 1.25);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 2.0);
+    sunLight.position.set(7, 14, 9);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = 45;
+    sunLight.shadow.camera.left = -14;
+    sunLight.shadow.camera.right = 14;
+    sunLight.shadow.camera.top = 14;
+    sunLight.shadow.camera.bottom = -14;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    // Boden (Wiese + Steinplatz unter der Skulptur)
+    const WORLD_HALF = 20;
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xb9cc9e, roughness: 0.92, metalness: 0.02 });
+    const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2), floorMat);
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    const plazaMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.8, 3.9, 0.03, 40),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.88, metalness: 0.05 })
+    );
+    plazaMesh.position.set(0, 0.005, -2.4);
+    plazaMesh.receiveShadow = true;
+    scene.add(plazaMesh);
+
+    const gridHelper = new THREE.GridHelper(WORLD_HALF * 2, 40, 0x64748b, 0x94a3b8);
+    gridHelper.position.y = 0.015;
+    gridHelper.material.opacity = 0.18;
+    gridHelper.material.transparent = true;
+    scene.add(gridHelper);
+
+    // Cannon-es Physik-Welt
+    const world = new CANNON.World({
+      gravity: new CANNON.Vec3(0, -14.5, 0)
+    });
+    world.broadphase = new CANNON.NaiveBroadphase();
+    world.solver.iterations = 8;
+
+    /* =====================================================================
+       2. FABIAN AVATAR + STEINKUH + VORSCHLAGHAMMER
+       ===================================================================== */
+    const avatar = createWichtelAvatarController({
+      targetHeight: 1.8,
+      worldHalf: WORLD_HALF - 1
+    });
+    avatar.state.player.x = 0.2;
+    avatar.state.player.z = 1.6;
+    avatar.state.player.angle = 0; // Erst nach dem Rig- & Mixamo-Retargeting auf Math.PI drehen!
+    scene.add(avatar.root);
+
+    let simReady = false;
+    let cameraShake = 0;
+    let followCam = true;
+    let daylightMode = true;
+
+    const cowSystem = createCowFractureSystem({
+      scene,
+      world,
+      cowUrl: './model_low_clean.glb',
+      cowPosition: new THREE.Vector3(0, 0, -2.4),
+      cowTargetHeight: 1.52,
+      chunkCount: 110,
+      hitZoneMargin: 0.4,
+      onProgressChange: ({ broken, total, integrityPct, strikes }) => {
+        document.getElementById('integrity-text').textContent = `${integrityPct}%`;
+        document.getElementById('integrity-fill').style.width = `${integrityPct}%`;
+        document.getElementById('stat-broken').textContent = `${broken} / ${total}`;
+        document.getElementById('stat-strikes').textContent = String(strikes);
+      },
+      onStrikeFeedback: ({ brokenNow, integrityPct, isNowDestroyed }) => {
+        if (!isNowDestroyed) {
+          showToast(`💥 KRACH! ${brokenNow} Steinbrocken abgesprengt (${integrityPct}% übrig)`);
+        }
+      },
+      onDestroyed: ({ strikes, totalChunks }) => {
+        document.getElementById('victory-desc').textContent =
+          `Alle ${totalChunks} Steinbrocken in ${strikes} Schlägen zerlegt!`;
+        victoryBanner.style.display = 'block';
+        showToast('🏆 Steinkuh komplett zertrümmert! Fabian jubelt!');
+        avatar.triggerAction('VICTORY');
+      }
+    });
+
+    const hammerSystem = createHammerSystem({
+      scene,
+      avatar,
+      cowSystem,
+      groundSpawn: new THREE.Vector3(-1.65, 0.07, 1.0),
+      onToast: showToast,
+      onHammerStateChange: (hs) => {
+        document.getElementById('stat-hammer').textContent = hs.held ? 'In Hand' : 'Boden';
+      },
+      onImpactShake: (amt) => {
+        cameraShake = Math.max(cameraShake, amt);
+      }
+    });
+
+    /* =====================================================================
+       3. AUTO-DEMO (FABIAN LÄUFT AUTONOM, HEBT HAMMER AUF & ZERSCHLÄGT KUH)
+       ===================================================================== */
+    const autoDemo = {
+      active: false,
+      phase: 'idle', // 'walk_to_hammer' | 'pickup' | 'walk_to_cow' | 'swing' | 'done'
+      waitTimer: 0,
+      targetPos: new THREE.Vector3(),
+      orbitAngle: 0.4
+    };
+
+    const btnAutoDemo = document.getElementById('btn-autodemo');
+
+    function setAutoDemo(on) {
+      autoDemo.active = on;
+      btnAutoDemo.classList.toggle('active', on);
+      btnAutoDemo.textContent = on ? '⏹ Auto-Demo stoppen' : '🤖 Auto-Demo starten';
+      if (on) {
+        if (cowSystem.status.intactCount === 0) {
+          cowSystem.resetCow();
+          victoryBanner.style.display = 'none';
+        }
+        autoDemo.phase = hammerSystem.state.held ? 'walk_to_cow' : 'walk_to_hammer';
+        autoDemo.waitTimer = 0;
+        showToast('🤖 Auto-Demo aktiv: Fabian holt den Hammer und zertrümmert die Steinkuh!');
+      } else {
+        autoDemo.phase = 'idle';
+      }
+    }
+
+    function computeAutoDemoInput(dt) {
+      const inp = { moveX: 0, moveZ: 0, sprint: false, aimMode: false, aimCameraActive: false, fineYawDelta: 0 };
+      if (!autoDemo.active) return inp;
+
+      if (autoDemo.waitTimer > 0) {
+        autoDemo.waitTimer -= dt;
+        return inp;
+      }
+
+      const p = avatar.state.player;
+      const moveToward = (tx, tz, stopDist = 0.6) => {
+        const dx = tx - p.x;
+        const dz = tz - p.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= stopDist) return true;
+        // Wandle Welt-Richtung in Kamera-relative moveX/moveZ für updatePlayMode um
+        const camFwd = new THREE.Vector3();
+        camera.getWorldDirection(camFwd);
+        camFwd.y = 0;
+        camFwd.normalize();
+        const camRight = new THREE.Vector3().crossVectors(camFwd, THREE.Object3D.DEFAULT_UP).normalize();
+        const dir = new THREE.Vector3(dx / dist, 0, dz / dist);
+        inp.moveZ = -dir.dot(camFwd);
+        inp.moveX = dir.dot(camRight);
+        inp.sprint = dist > 3.2;
+        return false;
+      };
+
+      if (autoDemo.phase === 'walk_to_hammer') {
+        if (hammerSystem.state.held) {
+          autoDemo.phase = 'walk_to_cow';
+          return inp;
+        }
+        const hp = hammerSystem.state.groundPos;
+        const arrived = moveToward(hp.x, hp.z, 1.05);
+        if (arrived) {
+          hammerSystem.triggerPickup();
+          autoDemo.phase = 'pickup';
+          autoDemo.waitTimer = 1.25;
+        }
+      } else if (autoDemo.phase === 'pickup') {
+        if (hammerSystem.state.held) {
+          autoDemo.phase = 'walk_to_cow';
+        }
+      } else if (autoDemo.phase === 'walk_to_cow') {
+        if (cowSystem.status.intactCount === 0) {
+          setAutoDemo(false);
+          return inp;
+        }
+        const nearest = cowSystem.getNearestIntactPoint(new THREE.Vector3(p.x, 0.8, p.z));
+        if (!nearest) {
+          setAutoDemo(false);
+          return inp;
+        }
+        // Ziele eng an die Oberfläche (~0.44 m), damit die Hammerspitze sicher in die 40cm-Zone trifft
+        const fromCow = new THREE.Vector3(p.x - nearest.point.x, 0, p.z - nearest.point.z);
+        if (fromCow.lengthSq() < 0.01) fromCow.set(Math.sin(autoDemo.orbitAngle), 0, Math.cos(autoDemo.orbitAngle));
+        fromCow.normalize();
+        const standX = nearest.point.x + fromCow.x * 0.44;
+        const standZ = nearest.point.z + fromCow.z * 0.44;
+
+        const arrived = moveToward(standX, standZ, 0.2);
+        if (arrived) {
+          avatar.facePoint(nearest.point.x, nearest.point.z);
+          hammerSystem.triggerSwing();
+          autoDemo.phase = 'swing';
+          autoDemo.waitTimer = 0.78;
+        }
+      } else if (autoDemo.phase === 'swing') {
+        if (cowSystem.status.intactCount === 0) {
+          setAutoDemo(false);
+        } else {
+          autoDemo.orbitAngle += 0.85;
+          autoDemo.phase = 'walk_to_cow';
+        }
+      }
+
+      return inp;
+    }
+
+    /* =====================================================================
+       4. TASTATUR, MAUS & BUTTONS
+       ===================================================================== */
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      keys[e.code] = true;
+
+      // Manuelle Bewegung stoppt Auto-Demo sofort
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        if (autoDemo.active) setAutoDemo(false);
+      }
+
+      if (e.code === 'Space') avatar.triggerJump();
+      if (e.code === 'KeyE') {
+        if (autoDemo.active) setAutoDemo(false);
+        hammerSystem.triggerPickup();
+      }
+      if (e.code === 'KeyF') {
+        if (autoDemo.active) setAutoDemo(false);
+        hammerSystem.triggerSwing();
+      }
+      if (e.code === 'KeyC') {
+        toggleCamMode();
+      }
+      if (e.code === 'KeyR') {
+        cowSystem.resetCow();
+        victoryBanner.style.display = 'none';
+        showToast('🔄 Steinkuh wieder vollständig zusammengesetzt!');
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    // Linksklick ohne Drag schwingt Hammer (wenn gehalten)
+    let pointerDownPos = { x: 0, y: 0 };
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (e.button === 0) pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (e.button !== 0) return;
+      const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (moved < 6 && hammerSystem.state.held) {
+        if (autoDemo.active) setAutoDemo(false);
+        hammerSystem.triggerSwing();
+      }
+    });
+
+    btnAutoDemo.addEventListener('click', () => setAutoDemo(!autoDemo.active));
+    document.getElementById('btn-pickup').addEventListener('click', () => {
+      if (autoDemo.active) setAutoDemo(false);
+      hammerSystem.triggerPickup();
+    });
+    document.getElementById('btn-swing').addEventListener('click', () => {
+      if (autoDemo.active) setAutoDemo(false);
+      hammerSystem.triggerSwing();
+    });
+    document.getElementById('btn-reset-cow').addEventListener('click', () => {
+      cowSystem.resetCow();
+      victoryBanner.style.display = 'none';
+      showToast('🔄 Steinkuh wieder vollständig zusammengesetzt!');
+    });
+
+    const btnHitZone = document.getElementById('btn-hitzone');
+    let showHitZone = false;
+    btnHitZone.addEventListener('click', () => {
+      showHitZone = !showHitZone;
+      cowSystem.setShowHitZone(showHitZone);
+      btnHitZone.classList.toggle('active', showHitZone);
+      btnHitZone.textContent = showHitZone ? '🎯 40cm-Zone: An' : '🎯 40cm-Zone: Aus';
+    });
+
+    const btnCam = document.getElementById('btn-cam-mode');
+    function toggleCamMode() {
+      followCam = !followCam;
+      controls.enableRotate = !followCam;
+      btnCam.classList.toggle('active', followCam);
+      btnCam.textContent = followCam ? '🎥 Kamera: Hinter Fabian' : '🎥 Kamera: Frei';
+    }
+    controls.enableRotate = false;
+    btnCam.addEventListener('click', toggleCamMode);
+
+    const btnLight = document.getElementById('btn-light');
+    btnLight.addEventListener('click', () => {
+      daylightMode = !daylightMode;
+      if (daylightMode) {
+        scene.background.setHex(0xc8dff4);
+        scene.fog.color.setHex(0xc8dff4);
+        floorMat.color.setHex(0xb9cc9e);
+        btnLight.textContent = '☀️ Tageslicht';
+      } else {
+        scene.background.setHex(0x111827);
+        scene.fog.color.setHex(0x111827);
+        floorMat.color.setHex(0x1e293b);
+        btnLight.textContent = '🌙 Studio';
+      }
+    });
+
+    // Optional: eigene Mixamo Hammer-Swing FBX nachladen
+    const inputFbx = document.getElementById('input-fbx');
+    document.getElementById('btn-upload-fbx').addEventListener('click', () => inputFbx.click());
+    inputFbx.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        await avatar.addMixamoAnimationFromFile(file, {
+          name: file.name.replace(/\.fbx$/i, ''),
+          state: 'THROW',
+          loop: 'once',
+          rootLock: 'xz',
+          speed: 1.35
+        });
+        showToast(`✅ Eigene Mixamo-Schlag-Animation „${file.name}“ geladen!`);
+      } catch (err) {
+        showToast('❌ FBX konnte nicht geladen werden: ' + (err?.message || err));
+      }
+    });
+
+    /* =====================================================================
+       5. ASSETS LADEN
+       ===================================================================== */
+    const MIXAMO_CLIPS = [
+      { name: 'Walking', url: '../../../assets/models/mixamo/Walking.fbx', state: 'WALK', loop: 'repeat', rootLock: 'xz' },
+      { name: 'Running', url: '../../../assets/models/mixamo/Running.fbx', state: 'RUN', loop: 'repeat', rootLock: 'xz' },
+      { name: 'Jumping', url: '../../../assets/models/mixamo/Jumping.fbx', state: 'JUMP', loop: 'once', rootLock: 'xz' },
+      { name: 'Picking Up', url: '../../../assets/models/mixamo/Picking_Up.fbx', state: 'PICKUP', loop: 'once', rootLock: 'xz', speed: 1.35 },
+      { name: 'Victory', url: '../../../assets/models/mixamo/Victory.fbx', state: 'VICTORY', loop: 'once', rootLock: 'xz' }
+    ];
+
+    async function init() {
+      try {
+        loadingSub.textContent = 'Lade Fabian Avatar & bereinigte Steinkuh (110 Brocken) …';
+        await Promise.all([
+          avatar.loadAvatarFromUrl('../../../assets/models/fabian_v2.glb', 'fabian_v2.glb'),
+          cowSystem.loadAndFracture()
+        ]);
+
+        // Vorwärts-Einhand-Hammerschlag direkt auf Fabians Skelett (OHNE 180°-Drehung!)
+        const forwardSmashClip = buildForwardHammerSmashClip(avatar.root);
+        const smashId = 'clip_hammer_smash_forward';
+        avatar.state.clips.push({
+          id: smashId,
+          name: 'Hammer Smash (Vorwärts)',
+          sourceType: 'custom',
+          sourceFileName: 'procedural_forward_smash',
+          rawClip: forwardSmashClip,
+          processedClip: forwardSmashClip,
+          config: {
+            speed: 1.0,
+            loop: 'once',
+            rootLock: 'xz',
+            trimStart: 0,
+            trimEnd: forwardSmashClip.duration
+          }
+        });
+        avatar.state.stateMap.THROW = smashId;
+
+        loadingSub.textContent = 'Lade Mixamo-Animationen (Walk, Pickup, Victory) …';
+        for (const c of MIXAMO_CLIPS) {
+          try {
+            await avatar.addMixamoAnimationFromUrl(c.url, c);
+          } catch (err) {
+            console.warn('Mixamo Clip Fehler:', c.name, err);
+          }
+        }
+
+        if (avatar.state.stateMap.IDLE) {
+          avatar.playClip(avatar.state.stateMap.IDLE, 0.1, true);
+        }
+
+        // Erst NACH dem Laden & Retargeting Fabian Richtung Steinkuh (-Z) drehen!
+        avatar.state.player.angle = Math.PI;
+        avatar.root.rotation.y = Math.PI;
+        avatar.root.position.set(avatar.state.player.x, avatar.state.player.y, avatar.state.player.z);
+
+        // Kamera direkt hinter Fabian ausrichten (kein anfängliches Wegdrehen)
+        {
+          const p = avatar.state.player;
+          const fwdX = Math.sin(p.angle);
+          const fwdZ = Math.cos(p.angle);
+          const rightX = Math.cos(p.angle);
+          const rightZ = -Math.sin(p.angle);
+          camera.position.set(p.x - fwdX * 3.05 + rightX * 0.28, p.y + 2.05, p.z - fwdZ * 3.05 + rightZ * 0.28);
+          controls.target.set(p.x + fwdX * 1.45 + rightX * 0.12, p.y + 1.05, p.z + fwdZ * 1.45 + rightZ * 0.12);
+          controls.update();
+        }
+
+        simReady = true;
+        loadingEl.style.display = 'none';
+        showToast('✅ Bereit! Heb den Hammer mit [E] auf oder starte die 🤖 Auto-Demo!');
+      } catch (err) {
+        console.error(err);
+        loadingEl.textContent = 'Fehler beim Initialisieren: ' + (err?.message || err);
+      }
+    }
+
+    window.__sim = { avatar, cowSystem, hammerSystem, setAutoDemo, autoDemo };
+    init();
+
+    /* =====================================================================
+       6. HAUPT-SIMULATIONSSCHLEIFE
+       ===================================================================== */
+    const clock = new THREE.Clock();
+    let elapsed = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      elapsed += dt;
+      if (!simReady) {
+        renderer.render(scene, camera);
+        return;
+      }
+
+      let input;
+      if (autoDemo.active) {
+        input = computeAutoDemoInput(dt);
+      } else if (followCam) {
+        // Stabile Third-Person-Steuerung hinter Fabian (kein Kamera-Spinning bei Rückwärts!):
+        // W/S = vor/zurück entlang Blickrichtung, A/D = sauber links/rechts drehen
+        let moveZ = 0;
+        let fineYawDelta = 0;
+        const turnSpeed = 2.35;
+        if (keys['KeyW'] || keys['ArrowUp']) moveZ -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) moveZ += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) fineYawDelta += turnSpeed * dt;
+        if (keys['KeyD'] || keys['ArrowRight']) fineYawDelta -= turnSpeed * dt;
+        input = {
+          moveX: 0,
+          moveZ,
+          sprint: Boolean(keys['ShiftLeft'] || keys['ShiftRight']),
+          aimMode: false,
+          aimCameraActive: true,
+          fineYawDelta
+        };
+      } else {
+        let moveX = 0, moveZ = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) moveZ -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) moveZ += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
+        input = {
+          moveX,
+          moveZ,
+          sprint: Boolean(keys['ShiftLeft'] || keys['ShiftRight']),
+          aimMode: false,
+          aimCameraActive: false,
+          fineYawDelta: 0
+        };
+      }
+
+      const deltaMove = avatar.updatePlayMode(dt, input, camera);
+      cowSystem.resolveAvatarCollision(avatar.state.player, 0.24);
+      avatar.root.position.set(avatar.state.player.x, avatar.state.player.y, avatar.state.player.z);
+
+      // Cannon-es Physik-Step
+      world.step(1 / 60, dt, 3);
+      cowSystem.update(dt);
+      hammerSystem.update(dt, elapsed);
+
+      // Kontext-Prompt aktualisieren
+      if (!hammerSystem.state.held && hammerSystem.canPickup()) {
+        promptBar.textContent = '🔨 [E] Hammer vom Boden aufheben';
+        promptBar.style.display = 'block';
+      } else if (hammerSystem.state.held && cowSystem.status.intactCount > 0) {
+        const nearest = cowSystem.getNearestIntactPoint(new THREE.Vector3(avatar.state.player.x, 0.85, avatar.state.player.z));
+        if (nearest && nearest.dist <= 0.72) {
+          promptBar.textContent = '💥 [F] oder Klick: Zuschlagen (Hammerspitze in 40cm-Zone!)';
+          promptBar.style.display = 'block';
+        } else {
+          promptBar.style.display = 'none';
+        }
+      } else {
+        promptBar.style.display = 'none';
+      }
+
+      // Third-Person-Kamera fest hinter Fabian (leicht über der rechten Schlag-Schulter) + Mikro-Shake
+      if (followCam) {
+        const p = avatar.state.player;
+        const fwdX = Math.sin(p.angle);
+        const fwdZ = Math.cos(p.angle);
+        const rightX = Math.cos(p.angle);
+        const rightZ = -Math.sin(p.angle);
+
+        const desiredCamPos = new THREE.Vector3(
+          p.x - fwdX * 3.05 + rightX * 0.28,
+          p.y + 2.05,
+          p.z - fwdZ * 3.05 + rightZ * 0.28
+        );
+        const desiredTarget = new THREE.Vector3(
+          p.x + fwdX * 1.45 + rightX * 0.12,
+          p.y + 1.05,
+          p.z + fwdZ * 1.45 + rightZ * 0.12
+        );
+        const smooth = Math.min(1, dt * 5.2);
+        camera.position.lerp(desiredCamPos, smooth);
+        controls.target.lerp(desiredTarget, smooth);
+      }
+
+      if (cameraShake > 0.002) {
+        camera.position.x += (Math.random() - 0.5) * cameraShake;
+        camera.position.y += (Math.random() - 0.5) * cameraShake * 0.7;
+        cameraShake *= Math.pow(0.06, dt);
+      } else {
+        cameraShake = 0;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

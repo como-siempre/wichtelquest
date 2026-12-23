@@ -434,6 +434,42 @@ export const MAP_CONFIG = {
       z: -135,
       radius: 9.5,
       color: 0x22c55e
+    },
+    {
+      id: 'steinkuh_hammer',
+      title: 'Steinkuh-Hammer (Viehmarktplatz)',
+      shortLabel: '🐄 Steinkuh-Hammer',
+      desc: 'Am Bogen der Memminger Straße beim Viehmarktplatz – schwing den Hammer auf die Leutkircher Steinkuh!',
+      x: 86,
+      z: -373,
+      radius: 10.5,
+      color: 0xf59e0b,
+      minigameUrl: './src/minigames/steinkuh-hammer/simulator.html',
+      minigameBadge: 'Minigame • Steinkuh-Hammer'
+    },
+    {
+      id: 'biber_stadtbach',
+      title: 'Biber am Stadtbach',
+      shortLabel: '🦫 Biber-Station',
+      desc: 'Direkt am Eschach-Uferweg am Stadtbach – schnapp dir Gegenstände und bewirf den Biber!',
+      x: 112,
+      z: 36,
+      radius: 10.5,
+      color: 0x06b6d4,
+      minigameUrl: './src/avatar/animationTamer.html',
+      minigameBadge: 'Minigame • Biber-Wurfstation'
+    },
+    {
+      id: 'doenerladen_soeder',
+      title: 'Dönerladen Söder (Bachstraße)',
+      shortLabel: '🥙 Dönerladen Söder',
+      desc: 'Mitten in der Leutkircher Bachstraße – bestell dir beim Söder-Dönermann einen frischen Döner!',
+      x: 102,
+      z: -102,
+      radius: 9.5,
+      color: 0xef4444,
+      minigameUrl: './src/minigames/doenerladen-soeder/doener_laden.html',
+      minigameBadge: 'Minigame • Dönerladen Söder'
     }
   ]
 };
