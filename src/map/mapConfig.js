@@ -31,10 +31,10 @@ export const MAP_CONFIG = {
     maxZ: 390
   },
   spawn: {
-    // Start auf dem Wilhelmshöhe-Gipfel mit Blick talwärts Richtung Altstadt/Rathaus
-    x: 395,
-    z: -135,
-    angle: Math.atan2(150 - 395, -55 - -135)
+    // Start auf dem Wilhelmshöhe-Gipfel (exakte Position vom User) mit Blick talwärts Richtung Altstadt/Rathaus
+    x: 389.0,
+    z: -102.5,
+    angle: Math.atan2(150 - 389.0, -55 - -102.5)
   },
 
   // --- Blaupausen-Modus (Taste B) – nutzt jetzt direkt assets/ref/map.svg ---
