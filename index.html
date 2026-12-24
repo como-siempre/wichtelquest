@@ -475,8 +475,8 @@
 
     <!-- Untere Reihe: Tacho + Untergrund, Controller-Status & Tastenbelegung -->
     <div class="flex flex-wrap items-end justify-between gap-3">
-      <!-- Tacho, Gang & Untergrund -->
-      <div class="glass-panel rounded-2xl px-4 py-3 flex items-center gap-3.5 min-w-[210px]">
+      <!-- Tacho, Gang, Untergrund & Live-Position -->
+      <div class="glass-panel pointer-events-auto rounded-2xl px-4 py-3 flex items-center gap-3.5 min-w-[210px]">
         <div>
           <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Tempo</div>
           <div class="flex items-baseline gap-1">
@@ -493,6 +493,21 @@
         <div>
           <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Untergrund</div>
           <div id="hud-surface" class="text-xs font-extrabold uppercase tracking-wide text-sky-300">Asphalt</div>
+        </div>
+        <div class="h-9 w-px bg-slate-700"></div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Position (X / Z)</div>
+          <div class="flex items-center gap-1.5">
+            <span id="hud-coords" class="text-xs font-mono font-bold text-amber-300 tabular-nums">395 / -135</span>
+            <button
+              id="hud-copy-coords-btn"
+              type="button"
+              class="px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-bold text-slate-200 transition cursor-pointer"
+              title="Aktuelle X / Z / Winkel Position in Zwischenablage kopieren"
+            >
+              📋
+            </button>
+          </div>
         </div>
       </div>
 
@@ -629,7 +644,7 @@
     import * as THREE from 'three';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-    import { MAP_CONFIG } from './src/map/mapConfig.js?v=173';
+    import { MAP_CONFIG } from './src/map/mapConfig.js?v=174';
     import { createLeutkirchMap } from './src/map/leutkirchMap.js?v=172';
     import { createMapEditor } from './src/editor/mapEditor.js?v=172';
 
@@ -644,35 +659,42 @@
       {
         id: 'caddy',
         name: 'VW Caddy (Rot)',
-        subtitle: 'Hochdachkombi-Dummy',
+        subtitle: '3D-Modell (VW Caddy)',
         color: 0xdc2626,
         accent: 0x991b1b,
         dimensions: { w: 1.9, h: 1.6, l: 4.35, cabinL: 2.85, cabinH: 0.92 },
         kittScanner: false,
         buggyStyle: false,
-        defaultDriver: 'Caddy-Fahrer'
+        defaultDriver: 'Caddy-Fahrer',
+        glbUrl: './assets/models/caddy-01.glb',
+        glbFileName: 'caddy-01.glb',
+        disabled: false
       },
       {
         id: 'combo',
         name: 'Opel Combo (Schwarz)',
-        subtitle: 'Hochdachkombi-Dummy',
+        subtitle: 'Noch nicht fertig',
         color: 0x1e293b,
         accent: 0x0f172a,
         dimensions: { w: 1.95, h: 1.72, l: 4.45, cabinL: 3.0, cabinH: 1.02 },
         kittScanner: false,
         buggyStyle: false,
-        defaultDriver: 'Combo-Fahrer'
+        defaultDriver: 'Combo-Fahrer',
+        disabled: true
       },
       {
         id: 'kitt',
         name: 'Fiat-KITT Hybrid',
-        subtitle: 'Schwarz mit rotem LED-Scanner',
+        subtitle: '3D-Modell (Fiat-KITT Schwarz)',
         color: 0x111827,
         accent: 0xef4444,
         dimensions: { w: 1.85, h: 1.32, l: 4.3, cabinL: 2.1, cabinH: 0.65 },
         kittScanner: true,
         buggyStyle: false,
-        defaultDriver: 'Michael Wichtel'
+        defaultDriver: 'Michael Wichtel',
+        glbUrl: './assets/models/fiat-1MB.glb',
+        glbFileName: 'fiat-1MB.glb',
+        disabled: false
       },
       {
         id: 'gast',
@@ -683,7 +705,8 @@
         dimensions: { w: 1.82, h: 1.45, l: 3.85, cabinL: 1.7, cabinH: 0.78 },
         kittScanner: false,
         buggyStyle: true,
-        defaultDriver: 'Gast-Wichtel'
+        defaultDriver: 'Gast-Wichtel',
+        disabled: false
       }
     ];
 
@@ -708,6 +731,7 @@
     };
 
     // Zustand für das geladene 3D-Fahrzeug (beliebiges 4-rädriges GLB)
+    const presetGlbCache = new Map();
     const GLB_CAR = {
       loaded: false,
       active: false,         // Steuert, ob das geladene GLB oder ein Dummy-Fahrzeug aktiv ist
@@ -1292,7 +1316,7 @@
      * Normalisiert ein beliebiges 4-rädriges Fahrzeug-GLB auf 4,5 m Länge, zentriert X/Z,
      * setzt Räder auf y = 0, aktiviert Schatten und ersetzt das aktive Dummy-Fahrzeug.
      */
-    function mountLoadedCarGlb(gltfScene, fileName) {
+    function mountLoadedCarGlb(gltfScene, fileName, presetDisplayName = null, cacheKey = null) {
       gltfScene.traverse((child) => {
         if (child.isMesh) {
           child.castShadow = true;
@@ -1318,13 +1342,23 @@
       const normalizedRoot = new THREE.Group();
       normalizedRoot.add(gltfScene);
 
+      if (cacheKey) {
+        presetGlbCache.set(cacheKey, normalizedRoot);
+      }
+
       GLB_CAR.loaded = true;
       GLB_CAR.active = true;
       GLB_CAR.fileName = fileName;
       GLB_CAR.modelRoot = normalizedRoot;
 
-      // Falls noch kein eigener Name eingetippt wurde, Dateiname (ohne .glb) als Vorschlag vorbelegen
-      if (!GLB_CAR.customName.trim()) {
+      if (presetDisplayName) {
+        GLB_CAR.customName = presetDisplayName;
+        const loginInput = document.getElementById('login-glb-name-input');
+        const hudInput = document.getElementById('hud-glb-name-input');
+        if (loginInput) loginInput.value = presetDisplayName;
+        if (hudInput) hudInput.value = presetDisplayName;
+      } else if (!GLB_CAR.customName.trim()) {
+        // Falls noch kein eigener Name eingetippt wurde, Dateiname (ohne .glb) als Vorschlag vorbelegen
         const cleanName = fileName.replace(/\.(glb|gltf)$/i, '');
         GLB_CAR.customName = cleanName;
         const loginInput = document.getElementById('login-glb-name-input');
@@ -1342,6 +1376,52 @@
       // Fahrzeug-Karten im Login-Menü aktualisieren
       window.dispatchEvent(new CustomEvent('wichtel-refresh-cards'));
       showToast(`✅ "${getGlbDisplayName()}" geladen & auf 4,5 m skaliert!`);
+    }
+
+    function loadCarGlbFromUrl(url, fileName, displayName) {
+      const activeVehicle = VEHICLES.find((v) => v.id === GAME_STATE.selectedVehicleId) || VEHICLES[0];
+      if (presetGlbCache.has(url)) {
+        GLB_CAR.loaded = true;
+        GLB_CAR.active = true;
+        GLB_CAR.fileName = fileName;
+        GLB_CAR.modelRoot = presetGlbCache.get(url);
+        GLB_CAR.customName = displayName;
+        const loginInput = document.getElementById('login-glb-name-input');
+        const hudInput = document.getElementById('hud-glb-name-input');
+        if (loginInput) loginInput.value = displayName;
+        if (hudInput) hudInput.value = displayName;
+        applyGlbTransparencySettings();
+        buildVehicleMesh(activeVehicle);
+        updateGlbStatusUI();
+        window.dispatchEvent(new CustomEvent('wichtel-refresh-cards'));
+        showToast(`🚗 ${displayName} ausgewählt`);
+        return;
+      }
+
+      const proto = window.location.protocol;
+      if (proto !== 'http:' && proto !== 'https:') {
+        GLB_CAR.active = false;
+        buildVehicleMesh(activeVehicle);
+        updateGlbStatusUI('Ziehe eine beliebige .glb-Datei ins Fenster (lokaler Modus)');
+        window.dispatchEvent(new CustomEvent('wichtel-refresh-cards'));
+        showToast('⚠️ 3D-Auto-Load benötigt HTTP/HTTPS (Dummy aktiv).');
+        return;
+      }
+
+      setGlbLoading(true, `Lade ${displayName}...`, `3D-Modell (${fileName}) wird geladen`);
+      gltfLoader.load(
+        url,
+        (gltf) => {
+          mountLoadedCarGlb(gltf.scene, fileName, displayName, url);
+          setGlbLoading(false);
+        },
+        undefined,
+        (err) => {
+          console.error(`Fehler beim Laden von ${fileName}:`, err);
+          setGlbLoading(false);
+          showToast(`❌ Konnte ${fileName} nicht laden.`);
+        }
+      );
     }
 
     function loadCarGlbFromFile(file) {
@@ -1372,34 +1452,10 @@
     }
 
     function tryAutoLoadCaddyGlb() {
-      const proto = window.location.protocol;
-      if (proto !== 'http:' && proto !== 'https:') {
-        updateGlbStatusUI('Ziehe eine beliebige .glb-Datei ins Fenster (lokaler Modus)');
-        return;
+      const caddy = VEHICLES[0];
+      if (caddy && caddy.glbUrl) {
+        loadCarGlbFromUrl(caddy.glbUrl, caddy.glbFileName, caddy.name);
       }
-      // Direkt per GLTFLoader laden (kein anfälliger HEAD-Probe, zuerst den echten Pfad assets/models/)
-      const candidates = [DEFAULT_GLB_FALLBACK_URL, `./${DEFAULT_GLB_FILENAME}`];
-      const tryNext = (idx) => {
-        if (idx >= candidates.length) {
-          setGlbLoading(false);
-          updateGlbStatusUI('Ziehe eine beliebige .glb-Datei ins Fenster');
-          return;
-        }
-        const candidateUrl = candidates[idx];
-        setGlbLoading(true, `Auto-Load: ${DEFAULT_GLB_FILENAME}...`, 'Lade 3D-Fahrzeug aus dem Projektordner');
-        gltfLoader.load(
-          candidateUrl,
-          (gltf) => {
-            mountLoadedCarGlb(gltf.scene, DEFAULT_GLB_FILENAME);
-            setGlbLoading(false);
-          },
-          undefined,
-          () => {
-            tryNext(idx + 1);
-          }
-        );
-      };
-      tryNext(0);
     }
 
     function buildVehicleMesh(vehicleConfig) {
@@ -2090,6 +2146,10 @@
     function updateHUD(dt) {
       const kmh = Math.round(Math.abs(carPhysics.speed) * 3.6);
       document.getElementById('hud-speed').textContent = kmh;
+      const coordsEl = document.getElementById('hud-coords');
+      if (coordsEl) {
+        coordsEl.textContent = `${Math.round(carPhysics.x)} / ${Math.round(carPhysics.z)}`;
+      }
 
       const gearEl = document.getElementById('hud-gear');
       if (carPhysics.speed > 0.4) {
@@ -2167,27 +2227,44 @@
         VEHICLES.forEach((v) => {
           const card = document.createElement('button');
           card.type = 'button';
-          const isSelected = !isGlbActive && v.id === GAME_STATE.selectedVehicleId;
-          card.className = `vehicle-card text-left p-3.5 rounded-xl border border-slate-700/80 bg-slate-900/60 hover:bg-slate-800/80 flex items-center gap-3.5 cursor-pointer ${isSelected ? 'selected' : ''}`;
           const hex = '#' + v.color.toString(16).padStart(6, '0');
-          card.innerHTML = `
-            <div class="w-10 h-10 rounded-lg shrink-0 border border-white/15 flex items-center justify-center" style="background:${hex}">
-              ${v.kittScanner ? '<span class="w-6 h-1.5 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></span>' : ''}
-            </div>
-            <div class="min-w-0">
-              <div class="text-sm font-bold text-white truncate">${v.name}</div>
-              <div class="text-xs text-slate-400 truncate">${v.subtitle}</div>
-            </div>
-          `;
-          card.addEventListener('click', () => {
-            // Klick auf eine Dummy-Karte schaltet automatisch vom GLB zurück auf das gewählte Dummy-Fahrzeug
-            GLB_CAR.active = false;
-            GAME_STATE.selectedVehicleId = v.id;
-            if (!nameInput.value.trim()) nameInput.placeholder = v.defaultDriver;
-            buildVehicleMesh(v);
-            updateGlbStatusUI();
-            renderVehicleCards();
-          });
+          if (v.disabled) {
+            card.disabled = true;
+            card.className = 'vehicle-card text-left p-3.5 rounded-xl border border-slate-800 bg-slate-900/35 opacity-45 flex items-center gap-3.5 cursor-not-allowed';
+            card.innerHTML = `
+              <div class="w-10 h-10 rounded-lg shrink-0 border border-white/10 flex items-center justify-center" style="background:${hex}"></div>
+              <div class="min-w-0">
+                <div class="text-sm font-bold text-slate-400 line-through truncate">${v.name}</div>
+                <div class="text-xs text-slate-500 truncate">${v.subtitle}</div>
+              </div>
+            `;
+          } else {
+            const isSelected = v.glbUrl
+              ? (v.id === GAME_STATE.selectedVehicleId && isGlbActive && GLB_CAR.fileName === v.glbFileName)
+              : (v.id === GAME_STATE.selectedVehicleId && !isGlbActive);
+            card.className = `vehicle-card text-left p-3.5 rounded-xl border border-slate-700/80 bg-slate-900/60 hover:bg-slate-800/80 flex items-center gap-3.5 cursor-pointer ${isSelected ? 'selected' : ''}`;
+            card.innerHTML = `
+              <div class="w-10 h-10 rounded-lg shrink-0 border border-white/15 flex items-center justify-center" style="background:${hex}">
+                ${v.kittScanner ? '<span class="w-6 h-1.5 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></span>' : ''}
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-bold text-white truncate">${v.name}</div>
+                <div class="text-xs text-slate-400 truncate">${v.subtitle}</div>
+              </div>
+            `;
+            card.addEventListener('click', () => {
+              GAME_STATE.selectedVehicleId = v.id;
+              if (!nameInput.value.trim()) nameInput.placeholder = v.defaultDriver;
+              if (v.glbUrl) {
+                loadCarGlbFromUrl(v.glbUrl, v.glbFileName, v.name);
+              } else {
+                GLB_CAR.active = false;
+                buildVehicleMesh(v);
+                updateGlbStatusUI();
+                renderVehicleCards();
+              }
+            });
+          }
           grid.appendChild(card);
         });
       }
@@ -2414,7 +2491,7 @@
         teleportVehicleTo(st.x, st.z, angleToTown, '⛰️ Wilhelmshöhe Gipfel');
       });
       document.getElementById('teleport-rathaus-btn').addEventListener('click', () => {
-        teleportVehicleTo(MAP_CONFIG.spawn.x, MAP_CONFIG.spawn.z, MAP_CONFIG.spawn.angle, '🏛️ Rathaus / Marktstraße');
+        teleportVehicleTo(150, -55, Math.PI, '🏛️ Rathaus / Marktstraße');
       });
       document.getElementById('teleport-steinkuh-btn').addEventListener('click', () => {
         const st = STATIONS.find((s) => s.id === 'steinkuh_hammer');
@@ -2451,6 +2528,31 @@
         if (mapEditor) mapEditor.toggleEditor();
       });
       document.getElementById('camera-toggle-btn').addEventListener('click', toggleCameraMode);
+      document.getElementById('hud-copy-coords-btn').addEventListener('click', () => {
+        const text = `x: ${carPhysics.x.toFixed(1)}, z: ${carPhysics.z.toFixed(1)}, angle: ${carPhysics.angle.toFixed(2)}`;
+        const fallbackCopy = () => {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+            showToast(`📋 Position kopiert: ${text}`);
+          } catch (err) {
+            showToast(`📍 ${text}`);
+          }
+          document.body.removeChild(ta);
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(text)
+            .then(() => showToast(`📋 Position kopiert: ${text}`))
+            .catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+      });
       document.getElementById('reset-car-btn').addEventListener('click', resetVehicle);
       document.getElementById('modal-close-btn').addEventListener('click', closeStationModal);
       document.getElementById('modal-close-x').addEventListener('click', closeStationModal);

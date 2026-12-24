@@ -31,10 +31,10 @@ export const MAP_CONFIG = {
     maxZ: 390
   },
   spawn: {
-    // Start mitten auf der echten Marktstraße mit Blick Richtung Rathaus, Gänsbühl, Bockturm & Wilhelmshöhe
-    x: 150,
-    z: -55,
-    angle: Math.PI
+    // Start auf dem Wilhelmshöhe-Gipfel mit Blick talwärts Richtung Altstadt/Rathaus
+    x: 395,
+    z: -135,
+    angle: Math.atan2(150 - 395, -55 - -135)
   },
 
   // --- Blaupausen-Modus (Taste B) – nutzt jetzt direkt assets/ref/map.svg ---
