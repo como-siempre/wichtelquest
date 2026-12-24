@@ -440,8 +440,8 @@ export const MAP_CONFIG = {
       title: 'Steinkuh-Hammer (Viehmarktplatz)',
       shortLabel: '🐄 Steinkuh-Hammer',
       desc: 'Am Bogen der Memminger Straße beim Viehmarktplatz – schwing den Hammer auf die Leutkircher Steinkuh!',
-      x: 86,
-      z: -373,
+      x: 127.4,
+      z: -299.2,
       radius: 10.5,
       color: 0xf59e0b,
       minigameUrl: './src/minigames/steinkuh-hammer/simulator.html',
@@ -452,8 +452,8 @@ export const MAP_CONFIG = {
       title: 'Biber am Stadtbach',
       shortLabel: '🦫 Biber-Station',
       desc: 'Direkt am Eschach-Uferweg am Stadtbach – schnapp dir Gegenstände und bewirf den Biber!',
-      x: 112,
-      z: 36,
+      x: 442.7,
+      z: 135.4,
       radius: 10.5,
       color: 0x06b6d4,
       minigameUrl: './src/avatar/animationTamer.html',
@@ -461,15 +461,25 @@ export const MAP_CONFIG = {
     },
     {
       id: 'doenerladen_soeder',
-      title: 'Dönerladen Söder (Bachstraße)',
+      title: 'Dönerladen Söder',
       shortLabel: '🥙 Dönerladen Söder',
-      desc: 'Mitten in der Leutkircher Bachstraße – bestell dir beim Söder-Dönermann einen frischen Döner!',
-      x: 102,
-      z: -102,
+      desc: 'Bestell dir beim Söder-Dönermann einen frischen Döner!',
+      x: -2.3,
+      z: 93.8,
       radius: 9.5,
       color: 0xef4444,
       minigameUrl: './src/minigames/doenerladen-soeder/doener_laden.html',
       minigameBadge: 'Minigame • Dönerladen Söder'
+    },
+    {
+      id: 'autokino',
+      title: 'Autokino',
+      shortLabel: '🎬 Autokino',
+      desc: 'Das Leutkircher Autokino – hier entsteht die neue Station!',
+      x: 200.0,
+      z: -147.0,
+      radius: 10.5,
+      color: 0xec4899
     }
   ]
 };

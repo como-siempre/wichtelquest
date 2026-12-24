@@ -331,9 +331,17 @@
             id="teleport-doener-btn"
             type="button"
             class="px-2.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-xs font-bold text-rose-200 transition cursor-pointer"
-            title="Direkt zum Dönerladen Söder in der Bachstraße springen"
+            title="Direkt zum Dönerladen Söder springen"
           >
             🥙 Döner
+          </button>
+          <button
+            id="teleport-autokino-btn"
+            type="button"
+            class="px-2.5 py-2 rounded-xl bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/40 text-xs font-bold text-pink-200 transition cursor-pointer"
+            title="Direkt zum Autokino springen"
+          >
+            🎬 Kino
           </button>
           <button
             id="editor-toggle-btn"
@@ -644,7 +652,7 @@
     import * as THREE from 'three';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-    import { MAP_CONFIG } from './src/map/mapConfig.js?v=175';
+    import { MAP_CONFIG } from './src/map/mapConfig.js?v=176';
     import { createLeutkirchMap } from './src/map/leutkirchMap.js?v=172';
     import { createMapEditor } from './src/editor/mapEditor.js?v=172';
 
@@ -2503,7 +2511,11 @@
       });
       document.getElementById('teleport-doener-btn').addEventListener('click', () => {
         const st = STATIONS.find((s) => s.id === 'doenerladen_soeder');
-        if (st) teleportVehicleTo(st.x, st.z, Math.PI, '🥙 Dönerladen Söder (Bachstraße)');
+        if (st) teleportVehicleTo(st.x, st.z, Math.PI, '🥙 Dönerladen Söder');
+      });
+      document.getElementById('teleport-autokino-btn').addEventListener('click', () => {
+        const st = STATIONS.find((s) => s.id === 'autokino');
+        if (st) teleportVehicleTo(st.x, st.z, Math.PI, '🎬 Autokino');
       });
       document.getElementById('station-banner').addEventListener('click', handleInteractTrigger);
       document.getElementById('modal-launch-btn').addEventListener('click', () => {
