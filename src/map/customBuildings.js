@@ -1106,6 +1106,419 @@ function buildGrundschuleObererGraben({ config, edgeMaterial }) {
 }
 
 /**
+ * Prozedurale Fassaden-Plakette „Amtsgericht“ für das Eckgebäude lod2_011.
+ */
+function createAmtsgerichtPlaqueTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#3A312A';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = '#C9B38D';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(4, 4, c.width - 8, c.height - 8);
+  ctx.fillStyle = '#F2E8D5';
+  ctx.font = '700 32px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Amtsgericht', c.width / 2, c.height / 2 + 1);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für `lod2_011` – Amtsgericht Leutkirch (Klinker-Neorenaissance):
+ * - Maße exakt passend zum realen LoD2-Grundriss: 26,0 m × 14,8 m, Traufe ~10,15 m, First ~14,2 m
+ * - Sandsteinsockel mit Kellerfenstern, rotes Klinker-EG mit 2 hellen Sandsteinbändern
+ * - Creme-gelbes Klinker-OG mit roten Backstein-Ecklisenen und Fensterverdachungen
+ * - Dunkles Schiefer-Walmdach mit Rundbogen-Gauben, Schornstein & 2 kleinen Firstspitzen
+ * - Eingangsgiebel an der Stirnseite (-X) mit Sandsteinportal & Doppelfenster darüber
+ * - „Amtsgericht“-Schild an der vorderen Ecke (-X / +Z) zur Straßenseite (+Z)
+ */
+function buildAmtsgerichtLod2011({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_011_AmtsgerichtLeutkirch';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const sandstoneBaseMat = matte('#BEB094');
+  const sandstoneTrimMat = matte('#E2D7BA');
+  const portalStoneMat = matte('#C7BCA6');
+  const brickRedMat = matte('#B0553C');
+  const brickRedDarkMat = matte('#9E4832');
+  const corniceRedMat = matte('#A85038');
+  const brickCreamMat = matte('#E4DBBF');
+  const roofSlateMat = matte('#2C333B');
+  const windowGlassMat = matte('#283746');
+  const dormerGlassMat = matte('#263442');
+  const windowFrameMat = matte('#F2F0EA');
+  const doorWoodMat = matte('#4B3224');
+  const lampGlowMat = matte('#FFE8B0', { emissive: '#FFCC66', emissiveIntensity: 0.65 });
+  const cellarDarkMat = matte('#22262B');
+
+  const W = 26.0;
+  const D = 14.8;
+  const halfW = W / 2;
+  const halfD = D / 2;
+
+  // 1. Sandsteinsockel (y: 0..1.55) + Sockelgesims (1.55..1.72)
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.28, 1.55, D + 0.28), sandstoneBaseMat);
+  plinth.position.y = 0.775;
+  g.add(plinth);
+
+  const plinthCap = new THREE.Mesh(new THREE.BoxGeometry(W + 0.42, 0.17, D + 0.42), sandstoneTrimMat);
+  plinthCap.position.y = 1.635;
+  g.add(plinthCap);
+
+  // 2. Rotes Klinker-Erdgeschoss (y: 1.72..5.45) mit 2 umlaufenden Sandsteinbändern
+  const egH = 5.45 - 1.72;
+  const egCore = new THREE.Mesh(new THREE.BoxGeometry(W, egH, D), brickRedMat);
+  egCore.position.y = 1.72 + egH / 2;
+  g.add(egCore);
+
+  [2.65, 4.35].forEach((by) => {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, 0.2, D + 0.14), sandstoneTrimMat);
+    band.position.y = by;
+    band.userData.noEdges = true;
+    g.add(band);
+  });
+
+  // 3. Geschossgesims (y: 5.45..5.85)
+  const beltRed = new THREE.Mesh(new THREE.BoxGeometry(W + 0.46, 0.22, D + 0.46), corniceRedMat);
+  beltRed.position.y = 5.56;
+  g.add(beltRed);
+
+  const beltCream = new THREE.Mesh(new THREE.BoxGeometry(W + 0.34, 0.18, D + 0.34), sandstoneTrimMat);
+  beltCream.position.y = 5.76;
+  g.add(beltCream);
+
+  // 4. Creme-gelbes Klinker-Obergeschoss (y: 5.85..9.65)
+  const ogH = 9.65 - 5.85;
+  const ogCore = new THREE.Mesh(new THREE.BoxGeometry(W, ogH, D), brickCreamMat);
+  ogCore.position.y = 5.85 + ogH / 2;
+  g.add(ogCore);
+
+  // Leichte Eck-Risalite (+0.24 m) an den beiden äußeren Feldern der Längsseiten (2+4+2 Rhythmus)
+  const risalitW = 6.2;
+  const risalitX = halfW - risalitW / 2;
+  [-risalitX, risalitX].forEach((rx) => {
+    const egRis = new THREE.Mesh(new THREE.BoxGeometry(risalitW, egH, D + 0.48), brickRedMat);
+    egRis.position.set(rx, 1.72 + egH / 2, 0);
+    g.add(egRis);
+
+    const ogRis = new THREE.Mesh(new THREE.BoxGeometry(risalitW, ogH, D + 0.48), brickCreamMat);
+    ogRis.position.set(rx, 5.85 + ogH / 2, 0);
+    g.add(ogRis);
+  });
+
+  // Rote Backstein-Ecklisenen & vertikale Gliederungs-Lisenen im Obergeschoss
+  const cornerPilasterOffsets = [
+    [-halfW - 0.06, -halfD - 0.24],
+    [halfW + 0.06, -halfD - 0.24],
+    [-halfW - 0.06, halfD + 0.24],
+    [halfW + 0.06, halfD + 0.24]
+  ];
+  cornerPilasterOffsets.forEach(([px, pz]) => {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.68, ogH + 0.02, 0.68), brickRedMat);
+    pil.position.set(px, 5.85 + ogH / 2, pz);
+    pil.userData.noEdges = true;
+    g.add(pil);
+  });
+
+  // Vertikale Pilaster zwischen Risalit und Mittelteil sowie an den Längsfeldern
+  [-6.8, -2.2, 2.2, 6.8].forEach((px) => {
+    [-1, 1].forEach((sz) => {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.56, ogH, 0.22), brickRedMat);
+      pil.position.set(px, 5.85 + ogH / 2, sz * (halfD + 0.08));
+      pil.userData.noEdges = true;
+      g.add(pil);
+    });
+  });
+
+  // Oberes rotes Abschlussband unter der Traufe
+  const ogTopBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.16, 0.34, D + 0.56), brickRedMat);
+  ogTopBand.position.y = 9.48;
+  ogTopBand.userData.noEdges = true;
+  g.add(ogTopBand);
+
+  // 5. Abgestuftes Traufgesims (y: 9.65..10.15)
+  const eaveLower = new THREE.Mesh(new THREE.BoxGeometry(W + 0.62, 0.24, D + 0.78), brickRedDarkMat);
+  eaveLower.position.y = 9.77;
+  g.add(eaveLower);
+
+  const eaveUpper = new THREE.Mesh(new THREE.BoxGeometry(W + 0.92, 0.26, D + 1.04), brickRedDarkMat);
+  eaveUpper.position.y = 10.02;
+  g.add(eaveUpper);
+
+  // 6. Dunkles Schiefer-Walmdach (y: 10.15..14.2, First x = -7.5..+7.5)
+  const eX = halfW + 0.5;   // 13.5 -> 27.0 m Traufe
+  const eZ = halfD + 0.5;   // 7.9  -> 15.8 m Traufe
+  const rX = 7.5;
+  const rY = 14.2;
+  const eY = 10.15;
+
+  const hipVerts = new Float32Array([
+    // Süd (+Z) Trapez
+    -eX, eY, eZ,   eX, eY, eZ,   rX, rY, 0,
+    -eX, eY, eZ,   rX, rY, 0,   -rX, rY, 0,
+    // Nord (-Z) Trapez
+     eX, eY, -eZ, -eX, eY, -eZ, -rX, rY, 0,
+     eX, eY, -eZ, -rX, rY, 0,    rX, rY, 0,
+    // West (-X) Walm-Dreieck
+    -eX, eY, -eZ, -eX, eY, eZ,  -rX, rY, 0,
+    // Ost (+X) Walm-Dreieck
+     eX, eY, eZ,   eX, eY, -eZ,  rX, rY, 0
+  ]);
+  const hipGeo = new THREE.BufferGeometry();
+  hipGeo.setAttribute('position', new THREE.BufferAttribute(hipVerts, 3));
+  hipGeo.computeVertexNormals();
+  const hipRoof = new THREE.Mesh(hipGeo, roofSlateMat);
+  g.add(hipRoof);
+
+  // Firstkappe
+  const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(rX * 2 + 0.16, 0.2, 0.28), matte('#1F252B'));
+  ridgeCap.position.y = rY + 0.06;
+  ridgeCap.userData.noEdges = true;
+  g.add(ridgeCap);
+
+  // 2 kleine Firstspitzen an den Walm-Ecken (x = ±7.5)
+  [-rX, rX].forEach((fx) => {
+    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.72, 6), matte('#22282E'));
+    finial.position.set(fx, rY + 0.36, 0);
+    finial.userData.noEdges = true;
+    g.add(finial);
+  });
+
+  // Dunkler Schornstein auf dem Dach bei x = +1.5
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.9, 0.95), matte('#252B31'));
+  chimney.position.set(1.5, 13.75, 1.4);
+  g.add(chimney);
+
+  // Hilfsfunktion: Rundbogen-Gaube
+  function addArchedDormer(x, y, z, rotY) {
+    const dg = new THREE.Group();
+    dg.position.set(x, y, z);
+    dg.rotation.y = rotY;
+
+    // Dunkle Schiefer-Tonnenhaube
+    const hood = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.76, 0.76, 1.65, 12, 1, false, 0, Math.PI),
+      roofSlateMat
+    );
+    hood.rotation.z = Math.PI / 2;
+    hood.rotation.y = Math.PI / 2;
+    hood.position.set(0, 0, -0.55);
+    dg.add(hood);
+
+    // Weißer Rundbogen-Rahmen
+    const frame = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.68, 0.14, 12, 1, false, 0, Math.PI),
+      windowFrameMat
+    );
+    frame.rotation.z = Math.PI / 2;
+    frame.rotation.y = Math.PI / 2;
+    frame.position.set(0, 0, 0.25);
+    frame.userData.noEdges = true;
+    dg.add(frame);
+
+    // Dunkles Glas im Bogen
+    const glass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.54, 0.54, 0.16, 12, 1, false, 0, Math.PI),
+      dormerGlassMat
+    );
+    glass.rotation.z = Math.PI / 2;
+    glass.rotation.y = Math.PI / 2;
+    glass.position.set(0, 0, 0.26);
+    glass.userData.noEdges = true;
+    dg.add(glass);
+
+    // Mittel-Sprosse
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.52, 0.08), windowFrameMat);
+    mullion.position.set(0, 0.26, 0.34);
+    mullion.userData.noEdges = true;
+    dg.add(mullion);
+
+    g.add(dg);
+  }
+
+  // 3 Rundbogen-Gauben je Längsseite (+Z / -Z)
+  [-5.2, 0, 5.2].forEach((dx) => {
+    addArchedDormer(dx, 11.45, 5.1, 0);
+    addArchedDormer(dx, 11.45, -5.1, Math.PI);
+  });
+  // 2 Rundbogen-Gauben je Schmalseite (-X / +X)
+  [-2.4, 2.4].forEach((dz) => {
+    addArchedDormer(-10.85, 11.45, dz, -Math.PI / 2);
+    addArchedDormer(10.85, 11.45, dz, Math.PI / 2);
+  });
+
+  // Hilfsfunktion: Fenster mit weißem Kreuzrahmen und Klinker-Verdachung
+  function addWindow(x, y, z, rotY, isUpper = false, width = 1.26, height = 2.05) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+
+    // Rote Klinker-Rahmung im OG (im EG Sandstein-Sturz)
+    const surroundMat = isUpper ? brickRedMat : sandstoneTrimMat;
+    const surround = new THREE.Mesh(new THREE.BoxGeometry(width + 0.34, height + 0.26, 0.14), surroundMat);
+    surround.position.z = 0.04;
+    surround.userData.noEdges = true;
+    wg.add(surround);
+
+    // Fensterverdachung (kleine rote Klinker-Gesimsleiste oben)
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(width + 0.56, 0.22, 0.24), isUpper ? brickRedDarkMat : brickRedMat);
+    lintel.position.set(0, height / 2 + 0.2, 0.09);
+    lintel.userData.noEdges = true;
+    wg.add(lintel);
+
+    // Fensterbank
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(width + 0.42, 0.14, 0.26), sandstoneTrimMat);
+    sill.position.set(0, -height / 2 - 0.1, 0.1);
+    sill.userData.noEdges = true;
+    wg.add(sill);
+
+    // Weißer Außenrahmen
+    const outerFrame = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.16), windowFrameMat);
+    outerFrame.position.z = 0.07;
+    outerFrame.userData.noEdges = true;
+    wg.add(outerFrame);
+
+    // Dunkles Fensterglas
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(width - 0.18, height - 0.2, 0.17), windowGlassMat);
+    glass.position.z = 0.08;
+    glass.userData.noEdges = true;
+    wg.add(glass);
+
+    // Kreuzsprossen
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, height - 0.14, 0.19), windowFrameMat);
+    vBar.position.z = 0.085;
+    vBar.userData.noEdges = true;
+    wg.add(vBar);
+
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(width - 0.14, 0.08, 0.19), windowFrameMat);
+    hBar.position.set(0, height * 0.18, 0.085);
+    hBar.userData.noEdges = true;
+    wg.add(hBar);
+
+    g.add(wg);
+  }
+
+  // Hilfsfunktion: Kellerfenster im Sandsteinsockel
+  function addCellarWindow(x, z, rotY) {
+    const cw = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.62, 0.16), cellarDarkMat);
+    cw.position.set(x, 0.85, z);
+    cw.rotation.y = rotY;
+    cw.userData.noEdges = true;
+    g.add(cw);
+  }
+
+  // Längsseiten (+Z Straßenseite & -Z Rückseite): 8 Achsen im 2 + 4 + 2 Rhythmus
+  const longX = [-10.9, -8.5, -4.6, -1.6, 1.6, 4.6, 8.5, 10.9];
+  longX.forEach((wx, idx) => {
+    const isOuter = idx < 2 || idx >= 6;
+    const zFace = halfD + (isOuter ? 0.24 : 0);
+    // +Z
+    addWindow(wx, 3.65, zFace, 0, false);
+    addWindow(wx, 7.65, zFace, 0, true);
+    addCellarWindow(wx, halfD + 0.12, 0);
+    // -Z
+    addWindow(wx, 3.65, -zFace, Math.PI, false);
+    addWindow(wx, 7.65, -zFace, Math.PI, true);
+    addCellarWindow(wx, -halfD - 0.12, Math.PI);
+  });
+
+  // Schmalseite -X (Eingangsseite wie links auf Foto 1): 3 Achsen, Mitte = Portal + Doppelfenster
+  const shortZ = [-4.6, 4.6];
+  shortZ.forEach((wz) => {
+    addWindow(-halfW, 3.65, wz, -Math.PI / 2, false);
+    addWindow(-halfW, 7.65, wz, -Math.PI / 2, true);
+    addCellarWindow(-halfW - 0.12, wz, -Math.PI / 2);
+
+    addWindow(halfW, 3.65, wz, Math.PI / 2, false);
+    addWindow(halfW, 7.65, wz, Math.PI / 2, true);
+    addCellarWindow(halfW + 0.12, wz, Math.PI / 2);
+  });
+  // Mittlere Achse an +X (Rück-Schmalseite)
+  addWindow(halfW, 3.65, 0, Math.PI / 2, false);
+  addWindow(halfW, 7.65, 0, Math.PI / 2, true);
+  addCellarWindow(halfW + 0.12, 0, Math.PI / 2);
+
+  // Eingangsportal an der Stirnseite -X (z = 0)
+  const portal = new THREE.Group();
+  portal.position.set(-halfW, 0, 0);
+  portal.rotation.y = -Math.PI / 2;
+
+  // 2 niedrige Steinstufen
+  const step1 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.24, 1.05), portalStoneMat);
+  step1.position.set(0, 0.12, 0.52);
+  portal.add(step1);
+  const step2 = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.24, 0.72), portalStoneMat);
+  step2.position.set(0, 0.36, 0.36);
+  portal.add(step2);
+
+  // Heller Sandstein-Portalrahmen
+  const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.55, 4.25, 0.55), portalStoneMat);
+  pLeft.position.set(-1.15, 2.52, 0.24);
+  portal.add(pLeft);
+  const pRight = new THREE.Mesh(new THREE.BoxGeometry(0.55, 4.25, 0.55), portalStoneMat);
+  pRight.position.set(1.15, 2.52, 0.24);
+  portal.add(pRight);
+  const pTop = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.65, 0.64), portalStoneMat);
+  pTop.position.set(0, 4.6, 0.28);
+  portal.add(pTop);
+
+  // Dunkelbraune Holztür
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.75, 3.65, 0.16), doorWoodMat);
+  door.position.set(0, 2.3, 0.08);
+  door.userData.noEdges = true;
+  portal.add(door);
+
+  // Warme Außenleuchte über der Tür
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), lampGlowMat);
+  lamp.position.set(0, 4.02, 0.36);
+  lamp.userData.noEdges = true;
+  portal.add(lamp);
+
+  g.add(portal);
+
+  // Gekoppeltes Doppelfenster über dem Eingangsportal im Obergeschoss (-X, z = 0)
+  addWindow(-halfW, 7.65, -0.78, -Math.PI / 2, true, 0.92, 2.05);
+  addWindow(-halfW, 7.65, 0.78, -Math.PI / 2, true, 0.92, 2.05);
+
+  // Dezente „Amtsgericht“-Plakette an der vorderen Ecke (-X / +Z) auf der Straßenseite (+Z)
+  const plaqueTex = createAmtsgerichtPlaqueTexture();
+  const plaque = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.3, 0.58),
+    new THREE.MeshBasicMaterial({ map: plaqueTex })
+  );
+  plaque.position.set(-11.2, 4.7, halfD + 0.36);
+  plaque.userData.noEdges = true;
+  g.add(plaque);
+
+  // Schatten & dezente EdgesGeometry-Architekturkanten
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -1136,5 +1549,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 18,
     build: buildGrundschuleObererGraben
+  },
+  lod2_011: {
+    name: 'Amtsgericht Leutkirch',
+    x: -127.7,
+    z: -78.3,
+    rotYDeg: 30,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 18,
+    build: buildAmtsgerichtLod2011
   }
 };

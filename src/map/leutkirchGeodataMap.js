@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=130';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=172';
+import { buildLod2Buildings } from './lod2Loader.js?v=177';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=177';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -274,6 +274,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 16.0,
       colD: 26.0,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_010.build
+    },
+    {
+      id: 'lod2_011',
+      name: 'Amtsgericht Leutkirch (lod2_011)',
+      x: -127.7,
+      z: -78.3,
+      rotYDeg: 30,
+      colW: 26.0,
+      colD: 14.8,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_011.build
     }
   ];
 

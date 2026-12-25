@@ -135,9 +135,11 @@ export function buildLod2Buildings({ config, getTerrainHeight, addBoxCollider })
   const buildings = [];
   const footprints = []; // Für Baum-Freihalteprüfung
 
+  const REPLACED_LOD2_IDS = new Set(['lod2_011']);
   const items = GEODATA_BUILDINGS.items;
   for (let i = 0; i < items.length; i++) {
     const [id, name, x, preY, z, cat, isFlat, wallOff, wallCnt, roofOff, roofCnt, safeCols] = items[i];
+    if (REPLACED_LOD2_IDS.has(id)) continue;
     const bGroup = new THREE.Group();
     const groundY = typeof getTerrainHeight === 'function' ? getTerrainHeight(x, z) : preY;
     bGroup.position.set(x, groundY, z);
