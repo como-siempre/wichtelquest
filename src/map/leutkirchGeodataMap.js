@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=130';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=177';
+import { buildLod2Buildings } from './lod2Loader.js?v=179';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=178';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=179';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -295,6 +295,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colD: 14.0,
       maxColliderHeight: 14.0,
       build: CUSTOM_BUILDING_OVERRIDES.polizeirevier.build
+    },
+    {
+      id: 'lod2_288',
+      name: 'Stadtvilla 1908 (Bahnhofstraße 5)',
+      x: -137.0,
+      z: -143.8,
+      rotYDeg: 17.3,
+      colW: 14.6,
+      colD: 9.6,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_288.build
     }
   ];
 

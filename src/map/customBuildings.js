@@ -2005,6 +2005,674 @@ function buildPolizeirevierLeutkirch({ config, edgeMaterial }) {
 }
 
 /**
+ * Prozedurale Fassaden-Schriftzug-Textur „Stadtvilla 1908“ für die Ostwand von lod2_288.
+ */
+function createStadtvilla1908SignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 220;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#E6D5A1';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#4A463E';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'italic 700 84px Georgia, "Times New Roman", serif';
+  ctx.fillText('Stadtvilla', c.width / 2, 86);
+  ctx.font = 'italic 700 58px Georgia, "Times New Roman", serif';
+  ctx.fillText('1908', c.width / 2, 162);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Ovales graues Hausnummern-Medaillon „5“ über dem Eingangs-Vordach von lod2_288.
+ */
+function createStadtvillaHouseNumberTexture() {
+  const c = document.createElement('canvas');
+  c.width = 160;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = '#9C9E99';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.ellipse(80, 64, 62, 46, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#F2EFE6';
+  ctx.beginPath();
+  ctx.ellipse(80, 64, 52, 36, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#2B3036';
+  ctx.font = '800 44px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('5', 80, 67);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Zwei kleine Firmenschilder links neben der Haustür (Bahnhofstraße 5).
+ */
+function createStadtvillaPlaquesTexture() {
+  const c = document.createElement('canvas');
+  c.width = 192;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // Oberes silbergraues Schild (Eugen Schmid / Armin Schmid)
+  ctx.fillStyle = '#D7DCE0';
+  ctx.fillRect(16, 14, 160, 102);
+  ctx.strokeStyle = '#6B7278';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(16, 14, 160, 102);
+  ctx.fillStyle = '#1E40AF';
+  ctx.fillRect(58, 30, 76, 14);
+  ctx.fillStyle = '#1F2937';
+  ctx.font = '700 17px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Eugen Schmid', 96, 68);
+  ctx.fillText('Armin Schmid', 96, 94);
+
+  // Unteres dunkleres Messingschild (brain at work)
+  ctx.fillStyle = '#9D937E';
+  ctx.fillRect(16, 138, 160, 102);
+  ctx.strokeStyle = '#5C5547';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(16, 138, 160, 102);
+  ctx.fillStyle = '#2B2620';
+  ctx.font = '700 20px Inter, system-ui, sans-serif';
+  ctx.fillText('brain at work', 96, 184);
+  ctx.font = '500 13px Inter, system-ui, sans-serif';
+  ctx.fillText('internetagentur', 96, 208);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_288“ (Stadtvilla 1908, Bahnhofstraße 5):
+ * - Referenzen: Google Street View (Sept. 2023) + LoD2-Abmessungen (~14.55 x 9.68 m, Traufe 8.2 m, First 13.95 m)
+ * - Lokales -Z = Nord / Bahnhofstraße, +X = Ost / Eingangsflügel, -X = West / 2-geschossiger Erker
+ * - Warmblassgelbe Putzfassade auf hohem grauem Betonsockel mit 4 vergitterten Kellerfenstern
+ * - Westlicher 2-geschossiger Vorbau mit breiten 3-teiligen Fenstern, EG-Brüstungsfeldern & OG-Balustraden-Relief
+ * - Markanter straßenseitiger Zwerchgiebel mit 2 DG-Fenstern (Rollladenkästen) & Spitzbodenfenster
+ * - Zurückgesetzter NO-Eingangsflügel mit 2 Granitstufen, brauner Kassettentür, Glas-Vordach, Medaillon „5“,
+ *   6er-Briefkastenanlage, Verkehrsspiegel, Firmenschildern & „Stadtvilla 1908“-Schriftzug an der Ostwand
+ */
+function buildStadtvilla1908Lod2288({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_288_Stadtvilla1908';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plasterMat = matte('#E6D5A1');
+  const plinthMat = matte('#9C9E99');
+  const trimMat = matte('#A9ABA5');
+  const trimLightMat = matte('#C2C3BC');
+  const roofMat = matte('#BC6045');
+  const roofDarkTrimMat = matte('#4A443F');
+  const windowFrameMat = matte('#F5F4F0');
+  const windowGlassMat = matte('#3B4B5C');
+  const shutterBoxMat = matte('#8E918B');
+  const cellarDarkMat = matte('#252A30');
+  const doorWoodMat = matte('#5A3825');
+  const sideDoorMat = matte('#D4D1C8');
+  const graniteMat = matte('#7B7E82');
+  const metalDarkMat = matte('#33383E');
+  const mailboxMat = matte('#3E3934');
+  const lampGlowMat = matte('#F5E6B8', { emissive: '#E5B869', emissiveIntensity: 0.35 });
+  const canopyGlassMat = new THREE.MeshStandardMaterial({
+    color: '#9FB5C4',
+    roughness: 0.35,
+    metalness: 0.15,
+    transparent: true,
+    opacity: 0.65
+  });
+
+  // -------------------------------------------------------------------------
+  // 1. HAUPTBAU (X: -6.2 .. +6.0 => W=12.2, cx=-0.1 | Z: -4.6 .. +4.3 => D=8.9, cz=-0.15)
+  // -------------------------------------------------------------------------
+  const mainW = 12.2;
+  const mainD = 8.9;
+  const mainCX = -0.1;
+  const mainCZ = -0.15;
+  const plinthH = 1.55;
+  const eaveY = 8.2;
+  const ridgeY = 13.95;
+  const mainRoofH = ridgeY - eaveY;
+  const northFaceZ = -4.6;
+  const southFaceZ = 4.3;
+
+  // Tiefere Fundament-Schürze gegen Hangspalten
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(mainW + 0.12, 1.6, mainD + 0.12), plinthMat);
+  skirt.position.set(mainCX, -0.8, mainCZ);
+  g.add(skirt);
+
+  // Grauer Putzsockel
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(mainW + 0.14, plinthH, mainD + 0.14), plinthMat);
+  plinth.position.set(mainCX, plinthH / 2, mainCZ);
+  g.add(plinth);
+
+  // Sockel-Abschlussgesims
+  const plinthCap = new THREE.Mesh(new THREE.BoxGeometry(mainW + 0.24, 0.12, mainD + 0.24), trimMat);
+  plinthCap.position.set(mainCX, plinthH + 0.04, mainCZ);
+  g.add(plinthCap);
+
+  // Hauptkörper (blassgelber Putz, y: 1.55 .. 8.2)
+  const wallH = eaveY - plinthH;
+  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(mainW, wallH, mainD), plasterMat);
+  mainBody.position.set(mainCX, plinthH + wallH / 2, mainCZ);
+  g.add(mainBody);
+
+  // Traufgesimsband
+  const eaveBand = new THREE.Mesh(new THREE.BoxGeometry(mainW + 0.28, 0.22, mainD + 0.28), trimMat);
+  eaveBand.position.set(mainCX, eaveY - 0.1, mainCZ);
+  g.add(eaveBand);
+
+  // -------------------------------------------------------------------------
+  // 2. STEILES HAUPT-SATTELDACH (First entlang X, Terrakotta #BC6045)
+  // -------------------------------------------------------------------------
+  const roofOverhangX = 0.35;
+  const roofOverhangZ = 0.42;
+  const mainRoofShape = new THREE.Shape();
+  mainRoofShape.moveTo(-(mainD / 2 + roofOverhangZ), 0);
+  mainRoofShape.lineTo(0, mainRoofH);
+  mainRoofShape.lineTo(mainD / 2 + roofOverhangZ, 0);
+  mainRoofShape.closePath();
+
+  const mainRoofGeo = new THREE.ExtrudeGeometry(mainRoofShape, {
+    depth: mainW + roofOverhangX * 2,
+    bevelEnabled: false
+  });
+  mainRoofGeo.translate(0, 0, -(mainW + roofOverhangX * 2) / 2);
+  mainRoofGeo.rotateY(Math.PI / 2);
+  mainRoofGeo.computeVertexNormals();
+  const mainRoof = new THREE.Mesh(mainRoofGeo, roofMat);
+  mainRoof.position.set(mainCX, eaveY - 0.08, mainCZ);
+  g.add(mainRoof);
+
+  // Gelbe Giebeldreiecke links (-X) und rechts (+X) bündig unter dem Hauptdach
+  const gableTriShape = new THREE.Shape();
+  gableTriShape.moveTo(-mainD / 2, 0);
+  gableTriShape.lineTo(0, mainRoofH - 0.12);
+  gableTriShape.lineTo(mainD / 2, 0);
+  gableTriShape.closePath();
+  const gableTriGeo = new THREE.ExtrudeGeometry(gableTriShape, { depth: mainW - 0.04, bevelEnabled: false });
+  gableTriGeo.translate(0, 0, -(mainW - 0.04) / 2);
+  gableTriGeo.rotateY(Math.PI / 2);
+  gableTriGeo.computeVertexNormals();
+  const gableTri = new THREE.Mesh(gableTriGeo, plasterMat);
+  gableTri.position.set(mainCX, eaveY, mainCZ);
+  g.add(gableTri);
+
+  // Dunkle Regenrinne & Schneefang an der Straßen-Traufe (-Z)
+  const gutterN = new THREE.Mesh(new THREE.BoxGeometry(mainW + roofOverhangX * 2, 0.14, 0.16), roofDarkTrimMat);
+  gutterN.position.set(mainCX, eaveY - 0.1, northFaceZ - roofOverhangZ);
+  gutterN.userData.noEdges = true;
+  g.add(gutterN);
+
+  // -------------------------------------------------------------------------
+  // 3. STRASSEN-ZWERCHGIEBEL (X: -1.7 .. +5.3 => W=7.0, cx=1.8, bündig bei Z=-4.6)
+  // -------------------------------------------------------------------------
+  const zgW = 7.0;
+  const zgCX = 1.8;
+  const zgPeakY = 13.7;
+  const zgWallH = zgPeakY - eaveY;
+  const zgDepth = 4.65;
+
+  const zgShape = new THREE.Shape();
+  zgShape.moveTo(-zgW / 2, 0);
+  zgShape.lineTo(zgW / 2, 0);
+  zgShape.lineTo(zgW / 2, 2.35);
+  zgShape.lineTo(0, zgWallH);
+  zgShape.lineTo(-zgW / 2, 2.35);
+  zgShape.closePath();
+
+  const zgGeo = new THREE.ExtrudeGeometry(zgShape, { depth: zgDepth, bevelEnabled: false });
+  zgGeo.computeVertexNormals();
+  const zgBody = new THREE.Mesh(zgGeo, plasterMat);
+  zgBody.position.set(zgCX, eaveY, northFaceZ);
+  g.add(zgBody);
+
+  // Quer einschneidendes Terrakotta-Satteldach auf dem Zwerchgiebel
+  const zgRoofOver = 0.32;
+  const zgHalfW = zgW / 2 + zgRoofOver;
+  const zgRoofSlopeTop = zgWallH + 0.18;
+  const zgRoofEave = 2.22;
+  const zgRoofThick = 0.24;
+  const zgRoofDepth = zgDepth + 0.55;
+
+  const zgRoofShape = new THREE.Shape();
+  zgRoofShape.moveTo(-zgHalfW, zgRoofEave);
+  zgRoofShape.lineTo(0, zgRoofSlopeTop);
+  zgRoofShape.lineTo(zgHalfW, zgRoofEave);
+  zgRoofShape.lineTo(zgHalfW, zgRoofEave - zgRoofThick);
+  zgRoofShape.lineTo(0, zgRoofSlopeTop - zgRoofThick);
+  zgRoofShape.lineTo(-zgHalfW, zgRoofEave - zgRoofThick);
+  zgRoofShape.closePath();
+
+  const zgRoofGeo = new THREE.ExtrudeGeometry(zgRoofShape, { depth: zgRoofDepth, bevelEnabled: false });
+  zgRoofGeo.computeVertexNormals();
+  const zgRoof = new THREE.Mesh(zgRoofGeo, roofMat);
+  zgRoof.position.set(zgCX, eaveY, northFaceZ - 0.26);
+  g.add(zgRoof);
+
+  // -------------------------------------------------------------------------
+  // 4. WESTLICHER 2-GESCHOSSIGER VORBAU / ERKER (X: -6.35 .. -2.55, Z: -5.05 .. +0.35)
+  // -------------------------------------------------------------------------
+  const bayW = 3.8;
+  const bayD = 5.4;
+  const bayCX = -4.45;
+  const bayCZ = -2.35;
+
+  const baySkirt = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.1, 1.6, bayD + 0.1), plinthMat);
+  baySkirt.position.set(bayCX, -0.8, bayCZ);
+  g.add(baySkirt);
+
+  const bayPlinth = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.12, plinthH, bayD + 0.12), plinthMat);
+  bayPlinth.position.set(bayCX, plinthH / 2, bayCZ);
+  g.add(bayPlinth);
+
+  const bayPlinthCap = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.22, 0.12, bayD + 0.22), trimMat);
+  bayPlinthCap.position.set(bayCX, plinthH + 0.04, bayCZ);
+  g.add(bayPlinthCap);
+
+  const bayBody = new THREE.Mesh(new THREE.BoxGeometry(bayW, wallH, bayD), plasterMat);
+  bayBody.position.set(bayCX, plinthH + wallH / 2, bayCZ);
+  g.add(bayBody);
+
+  // Gesims & kleiner abgeschrägter Dachabschluss auf dem Erker
+  const bayCornice = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.36, 0.24, bayD + 0.36), roofDarkTrimMat);
+  bayCornice.position.set(bayCX, eaveY - 0.08, bayCZ);
+  g.add(bayCornice);
+
+  const bayCap = new THREE.Mesh(new THREE.BoxGeometry(bayW + 0.26, 0.52, bayD + 0.26), roofMat);
+  bayCap.position.set(bayCX, eaveY + 0.28, bayCZ);
+  g.add(bayCap);
+
+  // -------------------------------------------------------------------------
+  // 5. NORDOST-EINGANGSFLÜGEL (X: +5.9 .. +8.2 => W=2.3, cx=7.05 | Z: -3.9 .. +2.2 => D=6.1, cz=-0.85)
+  // -------------------------------------------------------------------------
+  const ewW = 2.3;
+  const ewD = 6.1;
+  const ewCX = 7.05;
+  const ewCZ = -0.85;
+  const ewH = 8.8;
+  const ewFrontZ = -3.9;
+  const ewEastX = 8.2;
+
+  const ewSkirt = new THREE.Mesh(new THREE.BoxGeometry(ewW + 0.08, 1.6, ewD + 0.08), plinthMat);
+  ewSkirt.position.set(ewCX, -0.8, ewCZ);
+  g.add(ewSkirt);
+
+  const ewPlinth = new THREE.Mesh(new THREE.BoxGeometry(ewW + 0.1, plinthH, ewD + 0.1), plinthMat);
+  ewPlinth.position.set(ewCX, plinthH / 2, ewCZ);
+  g.add(ewPlinth);
+
+  const ewBody = new THREE.Mesh(new THREE.BoxGeometry(ewW, ewH - plinthH, ewD), plasterMat);
+  ewBody.position.set(ewCX, plinthH + (ewH - plinthH) / 2, ewCZ);
+  g.add(ewBody);
+
+  const ewCornice = new THREE.Mesh(new THREE.BoxGeometry(ewW + 0.24, 0.22, ewD + 0.24), trimMat);
+  ewCornice.position.set(ewCX, ewH - 0.1, ewCZ);
+  g.add(ewCornice);
+
+  // Dachabschluss des Eingangsflügels (geneigt bis y ≈ 11.2)
+  const ewRoofGeo = new THREE.ConeGeometry(Math.max(ewW, ewD) * 0.62, 2.4, 4);
+  ewRoofGeo.rotateY(Math.PI / 4);
+  ewRoofGeo.scale(0.65, 1.0, 1.18);
+  const ewRoof = new THREE.Mesh(ewRoofGeo, roofMat);
+  ewRoof.position.set(ewCX, ewH + 1.18, ewCZ);
+  g.add(ewRoof);
+
+  // -------------------------------------------------------------------------
+  // 6. HILFSFUNKTIONEN FÜR FENSTER, BALUSTRADEN & KELLERFENSTER
+  // -------------------------------------------------------------------------
+  function addWindow(x, y, z, rotY, w, h, { panes = 2, hasRollerBox = false } = {}) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+
+    // Graues Steingewände
+    const surround = new THREE.Mesh(new THREE.BoxGeometry(w + 0.26, h + 0.22, 0.08), trimMat);
+    surround.position.z = 0.02;
+    surround.userData.noEdges = true;
+    wg.add(surround);
+
+    // Sohlbank
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.34, 0.12, 0.14), trimMat);
+    sill.position.set(0, -h / 2 - 0.08, 0.05);
+    sill.userData.noEdges = true;
+    wg.add(sill);
+
+    // Weißer Rahmen
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), windowFrameMat);
+    frame.position.z = 0.04;
+    frame.userData.noEdges = true;
+    wg.add(frame);
+
+    // Glasfläche
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, h - 0.14, 0.11), windowGlassMat);
+    glass.position.z = 0.045;
+    glass.userData.noEdges = true;
+    wg.add(glass);
+
+    // Sprossen / Unterteilungen
+    const barZ = 0.095;
+    if (panes === 2) {
+      const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.07, h - 0.12, 0.03), windowFrameMat);
+      vBar.position.z = barZ;
+      vBar.userData.noEdges = true;
+      wg.add(vBar);
+    } else if (panes === 3) {
+      [-w / 6, w / 6].forEach((bx) => {
+        const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.07, h - 0.12, 0.03), windowFrameMat);
+        vBar.position.set(bx, 0, barZ);
+        vBar.userData.noEdges = true;
+        wg.add(vBar);
+      });
+    }
+    if (h >= 1.3) {
+      const hBar = new THREE.Mesh(new THREE.BoxGeometry(w - 0.12, 0.07, 0.03), windowFrameMat);
+      hBar.position.set(0, h * 0.2, barZ);
+      hBar.userData.noEdges = true;
+      wg.add(hBar);
+    }
+
+    if (hasRollerBox) {
+      const rBox = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.2, 0.14), shutterBoxMat);
+      rBox.position.set(0, h / 2 - 0.05, 0.06);
+      rBox.userData.noEdges = true;
+      wg.add(rBox);
+    }
+
+    g.add(wg);
+  }
+
+  function addCellarWindow(x, z, rotY, w = 0.92, h = 0.56) {
+    const cg = new THREE.Group();
+    cg.position.set(x, 0.88, z);
+    cg.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, h + 0.12, 0.08), trimLightMat);
+    frame.position.z = 0.04;
+    frame.userData.noEdges = true;
+    cg.add(frame);
+    const hole = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), cellarDarkMat);
+    hole.position.z = 0.05;
+    hole.userData.noEdges = true;
+    cg.add(hole);
+    // Dezentes Gitter
+    for (let i = -2; i <= 2; i++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.03, h, 0.03), metalDarkMat);
+      bar.position.set((i * w) / 6, 0, 0.105);
+      bar.userData.noEdges = true;
+      cg.add(bar);
+    }
+    g.add(cg);
+  }
+
+  function addBayParapetRelief(x, z, rotY, w, isUpper) {
+    const rg = new THREE.Group();
+    rg.position.set(x, isUpper ? 5.18 : 2.1, z);
+    rg.rotation.y = rotY;
+
+    if (isUpper) {
+      // Balustraden-Relief mit 6 kleinen Säulchen
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.12, 0.14), trimMat);
+      topRail.position.y = 0.42;
+      topRail.userData.noEdges = true;
+      rg.add(topRail);
+      const botRail = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.12, 0.14), trimMat);
+      botRail.position.y = -0.35;
+      botRail.userData.noEdges = true;
+      rg.add(botRail);
+      const count = 6;
+      for (let i = 0; i < count; i++) {
+        const bx = -w / 2 + (w / (count - 1)) * i;
+        const bal = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 0.1), trimLightMat);
+        bal.position.set(bx, 0.03, 0.03);
+        bal.userData.noEdges = true;
+        rg.add(bal);
+      }
+    } else {
+      // Vertiefte graue Wandfelder im EG
+      const panelL = new THREE.Mesh(new THREE.BoxGeometry(w * 0.44, 0.76, 0.08), trimMat);
+      panelL.position.set(-w * 0.25, 0.02, 0.03);
+      panelL.userData.noEdges = true;
+      rg.add(panelL);
+      const panelR = new THREE.Mesh(new THREE.BoxGeometry(w * 0.44, 0.76, 0.08), trimMat);
+      panelR.position.set(w * 0.25, 0.02, 0.03);
+      panelR.userData.noEdges = true;
+      rg.add(panelR);
+    }
+    g.add(rg);
+  }
+
+  // -------------------------------------------------------------------------
+  // 7. FENSTERANORDNUNG (NORD / BAHNHOFSTRASSE = -Z)
+  // -------------------------------------------------------------------------
+  // 3 zentrale Fensterachsen in EG & 1. OG + 3 Kellerfenster im Sockel
+  const frontCols = [-0.65, 1.85, 4.35];
+  frontCols.forEach((fx) => {
+    addWindow(fx, 3.35, northFaceZ, Math.PI, 1.25, 1.85, { panes: 2 });
+    addWindow(fx, 6.45, northFaceZ, Math.PI, 1.25, 1.8, { panes: 2 });
+    addCellarWindow(fx, northFaceZ - 0.06, Math.PI);
+  });
+
+  // Zwerchgiebel: 2 DG-Fenster mit Rollladenkästen + 1 kleines Spitzbodenfenster
+  addWindow(0.65, 9.85, northFaceZ, Math.PI, 1.18, 1.48, { panes: 2, hasRollerBox: true });
+  addWindow(3.05, 9.85, northFaceZ, Math.PI, 1.18, 1.48, { panes: 2, hasRollerBox: true });
+  addWindow(1.85, 12.15, northFaceZ, Math.PI, 0.72, 0.86, { panes: 1 });
+
+  // Westlicher Vorbau (-X, Nord- & Westseite)
+  const bayNorthZ = bayCZ - bayD / 2;
+  const bayWestX = bayCX - bayW / 2;
+  // Nordseite (-Z) des Erkers
+  addWindow(bayCX, 3.45, bayNorthZ, Math.PI, 2.35, 1.78, { panes: 3 });
+  addWindow(bayCX, 6.48, bayNorthZ, Math.PI, 2.35, 1.7, { panes: 3 });
+  addBayParapetRelief(bayCX, bayNorthZ - 0.02, Math.PI, 2.3, false);
+  addBayParapetRelief(bayCX, bayNorthZ - 0.02, Math.PI, 2.3, true);
+  addCellarWindow(bayCX, bayNorthZ - 0.06, Math.PI, 1.05, 0.56);
+
+  // Westseite (-X) des Erkers
+  addWindow(bayWestX, 3.45, bayCZ - 0.35, -Math.PI / 2, 2.55, 1.78, { panes: 3 });
+  addWindow(bayWestX, 6.48, bayCZ - 0.35, -Math.PI / 2, 2.55, 1.7, { panes: 3 });
+  addBayParapetRelief(bayWestX - 0.02, bayCZ - 0.35, -Math.PI / 2, 2.5, false);
+  addBayParapetRelief(bayWestX - 0.02, bayCZ - 0.35, -Math.PI / 2, 2.5, true);
+
+  // Dezente Rückseiten-Fenster (+Z) für vollständige Rundum-Ansicht
+  [-3.8, -0.65, 1.85, 4.35].forEach((bx) => {
+    addWindow(bx, 3.35, southFaceZ, 0, 1.2, 1.75, { panes: 2 });
+    addWindow(bx, 6.45, southFaceZ, 0, 1.2, 1.7, { panes: 2 });
+  });
+
+  // -------------------------------------------------------------------------
+  // 8. EINGANGSBEREICH, STUFEN, VORDACH, BRIEFKÄSTEN, „5“ & „Stadtvilla 1908“
+  // -------------------------------------------------------------------------
+  // 2 graue Granitstufen vor der Haustür (X=7.05, Z=-3.9)
+  const step1 = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.24, 0.92), graniteMat);
+  step1.position.set(ewCX, 0.12, ewFrontZ - 0.48);
+  g.add(step1);
+  const step2 = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.28, 0.54), graniteMat);
+  step2.position.set(ewCX, 0.38, ewFrontZ - 0.27);
+  g.add(step2);
+
+  // Dunkles Geländer rechts an den Stufen
+  const railPost = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 6), metalDarkMat);
+  railPost.position.set(ewCX - 0.8, 0.62, ewFrontZ - 0.86);
+  railPost.userData.noEdges = true;
+  g.add(railPost);
+  const railBar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.92), metalDarkMat);
+  railBar.position.set(ewCX - 0.8, 1.15, ewFrontZ - 0.45);
+  railBar.rotation.x = 0.35;
+  railBar.userData.noEdges = true;
+  g.add(railBar);
+
+  // Dunkelbraune Kassettentür mit Oberlicht
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.22, 2.55, 0.12), trimMat);
+  doorFrame.position.set(ewCX, 1.82, ewFrontZ - 0.02);
+  doorFrame.userData.noEdges = true;
+  g.add(doorFrame);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.06, 2.4, 0.14), doorWoodMat);
+  door.position.set(ewCX, 1.76, ewFrontZ - 0.04);
+  door.userData.noEdges = true;
+  g.add(door);
+  const transom = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.46, 0.16), windowGlassMat);
+  transom.position.set(ewCX, 2.66, ewFrontZ - 0.05);
+  transom.userData.noEdges = true;
+  g.add(transom);
+
+  // Auskragendes dunkles Metall-/Glas-Vordach über dem Eingang
+  const canopyFrame = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.08, 1.12), metalDarkMat);
+  canopyFrame.position.set(ewCX, 3.35, ewFrontZ - 0.56);
+  canopyFrame.rotation.x = 0.12;
+  canopyFrame.userData.noEdges = true;
+  g.add(canopyFrame);
+  const canopyGlass = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.04, 0.98), canopyGlassMat);
+  canopyGlass.position.set(ewCX, 3.37, ewFrontZ - 0.56);
+  canopyGlass.rotation.x = 0.12;
+  canopyGlass.userData.noEdges = true;
+  g.add(canopyGlass);
+
+  // Hausnummern-Medaillon „5“ über dem Vordach
+  const numTex = createStadtvillaHouseNumberTexture();
+  const numPlate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.92, 0.72),
+    new THREE.MeshBasicMaterial({ map: numTex, transparent: true })
+  );
+  numPlate.position.set(ewCX, 3.92, ewFrontZ - 0.08);
+  numPlate.rotation.y = Math.PI;
+  numPlate.userData.noEdges = true;
+  g.add(numPlate);
+
+  // Zwei Firmenschilder links der Haustür (aus Sicht von der Straße ist links = +X)
+  const plaquesTex = createStadtvillaPlaquesTexture();
+  const plaques = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.46, 0.62),
+    new THREE.MeshBasicMaterial({ map: plaquesTex, transparent: true })
+  );
+  plaques.position.set(ewCX + 0.84, 1.92, ewFrontZ - 0.07);
+  plaques.rotation.y = Math.PI;
+  plaques.userData.noEdges = true;
+  g.add(plaques);
+
+  // Dunkle 6er-Briefkastenanlage rechts der Tür (X ≈ 5.95, an der schmalen Hauptbau-Kante / Z=-4.6)
+  const mailboxes = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.74, 0.14), mailboxMat);
+  mailboxes.position.set(5.45, 2.05, northFaceZ - 0.07);
+  mailboxes.userData.noEdges = true;
+  g.add(mailboxes);
+
+  // Fenster im Eingangsflügel über der Haustür (1. OG & DG)
+  addWindow(ewCX, 5.55, ewFrontZ, Math.PI, 0.96, 1.48, { panes: 2 });
+  addWindow(ewCX, 7.65, ewFrontZ, Math.PI, 0.82, 1.05, { panes: 1 });
+
+  // Schmale vertikale Treppenhaus-Schlitzfenster neben dem Eingangsflügel (Hauptbau-Ostkante / +X)
+  [3.4, 6.2].forEach((sy) => {
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.15, 0.12), trimMat);
+    slit.position.set(5.98, sy, -4.18);
+    slit.rotation.y = Math.PI / 2;
+    slit.userData.noEdges = true;
+    g.add(slit);
+    const slitGlass = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.98, 0.14), windowGlassMat);
+    slitGlass.position.set(5.99, sy, -4.18);
+    slitGlass.rotation.y = Math.PI / 2;
+    slitGlass.userData.noEdges = true;
+    g.add(slitGlass);
+  });
+
+  // Kleiner runder Verkehrsspiegel an der NO-Ecke
+  const mirrorStem = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.05), metalDarkMat);
+  mirrorStem.position.set(6.02, 2.55, northFaceZ - 0.15);
+  mirrorStem.userData.noEdges = true;
+  g.add(mirrorStem);
+  const mirrorDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.06, 14), metalDarkMat);
+  mirrorDisc.position.set(6.1, 2.55, northFaceZ - 0.26);
+  mirrorDisc.rotation.z = Math.PI / 2;
+  mirrorDisc.rotation.y = 0.6;
+  mirrorDisc.userData.noEdges = true;
+  g.add(mirrorDisc);
+
+  // Ostwand (+X = 8.2): Nebeneingang & klassischer Schriftzug „Stadtvilla 1908“
+  const sideDoorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.25, 1.12), trimLightMat);
+  sideDoorFrame.position.set(ewEastX + 0.02, 1.62, -2.1);
+  sideDoorFrame.userData.noEdges = true;
+  g.add(sideDoorFrame);
+  const sideDoor = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.12, 0.94), sideDoorMat);
+  sideDoor.position.set(ewEastX + 0.03, 1.56, -2.1);
+  sideDoor.userData.noEdges = true;
+  g.add(sideDoor);
+
+  const signTex = createStadtvilla1908SignTexture();
+  const signMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.65, 1.15),
+    new THREE.MeshBasicMaterial({ map: signTex })
+  );
+  signMesh.position.set(ewEastX + 0.06, 4.75, -1.3);
+  signMesh.rotation.y = Math.PI / 2;
+  signMesh.userData.noEdges = true;
+  g.add(signMesh);
+
+  // Fenster an der Ostwand weiter südlich
+  addWindow(ewEastX, 3.45, 0.9, Math.PI / 2, 1.05, 1.55, { panes: 2 });
+  addWindow(ewEastX, 6.45, 0.9, Math.PI / 2, 1.05, 1.55, { panes: 2 });
+
+  // -------------------------------------------------------------------------
+  // 9. WANDLATERNE & REGENFALLROHRE AN DER STRASSENFASSADE (-Z)
+  // -------------------------------------------------------------------------
+  const lampArm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.85), metalDarkMat);
+  lampArm.position.set(3.2, 5.75, northFaceZ - 0.42);
+  lampArm.userData.noEdges = true;
+  g.add(lampArm);
+  const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.16, 10), metalDarkMat);
+  lampShade.position.set(3.2, 5.58, northFaceZ - 0.82);
+  lampShade.userData.noEdges = true;
+  g.add(lampShade);
+  const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), lampGlowMat);
+  lampBulb.position.set(3.2, 5.44, northFaceZ - 0.82);
+  lampBulb.userData.noEdges = true;
+  g.add(lampBulb);
+
+  // Dunkle Regenfallrohre links (am Erker) und rechts (am Eingangsflügel)
+  [
+    [-2.52, northFaceZ - 0.06],
+    [5.94, northFaceZ - 0.06]
+  ].forEach(([px, pz]) => {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, eaveY + 0.1, 6), roofDarkTrimMat);
+    pipe.position.set(px, eaveY / 2, pz);
+    pipe.userData.noEdges = true;
+    g.add(pipe);
+  });
+
+  // Schatten & dezente Architekturmodell-Kantenlinien
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -2053,5 +2721,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 17,
     build: buildPolizeirevierLeutkirch
+  },
+  lod2_288: {
+    name: 'Stadtvilla 1908 (Bahnhofstraße 5)',
+    x: -137.0,
+    z: -143.8,
+    rotYDeg: 17.3,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 15,
+    build: buildStadtvilla1908Lod2288
   }
 };
