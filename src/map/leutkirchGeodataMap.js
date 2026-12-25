@@ -4,7 +4,7 @@ import { buildRoadNetwork } from './roadNetwork.js?v=130';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { buildLod2Buildings } from './lod2Loader.js?v=177';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=177';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=178';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -284,6 +284,17 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 26.0,
       colD: 14.8,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_011.build
+    },
+    {
+      id: 'hero_polizeirevier_bahnhofstrasse',
+      name: 'Polizeirevier Leutkirch (Bahnhofstraße)',
+      x: -175.1,
+      z: -137.5,
+      rotYDeg: 17,
+      colW: 21.0,
+      colD: 14.0,
+      maxColliderHeight: 14.0,
+      build: CUSTOM_BUILDING_OVERRIDES.polizeirevier.build
     }
   ];
 
@@ -312,8 +323,11 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       inset: COLLIDER_WALL_INSET
     });
     let col = null;
+    const cpMaxY = typeof cp.maxColliderHeight === 'number'
+      ? Math.min(cpBox.max.y, baseY + cp.maxColliderHeight)
+      : cpBox.max.y;
     cpSubs.forEach((sub) => {
-      const created = addBoxCollider(sub.cx, sub.cz, sub.w, sub.d, cp.id, cpBox.max.y);
+      const created = addBoxCollider(sub.cx, sub.cz, sub.w, sub.d, cp.id, cpMaxY);
       if (!col) col = created;
     });
     buildings.push({ ...meta, object: meshGroup, collider: col });

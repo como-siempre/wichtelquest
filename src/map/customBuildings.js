@@ -1519,6 +1519,492 @@ function buildAmtsgerichtLod2011({ config, edgeMaterial }) {
 }
 
 /**
+ * Prozedurale blaue „POLIZEI“-Eckschild-Textur für das Polizeirevier Leutkirch.
+ */
+function createPolizeiSignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1D4ED8';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = '#EFF6FF';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(4, 4, c.width - 8, c.height - 8);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '800 36px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('POLIZEI', c.width / 2, c.height / 2 + 1);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für das fehlende Polizeirevier Leutkirch (Bahnhofstraße / Karlstraße):
+ * - Maße: 21,0 m × 14,0 m, abgeschrägte NO-Ecke (+X, -Z) zur Kreuzung
+ * - Warmer Sandsteinsockel mit Kellerfenstern, elfenbeinweiße Putzfassade mit Sandstein-Lisenen & Gesims
+ * - EG: hohe Rundbogenfenster mit Sandstein-Gewänden; OG: Fenster mit oliv-grauen Klappläden
+ * - Zweistufiges rotes Terrakotta-Mansardwalmdach mit 3-Bogen-Zwerchhaus (-Z) & geschwungenem Barockgiebel (+X)
+ * - Hoher Polizeifunk-Antennenmast auf dem Dach, Eingangstreppe (-X) & blaues „POLIZEI“-Schild (-X, -Z)
+ */
+function buildPolizeirevierLeutkirch({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_hero_polizeirevier_bahnhofstrasse';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const stuccoMat = matte('#F3EFE4');
+  const plinthMat = matte('#D4C7AE');
+  const trimMat = matte('#D4C5A6');
+  const corniceMat = matte('#D8CBB0');
+  const roofLowerMat = matte('#C46145');
+  const roofUpperMat = matte('#B8563C');
+  const shutterMat = matte('#83846B');
+  const windowGlassMat = matte('#314252');
+  const windowFrameMat = matte('#F5F3EE');
+  const cellarDarkMat = matte('#262C34');
+  const doorWoodMat = matte('#4A3628');
+  const metalMastMat = matte('#B4BDC6');
+  const finialMat = matte('#3B424A');
+
+  const W = 21.0;
+  const D = 14.0;
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const chamfer = 2.6;
+
+  // Hilfsfunktion: 5-eckige, an (+X, -Z) abgeschrägte Grundform extrudieren
+  function makeChamferedPrism(extraOut, height, bevelSize = chamfer) {
+    const hw = halfW + extraOut;
+    const hd = halfD + extraOut;
+    const ch = bevelSize + extraOut * 0.4;
+    const shape = new THREE.Shape();
+    shape.moveTo(-hw, -hd);         // 3D (-hw, y, +hd)
+    shape.lineTo(hw, -hd);          // 3D (+hw, y, +hd)
+    shape.lineTo(hw, hd - ch);      // 3D (+hw, y, -hd + ch)
+    shape.lineTo(hw - ch, hd);      // 3D (+hw - ch, y, -hd)
+    shape.lineTo(-hw, hd);          // 3D (-hw, y, -hd)
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+    geo.rotateX(-Math.PI / 2);
+    return geo;
+  }
+
+  // 1. Sandsteinsockel (y: 0..1.45) + Sockelband
+  const plinth = new THREE.Mesh(makeChamferedPrism(0.18, 1.45), plinthMat);
+  g.add(plinth);
+
+  const plinthCap = new THREE.Mesh(makeChamferedPrism(0.28, 0.16), trimMat);
+  plinthCap.position.y = 1.45;
+  g.add(plinthCap);
+
+  // 2. Zweigeschossiger elfenbeinweißer Baukörper (y: 1.61..8.8)
+  const bodyH = 8.8 - 1.61;
+  const body = new THREE.Mesh(makeChamferedPrism(0, bodyH), stuccoMat);
+  body.position.y = 1.61;
+  g.add(body);
+
+  // Geschossgesims zwischen EG & OG (y: 5.05..5.35)
+  const belt = new THREE.Mesh(makeChamferedPrism(0.24, 0.24), corniceMat);
+  belt.position.y = 5.08;
+  g.add(belt);
+
+  // Abgestuftes Traufgesims (y: 8.5..8.95)
+  const eaveLower = new THREE.Mesh(makeChamferedPrism(0.22, 0.2), trimMat);
+  eaveLower.position.y = 8.52;
+  g.add(eaveLower);
+
+  const eaveUpper = new THREE.Mesh(makeChamferedPrism(0.42, 0.24), corniceMat);
+  eaveUpper.position.y = 8.72;
+  g.add(eaveUpper);
+
+  // Sandstein-Ecklisenen (rustiziert)
+  [
+    [-halfW + 0.3, -halfD + 0.3],
+    [-halfW + 0.3, halfD - 0.3],
+    [halfW - 0.3, halfD - 0.3],
+    [halfW - 0.3, -halfD + chamfer + 0.15],
+    [halfW - chamfer - 0.15, -halfD + 0.3]
+  ].forEach(([px, pz]) => {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.85, bodyH + 0.02, 0.85), trimMat);
+    pil.position.set(px, 1.61 + bodyH / 2, pz);
+    pil.userData.noEdges = true;
+    g.add(pil);
+  });
+
+  // 3. Zweistufiges rotes Terrakotta-Mansardwalmdach (y: 8.95..11.25 steil, 11.25..13.6 flach)
+  function makeMansardTier(outBottom, outTop, yBottom, yTop) {
+    const hb = halfW + outBottom;
+    const db = halfD + outBottom;
+    const ht = halfW + outTop;
+    const dt = halfD + outTop;
+    const cb = chamfer + outBottom * 0.4;
+    const ct = Math.max(0.8, chamfer + outTop * 0.4);
+
+    const bPts = [
+      [-hb, db], [hb, db], [hb, -db + cb], [hb - cb, -db], [-hb, -db]
+    ];
+    const tPts = [
+      [-ht, dt], [ht, dt], [ht, -dt + ct], [ht - ct, -dt], [-ht, -dt]
+    ];
+
+    const verts = [];
+    for (let i = 0; i < 5; i++) {
+      const ni = (i + 1) % 5;
+      const [bx1, bz1] = bPts[i];
+      const [bx2, bz2] = bPts[ni];
+      const [tx1, tz1] = tPts[i];
+      const [tx2, tz2] = tPts[ni];
+      verts.push(
+        bx1, yBottom, bz1,  bx2, yBottom, bz2,  tx2, yTop, tz2,
+        bx1, yBottom, bz1,  tx2, yTop, tz2,     tx1, yTop, tz1
+      );
+    }
+    // Top cap
+    verts.push(
+      tPts[0][0], yTop, tPts[0][1], tPts[1][0], yTop, tPts[1][1], tPts[2][0], yTop, tPts[2][1],
+      tPts[0][0], yTop, tPts[0][1], tPts[2][0], yTop, tPts[2][1], tPts[3][0], yTop, tPts[3][1],
+      tPts[0][0], yTop, tPts[0][1], tPts[3][0], yTop, tPts[3][1], tPts[4][0], yTop, tPts[4][1]
+    );
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  const roofLower = new THREE.Mesh(makeMansardTier(0.46, -0.95, 8.95, 11.25), roofLowerMat);
+  g.add(roofLower);
+
+  const roofMidTrim = new THREE.Mesh(makeChamferedPrism(-0.92, 0.14, chamfer - 0.35), roofUpperMat);
+  roofMidTrim.position.y = 11.2;
+  roofMidTrim.userData.noEdges = true;
+  g.add(roofMidTrim);
+
+  // Oberes Walmdach (11.25..13.6)
+  const rX = 4.6;
+  const rY = 13.6;
+  const uW = halfW - 0.9;
+  const uD = halfD - 0.9;
+  const upperVerts = new Float32Array([
+    -uW, 11.25,  uD,   uW, 11.25,  uD,   rX, rY, 0,
+    -uW, 11.25,  uD,   rX, rY, 0,       -rX, rY, 0,
+     uW, 11.25, -uD,  -uW, 11.25, -uD,  -rX, rY, 0,
+     uW, 11.25, -uD,  -rX, rY, 0,        rX, rY, 0,
+    -uW, 11.25, -uD,  -uW, 11.25,  uD,  -rX, rY, 0,
+     uW, 11.25,  uD,   uW, 11.25, -uD,   rX, rY, 0
+  ]);
+  const upperGeo = new THREE.BufferGeometry();
+  upperGeo.setAttribute('position', new THREE.BufferAttribute(upperVerts, 3));
+  upperGeo.computeVertexNormals();
+  const roofUpper = new THREE.Mesh(upperGeo, roofUpperMat);
+  g.add(roofUpper);
+
+  // Firstspitzen (2 Stück)
+  [-rX, rX].forEach((fx) => {
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.8, 6), finialMat);
+    fin.position.set(fx, rY + 0.4, 0);
+    fin.userData.noEdges = true;
+    g.add(fin);
+  });
+
+  // Hoher Polizeifunk-Antennenmast (y: 13.5..22.2)
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 8.7, 8), metalMastMat);
+  mast.position.set(1.2, 13.5 + 4.35, -0.4);
+  mast.userData.noEdges = true;
+  g.add(mast);
+
+  [17.4, 19.0, 20.6, 21.8].forEach((ay, idx) => {
+    const armLen = 1.6 - idx * 0.25;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.06, 0.06), metalMastMat);
+    arm.position.set(1.2, ay, -0.4);
+    arm.userData.noEdges = true;
+    g.add(arm);
+  });
+
+  // 4. Hilfsfunktion: EG-Rundbogenfenster & OG-Fenster mit oliv-grauen Klappläden
+  function addArchWindowEG(x, y, z, rotY, width = 1.32, height = 2.15) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+
+    const rectH = height - width * 0.5;
+    const surround = new THREE.Mesh(new THREE.BoxGeometry(width + 0.34, rectH + 0.18, 0.14), trimMat);
+    surround.position.set(0, -width * 0.25, 0.04);
+    surround.userData.noEdges = true;
+    wg.add(surround);
+
+    const archOuter = new THREE.Mesh(new THREE.CylinderGeometry(width / 2 + 0.17, width / 2 + 0.17, 0.14, 12, 1, false, 0, Math.PI), trimMat);
+    archOuter.rotation.z = Math.PI / 2;
+    archOuter.rotation.y = Math.PI / 2;
+    archOuter.position.set(0, rectH / 2 - width * 0.25 + 0.08, 0.04);
+    archOuter.userData.noEdges = true;
+    wg.add(archOuter);
+
+    const glassRect = new THREE.Mesh(new THREE.BoxGeometry(width - 0.12, rectH, 0.16), windowGlassMat);
+    glassRect.position.set(0, -width * 0.25, 0.07);
+    glassRect.userData.noEdges = true;
+    wg.add(glassRect);
+
+    const glassArch = new THREE.Mesh(new THREE.CylinderGeometry(width / 2 - 0.06, width / 2 - 0.06, 0.16, 12, 1, false, 0, Math.PI), windowGlassMat);
+    glassArch.rotation.z = Math.PI / 2;
+    glassArch.rotation.y = Math.PI / 2;
+    glassArch.position.set(0, rectH / 2 - width * 0.25 + 0.04, 0.07);
+    glassArch.userData.noEdges = true;
+    wg.add(glassArch);
+
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, height - 0.25, 0.18), windowFrameMat);
+    vBar.position.set(0, -0.05, 0.08);
+    vBar.userData.noEdges = true;
+    wg.add(vBar);
+
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(width - 0.1, 0.08, 0.18), windowFrameMat);
+    hBar.position.set(0, rectH / 2 - width * 0.25 + 0.04, 0.08);
+    hBar.userData.noEdges = true;
+    wg.add(hBar);
+
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(width + 0.42, 0.14, 0.24), trimMat);
+    sill.position.set(0, -height / 2 - 0.06, 0.1);
+    sill.userData.noEdges = true;
+    wg.add(sill);
+
+    g.add(wg);
+  }
+
+  function addShutteredWindowOG(x, y, z, rotY, width = 1.28, height = 1.98) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+
+    const surround = new THREE.Mesh(new THREE.BoxGeometry(width + 0.34, height + 0.28, 0.14), trimMat);
+    surround.position.z = 0.04;
+    surround.userData.noEdges = true;
+    wg.add(surround);
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.16), windowFrameMat);
+    frame.position.z = 0.07;
+    frame.userData.noEdges = true;
+    wg.add(frame);
+
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(width - 0.18, height - 0.2, 0.17), windowGlassMat);
+    glass.position.z = 0.08;
+    glass.userData.noEdges = true;
+    wg.add(glass);
+
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, height - 0.12, 0.19), windowFrameMat);
+    vBar.position.z = 0.085;
+    vBar.userData.noEdges = true;
+    wg.add(vBar);
+
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(width - 0.12, 0.08, 0.19), windowFrameMat);
+    hBar.position.set(0, height * 0.16, 0.085);
+    hBar.userData.noEdges = true;
+    wg.add(hBar);
+
+    // Oliv-graue Klappläden links & rechts
+    const shutterW = 0.56;
+    [-1, 1].forEach((side) => {
+      const sh = new THREE.Mesh(new THREE.BoxGeometry(shutterW, height + 0.04, 0.09), shutterMat);
+      sh.position.set(side * (width / 2 + shutterW / 2 + 0.06), 0, 0.11);
+      sh.userData.noEdges = true;
+      wg.add(sh);
+    });
+
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(width + 0.44, 0.14, 0.24), trimMat);
+    sill.position.set(0, -height / 2 - 0.08, 0.1);
+    sill.userData.noEdges = true;
+    wg.add(sill);
+
+    g.add(wg);
+  }
+
+  function addCellarWindow(x, z, rotY) {
+    const cw = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.62, 0.18), cellarDarkMat);
+    cw.position.set(x, 0.78, z);
+    cw.rotation.y = rotY;
+    cw.userData.noEdges = true;
+    g.add(cw);
+  }
+
+  // Lange Bahnhofstraße-Fassade (-Z): 5 Achsen (rechts von der abgeschrägten Ecke)
+  [-7.8, -4.6, -1.4, 1.8, 5.0].forEach((wx) => {
+    addArchWindowEG(wx, 3.35, -halfD, Math.PI);
+    addShutteredWindowOG(wx, 6.85, -halfD, Math.PI);
+    addCellarWindow(wx, -halfD - 0.12, Math.PI);
+  });
+
+  // Rückseite (+Z): 5 Achsen
+  [-7.2, -3.6, 0, 3.6, 7.2].forEach((wx) => {
+    addArchWindowEG(wx, 3.35, halfD, 0);
+    addShutteredWindowOG(wx, 6.85, halfD, 0);
+    addCellarWindow(wx, halfD + 0.12, 0);
+  });
+
+  // Abgeschrägte NO-Ecke (+X, -Z) – je 1 prominentes Fenster EG & OG
+  const chMidX = halfW - chamfer / 2;
+  const chMidZ = -halfD + chamfer / 2;
+  const chRotY = (3 * Math.PI) / 4; // Normal zeigt nach (+1, -1)
+  addArchWindowEG(chMidX, 3.35, chMidZ, chRotY, 1.38, 2.2);
+  addShutteredWindowOG(chMidX, 6.85, chMidZ, chRotY, 1.34, 2.02);
+  addCellarWindow(chMidX + 0.1, chMidZ - 0.1, chRotY);
+
+  // Kurze Ost-Seite (+X, links auf Foto 1): 2 Achsen + geschwungener Barockgiebel oben
+  [-1.2, 3.2].forEach((wz) => {
+    addArchWindowEG(halfW, 3.35, wz, Math.PI / 2);
+    addShutteredWindowOG(halfW, 6.85, wz, Math.PI / 2);
+    addCellarWindow(halfW + 0.12, wz, Math.PI / 2);
+  });
+
+  // Geschwungener Barockgiebel (Schweifgiebel) auf der Ost-Seite (+X)
+  const gable = new THREE.Group();
+  gable.position.set(halfW - 0.4, 8.95, 1.0);
+  gable.rotation.y = Math.PI / 2;
+
+  const gBase = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.1, 1.2), stuccoMat);
+  gBase.position.y = 1.05;
+  gable.add(gBase);
+
+  const gCurve = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.75, 1.75, 1.22, 16, 1, false, 0, Math.PI),
+    stuccoMat
+  );
+  gCurve.rotation.z = Math.PI / 2;
+  gCurve.rotation.y = Math.PI / 2;
+  gCurve.position.y = 2.05;
+  gable.add(gCurve);
+
+  const gTrim = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.88, 1.88, 0.25, 16, 1, false, 0, Math.PI),
+    trimMat
+  );
+  gTrim.rotation.z = Math.PI / 2;
+  gTrim.rotation.y = Math.PI / 2;
+  gTrim.position.set(0, 2.05, 0.56);
+  gTrim.userData.noEdges = true;
+  gable.add(gTrim);
+
+  // Kleines ovales Giebelfenster & Doppelfenster darunter
+  const oculus = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.16, 12), windowGlassMat);
+  oculus.rotation.x = Math.PI / 2;
+  oculus.position.set(0, 2.65, 0.6);
+  oculus.userData.noEdges = true;
+  gable.add(oculus);
+
+  [-0.75, 0.75].forEach((gx) => {
+    const gw = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.2, 0.16), windowGlassMat);
+    gw.position.set(gx, 1.15, 0.6);
+    gw.userData.noEdges = true;
+    gable.add(gw);
+    const gf = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.2, 0.18), windowFrameMat);
+    gf.position.set(gx, 1.15, 0.61);
+    gf.userData.noEdges = true;
+    gable.add(gf);
+  });
+
+  // 2 kleine Stein-Urnen links und rechts am Barockgiebel
+  [-2.6, 2.6].forEach((ux) => {
+    const urnBase = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.45, 0.5), trimMat);
+    urnBase.position.set(ux, 2.25, 0.18);
+    urnBase.userData.noEdges = true;
+    gable.add(urnBase);
+    const urnCup = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), trimMat);
+    urnCup.position.set(ux, 2.7, 0.18);
+    urnCup.userData.noEdges = true;
+    gable.add(urnCup);
+  });
+  g.add(gable);
+
+  // 3-Bogen-Zwerchhaus auf der Bahnhofstraße-Dachseite (-Z)
+  const dormer = new THREE.Group();
+  dormer.position.set(-1.4, 8.95, -halfD + 0.55);
+  dormer.rotation.y = Math.PI;
+
+  const dBody = new THREE.Mesh(new THREE.BoxGeometry(8.6, 2.1, 1.5), stuccoMat);
+  dBody.position.y = 1.05;
+  dormer.add(dBody);
+
+  const dCap = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.25, 1.7), trimMat);
+  dCap.position.y = 2.18;
+  dormer.add(dCap);
+
+  [-2.4, 0, 2.4].forEach((dx) => {
+    const archW = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.68, 0.16, 12, 1, false, 0, Math.PI),
+      windowGlassMat
+    );
+    archW.rotation.z = Math.PI / 2;
+    archW.rotation.y = Math.PI / 2;
+    archW.position.set(dx, 0.85, 0.76);
+    archW.userData.noEdges = true;
+    dormer.add(archW);
+  });
+  g.add(dormer);
+
+  // Kurze West-Seite (-X, Foto 2): Eingangstreppe, Rundbogentür & Fenster
+  addShutteredWindowOG(-halfW, 6.85, -3.2, -Math.PI / 2);
+  addShutteredWindowOG(-halfW, 6.85, 3.2, -Math.PI / 2);
+  addArchWindowEG(-halfW, 3.35, 3.2, -Math.PI / 2);
+  addCellarWindow(-halfW - 0.12, 3.2, -Math.PI / 2);
+
+  // Steinstufen & Eingangstür an -X (z = -0.8)
+  const entry = new THREE.Group();
+  entry.position.set(-halfW, 0, -0.8);
+  entry.rotation.y = -Math.PI / 2;
+
+  for (let s = 0; s < 4; s++) {
+    const st = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.26, 2.2 - s * 0.42), plinthMat);
+    st.position.set(0, 0.13 + s * 0.26, 1.1 - s * 0.21);
+    entry.add(st);
+  }
+  const eDoorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.4, 0.35), trimMat);
+  eDoorFrame.position.set(0, 2.7, 0.1);
+  entry.add(eDoorFrame);
+  const eDoor = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.95, 0.16), doorWoodMat);
+  eDoor.position.set(0, 2.48, 0.18);
+  eDoor.userData.noEdges = true;
+  entry.add(eDoor);
+  g.add(entry);
+
+  // Kleiner Steinpfeiler vor dem Eingang (wie Foto 2 rechts)
+  const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.55, 0.65), trimMat);
+  bollard.position.set(-halfW - 1.9, 0.775, -2.5);
+  g.add(bollard);
+
+  // Blaues „POLIZEI“-Schild an der NW-Ecke (-X, -Z) zur Bahnhofstraße
+  const polizeiTex = createPolizeiSignTexture();
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.1, 0.52),
+    new THREE.MeshBasicMaterial({ map: polizeiTex })
+  );
+  sign.position.set(-halfW + 1.4, 4.4, -halfD - 0.18);
+  sign.rotation.y = Math.PI;
+  sign.userData.noEdges = true;
+  g.add(sign);
+
+  // Schatten & dezente EdgesGeometry-Architekturkanten
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -1558,5 +2044,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 18,
     build: buildAmtsgerichtLod2011
+  },
+  polizeirevier: {
+    name: 'Polizeirevier Leutkirch',
+    x: -175.1,
+    z: -137.5,
+    rotYDeg: 17,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 17,
+    build: buildPolizeirevierLeutkirch
   }
 };
