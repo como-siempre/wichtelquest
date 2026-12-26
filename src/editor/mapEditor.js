@@ -1300,20 +1300,28 @@ export function createMapEditor({
 
     sidebar.querySelector('#road-delete-custom-btn').addEventListener('click', () => {
       if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+      if (state.roadDrawMode) finishRoadDrawMode(true);
       const curDef = leutkirchMap.roadNetwork.getRoadDef(state.activeRoadId);
-      const wasWater = Boolean(curDef && curDef.isWater);
+      if (!curDef) return;
+      const removedName = curDef.name;
+      const wasWater = Boolean(curDef.isWater);
+      const wasRing = curDef.id === 'altstadtring' || curDef.id === 'ring';
       pushUndoSnapshot(wasWater ? 'Bach gelöscht' : 'Straße gelöscht');
-      if (leutkirchMap.roadNetwork.removeCustomRoad(state.activeRoadId)) {
+      const removeFn = leutkirchMap.roadNetwork.removeRoad || leutkirchMap.roadNetwork.removeCustomRoad;
+      if (removeFn(state.activeRoadId)) {
         const defs = leutkirchMap.roadNetwork.getRoadDefs();
-        state.activeRoadId = defs.length > 0 ? defs[0].id : 'ring';
+        state.activeRoadId = defs.length > 0 ? defs[0].id : '';
         clearRoadNodeSelection();
-        if (wasWater) {
+        if (wasWater || wasRing) {
           syncStreamsToTerrain();
         } else {
           rebuildRoadHandles();
         }
         refreshRoadUI();
-        showToast(wasWater ? '🗑️ Eigener Bach gelöscht & Terrain wieder angehoben' : '🗑️ Eigene Straße gelöscht');
+        showToast(`🗑️ "${removedName}" gelöscht (⌘Z = Rückgängig · 💾 Export JSON zum Sichern)`);
+      } else {
+        undoStack.pop();
+        updateUndoRedoUI();
       }
     });
 
@@ -1798,13 +1806,14 @@ export function createMapEditor({
     const roadOnly = defs.filter((d) => !d.isWater);
     const waterOnly = defs.filter((d) => d.isWater);
 
-    uiRefs.roadSelect.innerHTML =
-      `<optgroup label="🛣️ Straßen">${roadOnly
-        .map((d) => `<option value="${d.id}" ${d.id === state.activeRoadId ? 'selected' : ''}>${d.name} (${d.points.length} Pkt.)</option>`)
-        .join('')}</optgroup>` +
-      `<optgroup label="💧 Bäche">${waterOnly
-        .map((d) => `<option value="${d.id}" ${d.id === state.activeRoadId ? 'selected' : ''}>${d.name} (${d.points.length} Pkt.)</option>`)
-        .join('')}</optgroup>`;
+    uiRefs.roadSelect.innerHTML = defs.length === 0
+      ? '<option value="">(Keine Straßen vorhanden)</option>'
+      : (`<optgroup label="🛣️ Straßen">${roadOnly
+          .map((d) => `<option value="${d.id}" ${d.id === state.activeRoadId ? 'selected' : ''}>${d.name} (${d.points.length} Pkt.)</option>`)
+          .join('')}</optgroup>` +
+        `<optgroup label="💧 Bäche">${waterOnly
+          .map((d) => `<option value="${d.id}" ${d.id === state.activeRoadId ? 'selected' : ''}>${d.name} (${d.points.length} Pkt.)</option>`)
+          .join('')}</optgroup>`);
 
     const activeDef = leutkirchMap.roadNetwork.getRoadDef(state.activeRoadId);
     if (uiRefs.streamSelect) {
@@ -1828,9 +1837,10 @@ export function createMapEditor({
       }
       uiRefs.roadWidthSlider.value = String(activeDef.width);
       uiRefs.roadWidthVal.textContent = `${activeDef.width.toFixed(1)} m`;
-      const isCustom = !activeDef.isCore;
-      uiRefs.roadDeleteCustomBtn.textContent = activeDef.isWater ? '🗑️ Bach löschen' : '🗑️ Straße löschen';
-      uiRefs.roadDeleteCustomBtn.classList.toggle('hidden', !isCustom);
+      uiRefs.roadDeleteCustomBtn.textContent = activeDef.isWater ? '🗑️ Ausgewählten Bach löschen' : '🗑️ Ausgewählte Straße löschen';
+      uiRefs.roadDeleteCustomBtn.classList.remove('hidden');
+    } else {
+      uiRefs.roadDeleteCustomBtn.classList.add('hidden');
     }
 
     // Neue-Straße-Zeichnen UI aktualisieren
@@ -2249,7 +2259,7 @@ export function createMapEditor({
 
         if (entry.type === 'obstacle') {
           syncObstacleCollider(entry);
-        } else if (entry.type === 'npcCar' && leutkirchMap && leutkirchMap.roadNetwork) {
+        } else if (entry.type === 'npcCar' && leutkirchMap && leutkirchMap.roadNetwork && leutkirchMap.roadNetwork.ringCurve) {
           entry.curveT = findClosestCurveT(leutkirchMap.roadNetwork.ringCurve, nx, nz, 140);
         }
 

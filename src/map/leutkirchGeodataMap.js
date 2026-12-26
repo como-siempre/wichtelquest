@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
-import { buildRoadNetwork } from './roadNetwork.js?v=188';
+import { buildRoadNetwork } from './roadNetwork.js?v=189';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { buildLod2Buildings } from './lod2Loader.js?v=188';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
@@ -623,9 +623,15 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     name: 'Kreisverkehr Oberes Tor (Marktstraße / Wangener Str. / Untere Grabenstr.)',
     groupName: 'Hero_Kreisverkehr_Oberes_Tor',
     x: 148.0,
-    z: 36.8,
-    outerRadius: 13.8
+    z: 35.2,
+    outerRadius: 13.4
   });
+
+  if (typeof roadNetwork.setRoundaboutExclusions === 'function') {
+    roadNetwork.setRoundaboutExclusions(
+      roundaboutGroups.map((r) => ({ x: r.group.position.x, z: r.group.position.z, radius: r.radius }))
+    );
+  }
 
   // =========================================================================
   // 3d. STEINGRAUER ALTSTADT-PFLASTERBODEN (INNERHALB DES ALTSTADTRINGS, OHNE TILING!)

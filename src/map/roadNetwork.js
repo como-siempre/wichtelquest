@@ -277,6 +277,7 @@ export function buildRoadNetwork(config) {
   let roadSegments = [];
   let bachSegments = [];
   let roadBridges = [];
+  let roundaboutExclusions = [];
   let bachBBox = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
   let customCounter = 1;
   let customStreamCounter = 1;
@@ -303,11 +304,16 @@ export function buildRoadNetwork(config) {
     roughness: config.materials.roughness,
     metalness: config.materials.metalness,
     polygonOffset: true,
-    polygonOffsetFactor: -6,
-    polygonOffsetUnits: -6
+    polygonOffsetFactor: -7,
+    polygonOffsetUnits: -7
   });
   const bridgeConcreteMat = new THREE.MeshStandardMaterial({
     color: '#C7C4BC',
+    roughness: config.materials.roughness,
+    metalness: config.materials.metalness
+  });
+  const bridgeGirderMat = new THREE.MeshStandardMaterial({
+    color: '#DAD7CF',
     roughness: config.materials.roughness,
     metalness: config.materials.metalness
   });
@@ -317,14 +323,14 @@ export function buildRoadNetwork(config) {
     metalness: config.materials.metalness
   });
   const bridgeCurbMat = new THREE.MeshStandardMaterial({
-    color: '#D8D5CD',
+    color: '#DFDCD4',
     roughness: config.materials.roughness,
     metalness: config.materials.metalness
   });
   const bridgeRailMat = new THREE.MeshStandardMaterial({
-    color: '#525A63',
-    roughness: 0.65,
-    metalness: 0.25
+    color: '#3D454F',
+    roughness: 0.62,
+    metalness: 0.28
   });
 
   function smoothstep01(t) {
@@ -378,6 +384,8 @@ export function buildRoadNetwork(config) {
         const btx = (bs.bx - bs.ax) / bLen;
         const btz = (bs.bz - bs.az) / bLen;
         const sinAng = Math.abs(rtx * btz - rtz * btx);
+        // Flache Streif-Treffer (parallel am Ufer) filtern
+        if (sinAng < 0.28) continue;
         rawHits.push({
           x: hit.x,
           z: hit.z,
@@ -416,41 +424,80 @@ export function buildRoadNetwork(config) {
       }
     }
 
-    const rampLen = 4.8;
     const sampleH = terrainHeightFn || (() => 0);
 
     clusters.forEach((cl) => {
       const W = cl.halfW * 2;
-      const spanLen = Math.min(34, Math.max(cl.waterW + 8.5, (cl.waterW + 4.5) / Math.max(0.42, cl.sinAng)));
-      const halfLen = spanLen * 0.5;
       const tx = cl.tx;
       const tz = cl.tz;
 
-      const b1x = cl.x - tx * halfLen;
-      const b1z = cl.z - tz * halfLen;
-      const b2x = cl.x + tx * halfLen;
-      const b2z = cl.z + tz * halfLen;
-
-      const hBank1 = sampleH(b1x, b1z);
-      const hBank2 = sampleH(b2x, b2z);
+      // Echte, trockene Uferhöhe außerhalb des eingeschnittenen riverCarve-Grabens abtasten!
+      const bankProbe = Math.min(24, (cl.waterW * 0.5 + 8.5) / Math.max(0.45, cl.sinAng));
+      const hBank1 = sampleH(cl.x - tx * bankProbe, cl.z - tz * bankProbe);
+      const hBank2 = sampleH(cl.x + tx * bankProbe, cl.z + tz * bankProbe);
+      const hBank1Far = sampleH(cl.x - tx * (bankProbe + 4.0), cl.z - tz * (bankProbe + 4.0));
+      const hBank2Far = sampleH(cl.x + tx * (bankProbe + 4.0), cl.z + tz * (bankProbe + 4.0));
       const centerH = sampleH(cl.x, cl.z);
-      const deckY = Math.max(hBank1, hBank2, centerH + 1.35) + cl.surfaceLift;
+      const waterSurfH = centerH + 0.72;
+      const bankTop = Math.max(hBank1, hBank2, hBank1Far, hBank2Far);
+      // Bündig/leicht stolz über beiden Uferstraßen UND mind. 1.55 m lichte Höhe über dem Wasserspiegel!
+      const deckY = Math.max(bankTop + cl.surfaceLift + 0.14, waterSurfH + 1.55);
+
+      // Asymmetrische Brücken-Halblängen & Rampen (werden bei angrenzenden Kreisverkehren sauber gekürzt!)
+      const halfLenBase = Math.min(
+        16,
+        Math.max((cl.waterW + 8.5) * 0.5, ((cl.waterW + 4.0) / Math.max(0.45, cl.sinAng)) * 0.5)
+      );
+      let halfLenNeg = halfLenBase;
+      let halfLenPos = halfLenBase;
+      let rampLenNeg = 6.2;
+      let rampLenPos = 6.2;
+
+      for (let ri = 0; ri < roundaboutExclusions.length; ri++) {
+        const rb = roundaboutExclusions[ri];
+        const dx = rb.x - cl.x;
+        const dz = rb.z - cl.z;
+        const along = dx * tx + dz * tz;
+        const across = Math.abs(-dx * tz + dz * tx);
+        if (across < rb.radius + cl.halfW + 1.5) {
+          if (along > 0) {
+            const maxReach = Math.max(cl.waterW * 0.5 + 1.4, along - rb.radius + 0.6);
+            if (halfLenPos > maxReach) {
+              halfLenPos = maxReach;
+              rampLenPos = Math.min(rampLenPos, 2.2);
+            }
+          } else if (along < 0) {
+            const maxReach = Math.max(cl.waterW * 0.5 + 1.4, -along - rb.radius + 0.6);
+            if (halfLenNeg > maxReach) {
+              halfLenNeg = maxReach;
+              rampLenNeg = Math.min(rampLenNeg, 2.2);
+            }
+          }
+        }
+      }
+
+      const spanLen = halfLenNeg + halfLenPos;
+      const halfLen = spanLen * 0.5;
+      const centerOffset = (halfLenPos - halfLenNeg) * 0.5;
+      const deckCenterX = cl.x + tx * centerOffset;
+      const deckCenterZ = cl.z + tz * centerOffset;
 
       roadBridges.push({
         roadId: cl.roadId,
-        cx: cl.x,
-        cz: cl.z,
+        cx: deckCenterX,
+        cz: deckCenterZ,
         tx,
         tz,
         halfLen,
         halfW: cl.halfW,
         deckY,
-        rampLen
+        rampLenNeg,
+        rampLenPos
       });
 
       const bGroup = new THREE.Group();
       bGroup.name = `Bridge_${cl.roadId}`;
-      bGroup.position.set(cl.x, 0, cl.z);
+      bGroup.position.set(deckCenterX, 0, deckCenterZ);
       bGroup.rotation.y = Math.atan2(tx, tz);
 
       // 1. Fahrbahn-Asphaltplatte in exakter Straßenbreite & mit roadTex (wie die Straße!)
@@ -463,14 +510,14 @@ export function buildRoadNetwork(config) {
       uvAttr.needsUpdate = true;
       deckGeo.rotateX(-Math.PI / 2);
       const deckAsphalt = new THREE.Mesh(deckGeo, bridgeDeckAsphaltMat);
-      deckAsphalt.position.y = deckY + 0.015;
+      deckAsphalt.position.y = deckY + 0.02;
       deckAsphalt.receiveShadow = true;
       bGroup.add(deckAsphalt);
 
-      // 2. Massiver hellgrauer Beton-Brückenkörper darunter
-      const slabThickness = 0.52;
+      // 2. Massiver hellgrauer Beton-Überbau & markante Seitenträger darunter
+      const slabThickness = 0.68;
       const slab = new THREE.Mesh(
-        new THREE.BoxGeometry(W + 0.7, slabThickness, spanLen),
+        new THREE.BoxGeometry(W + 0.9, slabThickness, spanLen),
         bridgeConcreteMat
       );
       slab.position.y = deckY - slabThickness * 0.5;
@@ -478,68 +525,81 @@ export function buildRoadNetwork(config) {
       slab.receiveShadow = true;
       bGroup.add(slab);
 
-      // 3. Zwei Beton-Widerlager an den Brückenenden (reichen tief ins Ufer)
-      [-spanLen * 0.44, spanLen * 0.44].forEach((az) => {
+      const girderX = W * 0.5 + 0.34;
+      [-girderX, girderX].forEach((gx) => {
+        const girder = new THREE.Mesh(
+          new THREE.BoxGeometry(0.36, 0.78, spanLen + 0.2),
+          bridgeGirderMat
+        );
+        girder.position.set(gx, deckY - 0.36, 0);
+        girder.castShadow = true;
+        girder.receiveShadow = true;
+        bGroup.add(girder);
+      });
+
+      // 3. Zwei tiefe Beton-Widerlager an den Brückenenden (reichen tief ins Ufer)
+      [-(halfLen - 0.8), halfLen - 0.8].forEach((az) => {
         const abutment = new THREE.Mesh(
-          new THREE.BoxGeometry(W + 0.9, 2.6, 1.35),
+          new THREE.BoxGeometry(W + 1.1, 3.4, 1.5),
           bridgeAbutmentMat
         );
-        abutment.position.set(0, deckY - slabThickness - 1.05, az);
+        abutment.position.set(0, deckY - slabThickness - 1.45, az);
         abutment.castShadow = true;
         abutment.receiveShadow = true;
         bGroup.add(abutment);
       });
 
-      // 4. Schlanke Beton-Brüstungen & dunkelgraue Metall-Geländer streng AUSSERHALB der Fahrbahn
-      const railX = W * 0.5 + 0.28;
+      // 4. Klare Beton-Bordsteine & kontraststarke dunkelgraue Metall-Geländer streng AUSSERHALB der Fahrbahn
+      const railX = W * 0.5 + 0.34;
       [-railX, railX].forEach((rx) => {
         const curb = new THREE.Mesh(
-          new THREE.BoxGeometry(0.32, 0.26, spanLen),
+          new THREE.BoxGeometry(0.38, 0.32, spanLen),
           bridgeCurbMat
         );
-        curb.position.set(rx, deckY + 0.13, 0);
+        curb.position.set(rx, deckY + 0.16, 0);
         curb.castShadow = true;
         curb.receiveShadow = true;
         bGroup.add(curb);
 
         const topBar = new THREE.Mesh(
-          new THREE.BoxGeometry(0.11, 0.09, spanLen),
+          new THREE.BoxGeometry(0.15, 0.12, spanLen),
           bridgeRailMat
         );
-        topBar.position.set(rx, deckY + 0.96, 0);
+        topBar.position.set(rx, deckY + 1.05, 0);
         topBar.castShadow = true;
         bGroup.add(topBar);
 
         const midBar = new THREE.Mesh(
-          new THREE.BoxGeometry(0.08, 0.06, spanLen),
+          new THREE.BoxGeometry(0.10, 0.08, spanLen),
           bridgeRailMat
         );
-        midBar.position.set(rx, deckY + 0.62, 0);
+        midBar.position.set(rx, deckY + 0.64, 0);
         bGroup.add(midBar);
 
-        const postStep = 3.5;
+        const postStep = 2.6;
         const postCount = Math.max(2, Math.round(spanLen / postStep) + 1);
         for (let pi = 0; pi < postCount; pi++) {
           const pz = -halfLen + 0.25 + ((spanLen - 0.5) * pi) / Math.max(1, postCount - 1);
           const post = new THREE.Mesh(
-            new THREE.BoxGeometry(0.12, 0.88, 0.12),
+            new THREE.BoxGeometry(0.15, 0.98, 0.15),
             bridgeRailMat
           );
-          post.position.set(rx, deckY + 0.58, pz);
+          post.position.set(rx, deckY + 0.60, pz);
           post.castShadow = true;
           bGroup.add(post);
         }
       });
 
-      // 5. Nahtlose Auffahrtsrampen-Keile an beiden Brückenenden (bündig zum Ufer)
+      // 5. Nahtlose Auffahrtsrampen-Keile an beiden Brückenenden (bündig zur Uferstraße)
       [-1, 1].forEach((dir) => {
-        const outerX = cl.x + tx * dir * (halfLen + rampLen);
-        const outerZ = cl.z + tz * dir * (halfLen + rampLen);
+        const rLen = dir > 0 ? rampLenPos : rampLenNeg;
+        const outerX = deckCenterX + tx * dir * (halfLen + rLen);
+        const outerZ = deckCenterZ + tz * dir * (halfLen + rLen);
         const endY = sampleH(outerX, outerZ) + cl.surfaceLift;
         const rGeo = new THREE.BufferGeometry();
         const hw = cl.halfW;
         const zInner = dir * halfLen;
-        const zOuter = dir * (halfLen + rampLen);
+        const zOuter = dir * (halfLen + rLen);
         const verts = dir > 0
           ? new Float32Array([
               -hw, deckY, zInner,  hw, deckY, zInner,  hw, endY, zOuter,
@@ -550,8 +610,8 @@ export function buildRoadNetwork(config) {
               -hw, endY, zOuter,  hw, deckY, zInner,  -hw, deckY, zInner
             ]);
         const rUvs = new Float32Array([
-          0, 0,  1, 0,  1, rampLen / 15.0,
-          0, 0,  1, rampLen / 15.0,  0, rampLen / 15.0
+          0, 0,  1, 0,  1, rLen / 15.0,
+          0, 0,  1, rLen / 15.0,  0, rLen / 15.0
         ]);
         rGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
         rGeo.setAttribute('uv', new THREE.BufferAttribute(rUvs, 2));
@@ -563,6 +623,11 @@ export function buildRoadNetwork(config) {
 
       bridgesContainer.add(bGroup);
     });
+  }
+
+  function setRoundaboutExclusions(list) {
+    roundaboutExclusions = Array.isArray(list) ? list : [];
+    rebuildRoadBridges();
   }
 
   function setHeightSampler(fn) {
@@ -762,12 +827,16 @@ export function buildRoadNetwork(config) {
     return def;
   }
 
-  function removeCustomRoad(id) {
-    const idx = roadDefs.findIndex((r) => r.id === id && !r.isCore);
+  function removeRoad(id) {
+    const idx = roadDefs.findIndex((r) => r.id === id);
     if (idx === -1) return false;
     roadDefs.splice(idx, 1);
     rebuild();
     return true;
+  }
+
+  function removeCustomRoad(id) {
+    return removeRoad(id);
   }
 
   /**
@@ -964,7 +1033,8 @@ export function buildRoadNetwork(config) {
       const dz = z - b.cz;
       const along = dx * b.tx + dz * b.tz;
       const across = -dx * b.tz + dz * b.tx;
-      if (Math.abs(along) <= b.halfLen + b.rampLen && Math.abs(across) <= b.halfW + 0.6) {
+      const rLen = along >= 0 ? (b.rampLenPos ?? 6.2) : (b.rampLenNeg ?? 6.2);
+      if (Math.abs(along) <= b.halfLen + rLen && Math.abs(across) <= b.halfW + 0.6) {
         let h;
         let onDeck = false;
         if (Math.abs(along) <= b.halfLen) {
@@ -972,7 +1042,7 @@ export function buildRoadNetwork(config) {
           onDeck = true;
         } else {
           const distFromDeck = Math.abs(along) - b.halfLen;
-          const t = smoothstep01(1 - distFromDeck / b.rampLen);
+          const t = smoothstep01(1 - distFromDeck / rLen);
           const base = sampleH(x, z);
           h = base + (b.deckY - base) * t;
         }
@@ -1008,6 +1078,7 @@ export function buildRoadNetwork(config) {
     addCustomRoadFromPoints,
     appendRoadPoint,
     addCustomStream,
+    removeRoad,
     removeCustomRoad,
     insertRoadPoint,
     removeRoadPoint,
@@ -1015,6 +1086,7 @@ export function buildRoadNetwork(config) {
     serializeRoads,
     loadSerializedRoads,
     setHeightSampler,
+    setRoundaboutExclusions,
     rebuild,
     distanceToRoadEdge,
     getRoadLiftAt,
