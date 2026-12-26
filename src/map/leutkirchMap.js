@@ -6,7 +6,7 @@ import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './he
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { SVG_GREY_BUILDINGS } from './svgBuildingsData.js?v=130';
 import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=179';
-import { buildGeodataLeutkirchMap } from './leutkirchGeodataMap.js?v=179';
+import { buildGeodataLeutkirchMap } from './leutkirchGeodataMap.js?v=180';
 
 /**
  * Deterministischer PRNG (Mulberry32) für reproduzierbare, ausgewogene Stadtbebauung.
