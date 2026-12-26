@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=130';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=184';
+import { buildLod2Buildings } from './lod2Loader.js?v=185';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=184';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=185';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -335,6 +335,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 6.5,
       colD: 9.8,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_478.build
+    },
+    {
+      id: 'lod2_810',
+      name: 'Poststraße 8 (Jugendhaus Leutkirch)',
+      x: 3.7,
+      z: 34.0,
+      rotYDeg: -40.3,
+      colW: 16.6,
+      colD: 12.6,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_810.build
     }
   ];
 

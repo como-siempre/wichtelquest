@@ -3735,6 +3735,394 @@ function buildPfefferbergweg3Lod2478({ config, edgeMaterial }) {
 }
 
 /**
+ * Schwarzes Oberlicht-Schild „JUGENDHAUS“ über dem Haupteingang (Poststraße 8).
+ */
+function createJugendhausSignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1E2124';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#F2F0E8';
+  ctx.font = '800 32px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('JUGENDHAUS', c.width / 2, c.height / 2 + 2);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Warm oliv-ockerfarbene vertikale Holzschalung (Deckleisten) für das OG von Poststraße 8.
+ */
+function createJugendhausSidingTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#9C9476';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 16) {
+    ctx.fillStyle = '#857E62';
+    ctx.fillRect(x, 0, 3, 256);
+    ctx.fillStyle = 'rgba(255,250,235,0.08)';
+    ctx.fillRect(x + 4, 0, 4, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Transparenter 8-zackiger Stern-/Rosetten-Giebellüfter für Poststraße 8.
+ */
+function createJugendhausRosetteTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = '#7A746A';
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const r = i % 2 === 0 ? 54 : 36;
+    const px = 64 + Math.cos(a) * r;
+    const py = 64 + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#25292E';
+  ctx.beginPath();
+  ctx.arc(64, 64, 24, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_810“ (Poststraße 8 – Jugendhaus Leutkirch):
+ * - Referenzen: Google Street View (Sept. 2023) + LoD2 (Hauptbau 12.6 × 12.6 m, Kreuzgiebel First 9.4 m, SO-Anbau +4.0 m)
+ * - Lokales -X = NW-Haupteingang (Doppeltreppe, „JUGENDHAUS“-Schild, Risalit), +Z = SW-Straße (L308), +X = SO-Terrassenanbau
+ * - Blaugrauer Sockel, beige Holzschindel-EG & Mittelrisalite, oliv-ockerfarbene vertikale Holzschalung im OG
+ * - Schieferblaue Klappläden & Ortgangbretter, taupefarbene Zierrahmen, 8-zackige Stern-Rosetten in den Giebeln
+ * - Kreuz-Satteldach in Terrakotta & eingeschossiger SO-Flachdach-Anbau mit blauer Dachterrassen-Balustrade
+ */
+function buildJugendhausLod2810({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_810_Jugendhaus';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plinthMat = matte('#6F7E8C');
+  const shingleMat = matte('#DDD1B7');
+  const sidingTex = createJugendhausSidingTexture();
+  const sidingMat = new THREE.MeshStandardMaterial({
+    map: sidingTex,
+    roughness: config.materials.roughness,
+    metalness: config.materials.metalness
+  });
+  const trimTaupeMat = matte('#7A746A');
+  const slateBlueMat = matte('#3C7399');
+  const roofMat = matte('#B85D43');
+  const soffitMat = matte('#D4D2CA');
+  const windowFrameMat = matte('#F6F5F0');
+  const windowGlassMat = matte('#314152');
+  const doorMat = matte('#7E877E');
+  const stoneStepMat = matte('#9E9D96');
+  const railDarkMat = matte('#292C30');
+
+  const W = 12.6;
+  const D = 12.6;
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const plinthH = 1.35;
+  const gfTopY = 4.15;
+  const eaveY = 6.2;
+  const ridgeY = 9.4;
+  const roofH = ridgeY - eaveY;
+  const over = 0.55;
+
+  // 1. Fundament-Schürze gegen Hangspalten
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.1, 1.6, D + 0.1), plinthMat);
+  skirt.position.y = -0.8;
+  g.add(skirt);
+
+  // 2. Blaugrauer Sockel (y: 0 .. 1.35)
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, plinthH, D + 0.14), plinthMat);
+  plinth.position.y = plinthH / 2;
+  g.add(plinth);
+
+  // Kleine weiße Kellerfenster an NW (-X) & SW (+Z)
+  [-3.8, -2.5].forEach((kz) => {
+    const cw = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 0.72), windowFrameMat);
+    cw.position.set(-halfW - 0.08, 0.65, kz);
+    cw.userData.noEdges = true;
+    g.add(cw);
+    const cg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.58), windowGlassMat);
+    cg.position.set(-halfW - 0.08, 0.65, kz);
+    cg.userData.noEdges = true;
+    g.add(cg);
+  });
+
+  // 3. Erdgeschoss (y: 1.35 .. 4.15) – beige Holzschindel-Optik
+  const gfH = gfTopY - plinthH;
+  const gfBody = new THREE.Mesh(new THREE.BoxGeometry(W, gfH, D), shingleMat);
+  gfBody.position.y = plinthH + gfH / 2;
+  g.add(gfBody);
+
+  // 4. Obergeschoss-Flanken (y: 4.15 .. 6.2) – leicht vorkragende oliv-ockerfarbene Holzschalung
+  const ogH = eaveY - gfTopY;
+  const ogBody = new THREE.Mesh(new THREE.BoxGeometry(W + 0.22, ogH, D + 0.22), sidingMat);
+  ogBody.position.y = gfTopY + ogH / 2;
+  g.add(ogBody);
+
+  // 5. Zwei Mittelrisalite (NW -X & SW +Z, Breite 4.4 m) in hellem Beige bis in den Giebel
+  const risW = 4.4;
+  const risProj = 0.55;
+  // NW-Risalit (-X)
+  const risNW = new THREE.Mesh(new THREE.BoxGeometry(risProj + 0.2, eaveY - plinthH, risW), shingleMat);
+  risNW.position.set(-halfW - risProj / 2 + 0.08, plinthH + (eaveY - plinthH) / 2, 0);
+  g.add(risNW);
+  // SW-Risalit (+Z)
+  const risSW = new THREE.Mesh(new THREE.BoxGeometry(risW, eaveY - plinthH, risProj + 0.2), shingleMat);
+  risSW.position.set(0, plinthH + (eaveY - plinthH) / 2, halfD + risProj / 2 - 0.08);
+  g.add(risSW);
+
+  // Giebeldreiecke für Kreuzgiebel (alle 4 Seiten)
+  const makeGableTri = (span, h, depth, rotY) => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-span / 2, 0);
+    sh.lineTo(0, h - 0.06);
+    sh.lineTo(span / 2, 0);
+    sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false });
+    geo.translate(0, 0, -depth / 2);
+    if (rotY) geo.rotateY(rotY);
+    geo.computeVertexNormals();
+    return geo;
+  };
+  const gableZ = new THREE.Mesh(makeGableTri(W + 0.22, roofH, D + risProj * 2 - 0.2, 0), shingleMat);
+  gableZ.position.set(0, eaveY, 0);
+  g.add(gableZ);
+  const gableX = new THREE.Mesh(makeGableTri(D + 0.22, roofH, W + risProj * 2 - 0.2, Math.PI / 2), shingleMat);
+  gableX.position.set(0, eaveY, 0);
+  g.add(gableX);
+
+  // 6. Kreuz-Satteldach (Terrakotta #B85D43) mit schieferblauen Ortgangblenden & weiter Auskragung
+  const addSaddleRoof = (span, len, rotY) => {
+    const rg = new THREE.Group();
+    rg.rotation.y = rotY;
+    const rHalf = span / 2 + over;
+    const rLen = len + over * 2;
+    const slopeLen = Math.hypot(rHalf, roofH);
+    const slopeAng = Math.atan2(roofH, rHalf);
+    [-1, 1].forEach((side) => {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.14, 0.2, rLen), roofMat);
+      slab.position.set(side * (rHalf / 2), eaveY + roofH / 2 - 0.04, 0);
+      slab.rotation.z = -side * slopeAng;
+      rg.add(slab);
+      // Hellgraue Untersicht
+      const sof = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.08, 0.06, rLen - 0.04), soffitMat);
+      sof.position.set(side * (rHalf / 2), eaveY + roofH / 2 - 0.14, 0);
+      sof.rotation.z = -side * slopeAng;
+      sof.userData.noEdges = true;
+      rg.add(sof);
+      // Schieferblaue Ortgangblenden vorne & hinten
+      [-rLen / 2 + 0.06, rLen / 2 - 0.06].forEach((fz) => {
+        const barge = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.18, 0.26, 0.12), slateBlueMat);
+        barge.position.set(side * (rHalf / 2), eaveY + roofH / 2 - 0.08, fz);
+        barge.rotation.z = -side * slopeAng;
+        barge.userData.noEdges = true;
+        rg.add(barge);
+      });
+    });
+    g.add(rg);
+  };
+  addSaddleRoof(W, D + risProj, 0);
+  addSaddleRoof(D, W + risProj, Math.PI / 2);
+
+  // 8-zackige Stern-Rosetten in den beiden Straßen-Giebeln (NW -X & SW +Z)
+  const rosTex = createJugendhausRosetteTexture();
+  const rosMat = new THREE.MeshStandardMaterial({
+    map: rosTex,
+    transparent: true,
+    alphaTest: 0.05,
+    roughness: 0.85,
+    metalness: 0.05
+  });
+  const rosNW = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), rosMat);
+  rosNW.position.set(-halfW - risProj + 0.02, eaveY + 1.85, 0);
+  rosNW.rotation.y = -Math.PI / 2;
+  rosNW.userData.noEdges = true;
+  g.add(rosNW);
+  const rosSW = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), rosMat);
+  rosSW.position.set(0, eaveY + 1.85, halfD + risProj - 0.02);
+  rosSW.userData.noEdges = true;
+  g.add(rosSW);
+
+  // 7. SO-Flachdach-Anbau (+X: X=+6.2..+10.2, Z=-0.5..+5.2, y=0..4.8) mit blauer Dachterrassen-Balustrade
+  const exW = 4.0;
+  const exD = 5.7;
+  const exH = 4.8;
+  const exX = halfW + exW / 2 - 0.1;
+  const exZ = 2.35;
+  const exSkirt = new THREE.Mesh(new THREE.BoxGeometry(exW, 1.6, exD), plinthMat);
+  exSkirt.position.set(exX, -0.8, exZ);
+  g.add(exSkirt);
+  const exBody = new THREE.Mesh(new THREE.BoxGeometry(exW, exH, exD), shingleMat);
+  exBody.position.set(exX, exH / 2, exZ);
+  g.add(exBody);
+  const exRoofCap = new THREE.Mesh(new THREE.BoxGeometry(exW + 0.24, 0.18, exD + 0.24), trimTaupeMat);
+  exRoofCap.position.set(exX, exH + 0.06, exZ);
+  g.add(exRoofCap);
+  // Schieferblaue Holz-Balustrade rund um die Dachterrasse
+  const railH = 0.95;
+  const makeRail = (rx, rz, rw, rd) => {
+    const r = new THREE.Mesh(new THREE.BoxGeometry(rw, railH, rd), slateBlueMat);
+    r.position.set(rx, exH + 0.15 + railH / 2, rz);
+    r.userData.noEdges = true;
+    g.add(r);
+  };
+  makeRail(exX + exW / 2 - 0.06, exZ, 0.12, exD);
+  makeRail(exX, exZ + exD / 2 - 0.06, exW, 0.12);
+  makeRail(exX, exZ - exD / 2 + 0.06, exW, 0.12);
+
+  // 8. NW-Haupteingang (-X): doppelläufige Steintreppe, Doppeltür, Vordach & „JUGENDHAUS“-Schild
+  const stairX = -halfW - risProj - 0.72;
+  const stairBase = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.32, 3.0), stoneStepMat);
+  stairBase.position.set(stairX, 0.66, 0);
+  g.add(stairBase);
+  // Flankierende Treppenläufe links & rechts
+  [-1.95, 1.95].forEach((tz) => {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 1.1), stoneStepMat);
+    step.position.set(stairX, 0.36, tz);
+    g.add(step);
+  });
+  // Schwarzes Metallgeländer am Podest
+  const pRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 3.05), railDarkMat);
+  pRail.position.set(stairX - 0.72, 1.72, 0);
+  pRail.userData.noEdges = true;
+  g.add(pRail);
+
+  // Graugrüne Doppeltür + „JUGENDHAUS“-Oberlichtschild + Vordach
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, 1.65), doorMat);
+  door.position.set(-halfW - risProj - 0.02, 2.52, 0);
+  door.userData.noEdges = true;
+  g.add(door);
+  const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.15, 1.25), windowGlassMat);
+  doorGlass.position.set(-halfW - risProj - 0.03, 2.75, 0);
+  doorGlass.userData.noEdges = true;
+  g.add(doorGlass);
+  const jhTex = createJugendhausSignTexture();
+  const jhSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.62, 0.38),
+    new THREE.MeshStandardMaterial({ map: jhTex, roughness: 0.7, metalness: 0.05 })
+  );
+  jhSign.position.set(-halfW - risProj - 0.08, 3.68, 0);
+  jhSign.rotation.y = -Math.PI / 2;
+  jhSign.userData.noEdges = true;
+  g.add(jhSign);
+  const doorCanopy = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 2.25), trimTaupeMat);
+  doorCanopy.position.set(-halfW - risProj - 0.42, 3.96, 0);
+  g.add(doorCanopy);
+
+  // 9. Fenster mit schieferblauen Klappläden & taupefarbenen Zierrahmen
+  function addJugendhausWindow(x, y, z, rotY, w = 1.15, h = 1.48, shutters = true) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    // Zierrahmen oben & unten
+    const topT = new THREE.Mesh(new THREE.BoxGeometry(w + 0.32, 0.22, 0.07), trimTaupeMat);
+    topT.position.set(0, h / 2 + 0.1, 0.02);
+    topT.userData.noEdges = true;
+    wg.add(topT);
+    const botT = new THREE.Mesh(new THREE.BoxGeometry(w + 0.28, 0.14, 0.08), trimTaupeMat);
+    botT.position.set(0, -h / 2 - 0.07, 0.03);
+    botT.userData.noEdges = true;
+    wg.add(botT);
+    // Weißer Rahmen & Glas
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.09), windowFrameMat);
+    frame.position.z = 0.04;
+    frame.userData.noEdges = true;
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, h - 0.14, 0.1), windowGlassMat);
+    glass.position.z = 0.045;
+    glass.userData.noEdges = true;
+    wg.add(glass);
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, h - 0.12, 0.03), windowFrameMat);
+    vBar.position.z = 0.095;
+    vBar.userData.noEdges = true;
+    wg.add(vBar);
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(w - 0.12, 0.06, 0.03), windowFrameMat);
+    hBar.position.set(0, h * 0.2, 0.095);
+    hBar.userData.noEdges = true;
+    wg.add(hBar);
+    if (shutters) {
+      const sW = w * 0.44;
+      [-w / 2 - sW / 2 - 0.03, w / 2 + sW / 2 + 0.03].forEach((sx) => {
+        const sh = new THREE.Mesh(new THREE.BoxGeometry(sW, h, 0.07), slateBlueMat);
+        sh.position.set(sx, 0, 0.065);
+        sh.userData.noEdges = true;
+        wg.add(sh);
+      });
+    }
+    g.add(wg);
+  }
+
+  // NW-Fassade (-X): Eingangsbereich + gepaarte EG-Fenster + OG-Fenster
+  addJugendhausWindow(-halfW - 0.02, 2.75, -3.9, -Math.PI / 2, 1.85, 1.55, true);
+  addJugendhausWindow(-halfW - 0.02, 2.75, 3.9, -Math.PI / 2, 1.85, 1.55, true);
+  addJugendhausWindow(-halfW - 0.12, 5.2, -4.65, -Math.PI / 2, 0.85, 1.05, false);
+  addJugendhausWindow(-halfW - 0.12, 5.2, -3.25, -Math.PI / 2, 0.85, 1.05, false);
+  addJugendhausWindow(-halfW - risProj - 0.02, 5.55, 0, -Math.PI / 2, 1.25, 1.38, true);
+  addJugendhausWindow(-halfW - 0.12, 5.2, 3.9, -Math.PI / 2, 1.55, 1.25, true);
+
+  // SW-Fassade (+Z, L308)
+  addJugendhausWindow(0, 2.75, halfD + risProj - 0.02, 0, 2.05, 1.55, true);
+  addJugendhausWindow(-4.0, 2.75, halfD + 0.02, 0, 1.25, 1.55, true);
+  addJugendhausWindow(4.0, 2.75, halfD + 0.02, 0, 1.25, 1.55, true);
+  addJugendhausWindow(0, 5.55, halfD + risProj - 0.02, 0, 1.65, 1.38, false);
+  addJugendhausWindow(-4.0, 5.2, halfD + 0.12, 0, 1.15, 1.18, true);
+  addJugendhausWindow(4.0, 5.2, halfD + 0.12, 0, 1.15, 1.18, true);
+
+  // NO- (-Z) & SO-Fassade (+X) für Rundum-Ansicht
+  [-3.8, 0, 3.8].forEach((nx) => {
+    addJugendhausWindow(nx, 2.75, -halfD - 0.02, Math.PI, 1.15, 1.45, true);
+    addJugendhausWindow(nx, 5.2, -halfD - 0.12, Math.PI, 1.15, 1.18, true);
+  });
+  addJugendhausWindow(halfW + exW - 0.1, 2.55, exZ, Math.PI / 2, 1.55, 1.45, true);
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -3819,5 +4207,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 9,
     build: buildPfefferbergweg3Lod2478
+  },
+  lod2_810: {
+    name: 'Poststraße 8 (Jugendhaus Leutkirch)',
+    x: 3.7,
+    z: 34.0,
+    rotYDeg: -40.3,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 12,
+    build: buildJugendhausLod2810
   }
 };
