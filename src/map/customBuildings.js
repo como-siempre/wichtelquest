@@ -5081,6 +5081,297 @@ function buildBahnhofLeutkirchLod2014({ config, edgeMaterial }) {
 }
 
 /**
+ * Quadratisches blau-rot-goldenes Turmuhr-Zifferblatt für den Bockturm (West- & Südseite).
+ */
+function createBockturmClockTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  // Rot-brauner Außenrahmen
+  ctx.fillStyle = '#9F3C2F';
+  ctx.fillRect(0, 0, 256, 256);
+  // Schieferblaues Innenfeld
+  ctx.fillStyle = '#314D63';
+  ctx.fillRect(16, 16, 224, 224);
+  // Feiner goldener Innenrahmen
+  ctx.strokeStyle = '#DFBF6B';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(20, 20, 216, 216);
+  // Goldener Ziffernring
+  ctx.strokeStyle = '#E5C76F';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(128, 128, 86, 0, Math.PI * 2);
+  ctx.stroke();
+  // 12 goldene Stundenstriche
+  ctx.strokeStyle = '#F0D88A';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.lineWidth = i % 3 === 0 ? 7 : 4;
+    ctx.beginPath();
+    ctx.moveTo(128 + Math.cos(a) * 62, 128 + Math.sin(a) * 62);
+    ctx.lineTo(128 + Math.cos(a) * 78, 128 + Math.sin(a) * 78);
+    ctx.stroke();
+  }
+  // Goldene Zeiger (ca. 10:12)
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#F5DE93';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(128, 128);
+  ctx.lineTo(84, 96);
+  ctx.stroke();
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(128, 128);
+  ctx.lineTo(182, 92);
+  ctx.stroke();
+  ctx.fillStyle = '#F5DE93';
+  ctx.beginPath();
+  ctx.arc(128, 128, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „hero_bockturm“ (Bockturm, Gänsbühl 6, Leutkirch):
+ * - Referenzen: Google Street View & place photos (März 2026 / Jan. 2025 / Okt. 2020)
+ * - Lokales -X = Westseite (Gänsbühl-Platz: Eingang, Laterne, 3 Schlitze, Uhr, vorkragender Erker!)
+ * - Lokales +Z = Südseite (Giebelwand: Uhr, Schlitze, Giebelluke)
+ * - Lokales +X = Ostseite (abgesetzter Sockel, 4 gestapelte Schießscharten, ohne Uhr & ohne Erker)
+ * - Lokales -Z = Nordseite (Giebelwand Richtung Stadtmauer/Museum im Bock)
+ * - Steiles rotbraunes Satteldach (First N–S) mit grün-patiniertem Dachreiter, Spitzhelm & Wetterfahne
+ */
+function buildBockturmHero({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_hero_bockturm';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plasterMat = matte('#ECE6D7');
+  const plinthMat = matte('#DDD6C6');
+  const foundationMat = matte('#ABA599');
+  const roofMat = matte('#B35139', { side: THREE.DoubleSide });
+  const corbelMat = matte('#9E4A36');
+  const copperMat = matte('#4D7468', { roughness: 0.58, metalness: 0.3 });
+  const belfryDarkMat = matte('#252E2C');
+  const woodDoorMat = matte('#5A4030');
+  const darkSlitMat = matte('#2B3136');
+  const stoneStepMat = matte('#B9B3A8');
+  const metalMat = matte('#2D3136', { roughness: 0.55, metalness: 0.4 });
+  const clockTex = createBockturmClockTexture();
+  const clockMat = matte('#FFFFFF', { map: clockTex });
+
+  const W = 5.1;
+  const D = 5.2;
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const eaveY = 22.8;
+  const ridgeY = 29.2;
+  const roofH = ridgeY - eaveY;
+  const ov = 0.32;
+
+  // 1. Fundament-Schürze gegen Hangspalten
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.35, 1.8, D + 0.35), foundationMat);
+  skirt.position.y = -0.9;
+  g.add(skirt);
+
+  // 2. Leicht abgesetzter Sockel auf der äußeren Ost-/Südseite (ca. 1 Geschoss hoch)
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.34, 5.2, D + 0.14), plinthMat);
+  plinth.position.set(0.14, 2.6, 0);
+  g.add(plinth);
+  const plinthCap = new THREE.Mesh(new THREE.BoxGeometry(W + 0.42, 0.24, D + 0.2), plinthMat);
+  plinthCap.position.set(0.14, 5.28, 0);
+  plinthCap.userData.noEdges = true;
+  g.add(plinthCap);
+
+  // 3. Hoher, schlanker cremefarbener Haupt-Turmschaft (ohne vorkragendes Fachwerk-OG!)
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(W, eaveY, D), plasterMat);
+  shaft.position.y = eaveY / 2;
+  g.add(shaft);
+
+  // 4. Hohe dreieckige Giebelwände auf Süd (+Z) und Nord (-Z) (First läuft N–S entlang Z!)
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-halfW, 0);
+  gableShape.lineTo(halfW, 0);
+  gableShape.lineTo(0, roofH);
+  gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: D, bevelEnabled: false });
+  const gableMesh = new THREE.Mesh(gableGeo, plasterMat);
+  gableMesh.position.set(0, eaveY, -halfD);
+  g.add(gableMesh);
+
+  // 5. Steiles rotbraunes Terrakotta-Satteldach (West- & Ost-Dachfläche)
+  const slopeRun = halfW + ov;
+  const slopeRise = roofH * ((halfW + ov) / halfW);
+  const slopeLen = Math.hypot(slopeRun, slopeRise);
+  const slopeAng = Math.atan2(roofH, halfW);
+  const midY = (eaveY + ridgeY) / 2 - (ov / halfW) * roofH * 0.45 + 0.10;
+  [-1, 1].forEach((sideX) => {
+    const plane = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.26, D + ov * 1.4), roofMat);
+    plane.position.set(sideX * (halfW + ov) * 0.5, midY, 0);
+    plane.rotation.z = -sideX * slopeAng;
+    g.add(plane);
+  });
+
+  // Firstkappe
+  const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, D + ov * 1.4), roofMat);
+  ridgeCap.position.set(0, ridgeY + 0.12, 0);
+  ridgeCap.userData.noEdges = true;
+  g.add(ridgeCap);
+
+  // 6. Grün-patinierter Dachreiter (Glockentürmchen) + Spitzhelm + Wetterfahne
+  const turretBase = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.96, 1.35, 8), copperMat);
+  turretBase.position.y = ridgeY + 0.55;
+  g.add(turretBase);
+  const belfry = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 1.05, 8), belfryDarkMat);
+  belfry.position.y = ridgeY + 1.55;
+  belfry.userData.noEdges = true;
+  g.add(belfry);
+  // 4 schmale Eckpfeiler am offenen Glockenstuhl
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.15, 0.14), copperMat);
+    p.position.set(Math.cos(a) * 0.72, ridgeY + 1.55, Math.sin(a) * 0.72);
+    p.userData.noEdges = true;
+    g.add(p);
+  }
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(1.06, 3.3, 8), copperMat);
+  spire.position.y = ridgeY + 2.0 + 1.65;
+  g.add(spire);
+  // Schlanke Metall-Stange + Knauf + Wetterfahne
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, 2.05, 6), metalMat);
+  rod.position.y = ridgeY + 5.95;
+  rod.userData.noEdges = true;
+  g.add(rod);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), matte('#C9A44A'));
+  knob.position.y = ridgeY + 5.35;
+  knob.userData.noEdges = true;
+  g.add(knob);
+  const vane = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.24, 0.05), metalMat);
+  vane.position.set(0.38, ridgeY + 6.72, 0);
+  vane.userData.noEdges = true;
+  g.add(vane);
+
+  // 7. Markanter weißer Eckerker / Auslucht-Turm an der oberen WEST-Traufe (-X)
+  const erkerX = -halfW - 0.36;
+  const erkerY = eaveY - 0.15;
+  const erkerCorbel = new THREE.Mesh(new THREE.ConeGeometry(0.82, 1.15, 8), corbelMat);
+  erkerCorbel.rotation.x = Math.PI;
+  erkerCorbel.position.set(erkerX, erkerY - 1.45, 0);
+  g.add(erkerCorbel);
+  const erkerBody = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.78, 1.95, 8), plasterMat);
+  erkerBody.position.set(erkerX, erkerY + 0.05, 0);
+  g.add(erkerBody);
+  const erkerCap = new THREE.Mesh(new THREE.ConeGeometry(1.02, 1.15, 8), roofMat);
+  erkerCap.position.set(erkerX, erkerY + 1.55, 0);
+  g.add(erkerCap);
+  const erkerWin = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.68, 0.42), darkSlitMat);
+  erkerWin.position.set(erkerX - 0.74, erkerY + 0.12, 0);
+  erkerWin.userData.noEdges = true;
+  g.add(erkerWin);
+  [-0.52, 0.52].forEach((oz) => {
+    const sw = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.62, 0.16), darkSlitMat);
+    sw.position.set(erkerX - 0.42, erkerY + 0.12, oz);
+    sw.userData.noEdges = true;
+    g.add(sw);
+  });
+
+  // Hilfsfunktion: Schmale Schießscharte / Turmfenster
+  function addSlit(x, y, z, w, h, dAxis) {
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(dAxis === 'x' ? 0.12 : w + 0.16, h + 0.16, dAxis === 'z' ? 0.12 : w + 0.16),
+      plinthMat
+    );
+    frame.position.set(x, y, z);
+    frame.userData.noEdges = true;
+    g.add(frame);
+    const hole = new THREE.Mesh(
+      new THREE.BoxGeometry(dAxis === 'x' ? 0.16 : w, h, dAxis === 'z' ? 0.16 : w),
+      darkSlitMat
+    );
+    hole.position.set(x, y, z);
+    hole.userData.noEdges = true;
+    g.add(hole);
+  }
+
+  // 8. WEST-FASSADE (-X, Gänsbühl-Platz): Tür, Stufen, Laterne, Schlitze & große Quadratuhr
+  // Zwei Steinstufen + Holztür leicht nach links versetzt (-Z)
+  const step1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.22, 1.55), stoneStepMat);
+  step1.position.set(-halfW - 0.35, 0.11, -0.78);
+  step1.userData.noEdges = true;
+  g.add(step1);
+  const step2 = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 1.42), stoneStepMat);
+  step2.position.set(-halfW - 0.22, 0.22, -0.78);
+  step2.userData.noEdges = true;
+  g.add(step2);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.25, 1.12), woodDoorMat);
+  door.position.set(-halfW - 0.04, 1.52, -0.78);
+  door.userData.noEdges = true;
+  g.add(door);
+  // Schmiedeeiserne Wandlaterne über der Tür
+  const lanternArm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.08), metalMat);
+  lanternArm.position.set(-halfW - 0.28, 3.65, -0.78);
+  lanternArm.userData.noEdges = true;
+  g.add(lanternArm);
+  const lanternBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.48, 0.32), matte('#E8E1C8'));
+  lanternBox.position.set(-halfW - 0.48, 3.42, -0.78);
+  lanternBox.userData.noEdges = true;
+  g.add(lanternBox);
+  // Kleines vergittertes Fenster rechts neben der Tür + mittleres Quadratfenster
+  addSlit(-halfW - 0.02, 1.85, 1.25, 0.62, 0.62, 'x');
+  addSlit(-halfW - 0.02, 7.2, 0.0, 0.56, 0.56, 'x');
+  // 3 gestapelte vertikale Schießscharten
+  [10.2, 13.0, 15.6].forEach((sy) => addSlit(-halfW - 0.02, sy, 0.0, 0.38, 0.96, 'x'));
+  // Große quadratische blau-rot-goldene Turmuhr direkt unter dem Erker
+  const clockWest = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 2.15), clockMat);
+  clockWest.rotation.y = -Math.PI / 2;
+  clockWest.position.set(-halfW - 0.06, 18.85, 0.0);
+  clockWest.userData.noEdges = true;
+  g.add(clockWest);
+
+  // 9. SÜD-FASSADE (+Z, Giebelwand): Uhr, Schlitze & Giebelluke
+  addSlit(0, 11.4, halfD + 0.02, 0.42, 1.12, 'z');
+  const clockSouth = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 2.05), clockMat);
+  clockSouth.position.set(0, 18.8, halfD + 0.06);
+  clockSouth.userData.noEdges = true;
+  g.add(clockSouth);
+  addSlit(0, 22.8, halfD + 0.02, 0.38, 0.96, 'z');
+  addSlit(0, 25.4, halfD + 0.02, 0.72, 1.05, 'z');
+
+  // 10. OST-FASSADE (+X, Oberer Graben): Sockelfenster + 4 Schießscharten (ohne Uhr / ohne Erker)
+  addSlit(halfW + 0.31, 2.7, 0.2, 0.78, 0.68, 'x');
+  [8.4, 12.6, 16.4, 20.1].forEach((sy) => addSlit(halfW + 0.02, sy, 0.0, 0.40, 1.02, 'x'));
+
+  // 11. NORD-FASSADE (-Z, Stadtmauer-Seite): Schießscharte & Giebelluke
+  addSlit(0, 16.2, -halfD - 0.02, 0.38, 0.98, 'z');
+  addSlit(0, 24.8, -halfD - 0.02, 0.68, 0.98, 'z');
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -5192,5 +5483,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 22,
     build: buildBahnhofLeutkirchLod2014
+  },
+  hero_bockturm: {
+    name: 'Bockturm',
+    x: 202.0,
+    z: -211.4,
+    rotYDeg: 14,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 6,
+    build: buildBockturmHero
   }
 };

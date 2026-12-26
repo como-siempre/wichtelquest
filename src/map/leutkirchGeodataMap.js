@@ -4,7 +4,7 @@ import { buildRoadNetwork } from './roadNetwork.js?v=189';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { buildLod2Buildings } from './lod2Loader.js?v=188';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=188';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=190';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -207,7 +207,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       gaensbuehl: { ...config.heroSpots.gaensbuehl, x: 184.0, z: -188.0, rotationY: 0.15, disabled: false },
       rathaus: { ...config.heroSpots.rathaus, x: 171.5, z: -154.0, rotationY: -Math.PI / 2, scale: 1.0, disabled: false },
       bockgebaeude: { ...config.heroSpots.bockgebaeude, x: 188.2, z: -215.4, rotationY: 0.55, scale: 1.0, disabled: false },
-      bockturm: { ...config.heroSpots.bockturm, x: 202.0, z: -211.4, rotationY: 0.25, scale: 1.0, disabled: false },
+      bockturm: { ...config.heroSpots.bockturm, x: 202.0, z: -211.4, rotationY: 0.25, scale: 1.0, disabled: true },
       stMartin: { ...config.heroSpots.stMartin, x: 208.0, z: -46.2, rotationY: 0.35, scale: 1.05, disabled: false },
       dreifaltigkeitskirche: { ...config.heroSpots.dreifaltigkeitskirche, x: 13.2, z: -89.1, rotationY: -1.04, scale: 1.0, disabled: false },
       kornhaus: { ...config.heroSpots.kornhaus, x: 124.5, z: -209.9, rotationY: -1.22, scale: 1.0, disabled: false },
@@ -365,6 +365,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 37.0,
       colD: 14.8,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_014.build
+    },
+    {
+      id: 'hero_bockturm',
+      name: 'Bockturm',
+      x: 202.0,
+      z: -211.4,
+      rotYDeg: 14,
+      colW: 5.4,
+      colD: 5.4,
+      build: CUSTOM_BUILDING_OVERRIDES.hero_bockturm.build
     }
   ];
 
