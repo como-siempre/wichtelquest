@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=130';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=181';
+import { buildLod2Buildings } from './lod2Loader.js?v=182';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=179';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=182';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -305,6 +305,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 14.6,
       colD: 9.6,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_288.build
+    },
+    {
+      id: 'lod2_814',
+      name: 'Brauerei-Gasthof zum Mohren (Wangener Straße 1)',
+      x: 154.5,
+      z: 80.2,
+      rotYDeg: -26.7,
+      colW: 30.8,
+      colD: 12.0,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_814.build
     }
   ];
 

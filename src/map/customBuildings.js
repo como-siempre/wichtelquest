@@ -2673,6 +2673,425 @@ function buildStadtvilla1908Lod2288({ config, edgeMaterial }) {
 }
 
 /**
+ * Kalligrafischer Fassadenschriftzug für den Brauerei-Gasthof zum Mohren (transparent).
+ */
+function createMohrenScriptTexture(label, width = 1024, height = 160) {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#5D4433';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const fontSize = label.length > 24 ? 58 : 66;
+  ctx.font = `italic 700 ${fontSize}px Georgia, "Times New Roman", serif`;
+  ctx.fillText(label, width / 2, height / 2);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Ovales Wirtshausschild „Gasthof Mohren“ für den schmiedeeisernen Eck-Ausleger.
+ */
+function createMohrenAuslegerTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 192;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#F7F4EC';
+  ctx.strokeStyle = '#2B241E';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.ellipse(128, 96, 114, 80, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#B8923A';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.ellipse(128, 96, 100, 68, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#2B241E';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'italic 700 40px Georgia, "Times New Roman", serif';
+  ctx.fillText('Gasthof', 128, 76);
+  ctx.font = 'italic 700 42px Georgia, "Times New Roman", serif';
+  ctx.fillText('Mohren', 128, 120);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Rote horizontal gelattete Speisekarten-Tafel an der SW-Ecke (Wangener Straße).
+ */
+function createMohrenMenuBoardTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#9E3A2F';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#6E241C';
+  for (let y = 0; y < 256; y += 16) {
+    ctx.fillRect(0, y, 256, 3);
+  }
+  // Zwei weiße Speisekarten-Aushänge
+  ctx.fillStyle = '#F2EFE6';
+  ctx.fillRect(36, 48, 84, 112);
+  ctx.fillRect(136, 48, 84, 112);
+  ctx.fillStyle = '#6B7280';
+  for (let i = 0; i < 6; i++) {
+    ctx.fillRect(46, 66 + i * 14, 64, 4);
+    ctx.fillRect(146, 66 + i * 14, 64, 4);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_814“ (Brauerei-Gasthof zum Mohren, Wangener Straße 1):
+ * - Referenzen: Google Street View (Mai 2022 / Sept. 2023) + LoD2 (30.8 × 12.0 m, Traufe 5.75 m, First 12.8 m)
+ * - Lokale Achse bei rotY = -26.7°: -X = Wangener Straße (West-Stirnseite), +Z = Biergarten (Süd), -Z = Eschach (Nord)
+ * - Cremeweiße Putzfassade mit niedrigem grauem Sockel, olivgrünen Klappläden & Lüftlmalerei-Verdachungen
+ * - Hohes steiles Walmdach in verwittertem Terrakotta-Rotbraun, 2 Backstein-Schornsteine & dunkle Schleppgaube (-X)
+ * - Schmiedeeiserner Eck-Ausleger „Gasthof Mohren“ (SW), rote Speisekarten-Tafel, Vordach-Haupteingang (+Z)
+ *   sowie 2 kompakte weiße Biergarten-Sonnenschirme mit Holztischen an der Südseite
+ */
+function buildGasthofMohrenLod2814({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_814_GasthofMohren';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plasterMat = matte('#F1EDE4');
+  const plinthMat = matte('#B2B1AA');
+  const trimMat = matte('#C7B69E');
+  const roofMat = matte('#A8543B');
+  const chimneyMat = matte('#9C5440');
+  const gutterMat = matte('#4A3E36');
+  const shutterMat = matte('#5E7354');
+  const windowFrameMat = matte('#F8F7F3');
+  const windowGlassMat = matte('#354554');
+  const dormerWallMat = matte('#4D433C');
+  const woodDarkMat = matte('#5D3D2A');
+  const ironBlackMat = matte('#25272B');
+  const goldMat = matte('#C69C3A', { roughness: 0.45, metalness: 0.35 });
+  const umbrellaMat = matte('#F5F2EB');
+  const tableWoodMat = matte('#A87B4F');
+
+  const W = 30.8;
+  const D = 12.0;
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const plinthH = 0.45;
+  const eaveY = 5.75;
+  const ridgeY = 12.8;
+  const roofH = ridgeY - eaveY;
+  const over = 0.48;
+  const ridgeLen = 23.2;
+
+  // 1. Fundament-Schürze gegen Hangspalten
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.1, 1.6, D + 0.1), plinthMat);
+  skirt.position.y = -0.8;
+  g.add(skirt);
+
+  // 2. Niedriger hellgrauer Sockel
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, plinthH, D + 0.14), plinthMat);
+  plinth.position.y = plinthH / 2;
+  g.add(plinth);
+
+  // 3. Cremeweißer Putzkörper (y: 0.45 .. 5.75)
+  const bodyH = eaveY - plinthH;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, bodyH, D), plasterMat);
+  body.position.y = plinthH + bodyH / 2;
+  g.add(body);
+
+  // Dezentes Traufgesimsband
+  const eaveTrim = new THREE.Mesh(new THREE.BoxGeometry(W + 0.24, 0.2, D + 0.24), trimMat);
+  eaveTrim.position.y = eaveY - 0.1;
+  g.add(eaveTrim);
+
+  // 4. Markantes hohes, steiles Walmdach (y: 5.75 .. 12.8, Firstlänge 23.2 m entlang X)
+  const hw = halfW + over;
+  const hd = halfD + over;
+  const hr = ridgeLen / 2;
+  const roofPositions = new Float32Array([
+    // Süd (+Z)
+    -hw, 0, hd,   hw, 0, hd,   hr, roofH, 0,
+    -hw, 0, hd,   hr, roofH, 0, -hr, roofH, 0,
+    // Nord (-Z)
+     hw, 0, -hd, -hw, 0, -hd, -hr, roofH, 0,
+     hw, 0, -hd, -hr, roofH, 0,  hr, roofH, 0,
+    // West (-X, Wangener Straße)
+    -hw, 0, -hd, -hw, 0, hd,  -hr, roofH, 0,
+    // Ost (+X)
+     hw, 0, hd,   hw, 0, -hd,  hr, roofH, 0
+  ]);
+  const roofGeo = new THREE.BufferGeometry();
+  roofGeo.setAttribute('position', new THREE.BufferAttribute(roofPositions, 3));
+  roofGeo.computeVertexNormals();
+  const roof = new THREE.Mesh(roofGeo, roofMat);
+  roof.position.y = eaveY - 0.08;
+  g.add(roof);
+
+  // Dunkelbraune Regenrinnen entlang Nord & Süd
+  [-hd, hd].forEach((gz) => {
+    const gutter = new THREE.Mesh(new THREE.BoxGeometry(W + over * 2, 0.14, 0.16), gutterMat);
+    gutter.position.set(0, eaveY - 0.1, gz);
+    gutter.userData.noEdges = true;
+    g.add(gutter);
+  });
+
+  // 5. Zwei hohe Backstein-Schornsteine auf dem Hauptfirst
+  [-5.8, 3.6].forEach((cx) => {
+    const stack = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.35, 0.95), chimneyMat);
+    stack.position.set(cx, ridgeY + 0.55, 0);
+    g.add(stack);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.16, 1.12), gutterMat);
+    cap.position.set(cx, ridgeY + 1.75, 0);
+    cap.userData.noEdges = true;
+    g.add(cap);
+  });
+
+  // 6. Dunkle 2-fenstrige Schleppgaube auf der West-Dachfläche (-X, Wangener Straße)
+  const dormer = new THREE.Group();
+  dormer.position.set(-halfW + 1.7, eaveY + 1.55, 0);
+  const dBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.45, 3.1), dormerWallMat);
+  dormer.add(dBody);
+  const dRoof = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.18, 3.4), gutterMat);
+  dRoof.position.set(-0.08, 0.78, 0);
+  dRoof.rotation.z = 0.16;
+  dormer.add(dRoof);
+  [-0.72, 0.72].forEach((wz) => {
+    const dWin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.78, 0.85), windowFrameMat);
+    dWin.position.set(-1.3, 0.02, wz);
+    dWin.userData.noEdges = true;
+    dormer.add(dWin);
+    const dGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.62, 0.68), windowGlassMat);
+    dGlass.position.set(-1.3, 0.02, wz);
+    dGlass.userData.noEdges = true;
+    dormer.add(dGlass);
+  });
+  g.add(dormer);
+
+  // 7. Hilfsfunktion: Fenster mit weißen Sprossen, Lüftlmalerei-Verdachung & olivgrünen Klappläden
+  function addMohrenWindow(x, y, z, rotY, w = 1.15, h = 1.42) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+
+    // Lüftlmalerei-Giebelverdachung oben & Schürze unten
+    const pediment = new THREE.Mesh(new THREE.BoxGeometry(w + 0.34, 0.22, 0.06), trimMat);
+    pediment.position.set(0, h / 2 + 0.16, 0.02);
+    pediment.userData.noEdges = true;
+    wg.add(pediment);
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.26, 0.05), trimMat);
+    apron.position.set(0, -h / 2 - 0.16, 0.02);
+    apron.userData.noEdges = true;
+    wg.add(apron);
+
+    // Weißer Rahmen & dunkles Glas
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), windowFrameMat);
+    frame.position.z = 0.04;
+    frame.userData.noEdges = true;
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, h - 0.14, 0.09), windowGlassMat);
+    glass.position.z = 0.045;
+    glass.userData.noEdges = true;
+    wg.add(glass);
+
+    // Kreuzsprossen (4-teilig)
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, h - 0.12, 0.03), windowFrameMat);
+    vBar.position.z = 0.09;
+    vBar.userData.noEdges = true;
+    wg.add(vBar);
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(w - 0.12, 0.06, 0.03), windowFrameMat);
+    hBar.position.set(0, 0.06, 0.09);
+    hBar.userData.noEdges = true;
+    wg.add(hBar);
+
+    // Olivgrüne Klappläden links & rechts
+    const sW = w * 0.44;
+    [-w / 2 - sW / 2 - 0.04, w / 2 + sW / 2 + 0.04].forEach((sx) => {
+      const shutter = new THREE.Mesh(new THREE.BoxGeometry(sW, h - 0.04, 0.07), shutterMat);
+      shutter.position.set(sx, 0, 0.065);
+      shutter.userData.noEdges = true;
+      wg.add(shutter);
+    });
+
+    g.add(wg);
+  }
+
+  // Westseite (-X, Wangener Straße): 4 regelmäßige Achsen
+  [-4.1, -1.35, 1.35, 4.1].forEach((wz) => {
+    addMohrenWindow(-halfW, 1.85, wz, -Math.PI / 2, 1.05, 1.32);
+    addMohrenWindow(-halfW, 4.25, wz, -Math.PI / 2, 1.05, 1.32);
+  });
+
+  // Südseite (+Z, Biergarten): 7 Achsen im 1. OG, 6 im EG + Haupteingang
+  const southCols = [-12.0, -8.2, -4.4, -0.6, 3.2, 7.0, 10.8];
+  southCols.forEach((sx, idx) => {
+    addMohrenWindow(sx, 4.25, halfD, 0, 1.15, 1.38);
+    if (idx !== 2) {
+      addMohrenWindow(sx, 1.85, halfD, 0, 1.15, 1.38);
+    }
+  });
+
+  // Haupteingang Südseite (+Z) mit ziegelgedecktem Holzvordach
+  const sDoorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.35, 0.14), trimMat);
+  sDoorFrame.position.set(-4.4, 1.38, halfD + 0.03);
+  sDoorFrame.userData.noEdges = true;
+  g.add(sDoorFrame);
+  const sDoor = new THREE.Mesh(new THREE.BoxGeometry(1.32, 2.2, 0.16), woodDarkMat);
+  sDoor.position.set(-4.4, 1.32, halfD + 0.05);
+  sDoor.userData.noEdges = true;
+  g.add(sDoor);
+  const sCanopy = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 1.45), roofMat);
+  sCanopy.position.set(-4.4, 2.75, halfD + 0.65);
+  sCanopy.rotation.x = 0.28;
+  g.add(sCanopy);
+  [-5.45, -3.35].forEach((px) => {
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.85, 0.12), woodDarkMat);
+    brace.position.set(px, 2.38, halfD + 0.45);
+    brace.rotation.x = -0.65;
+    brace.userData.noEdges = true;
+    g.add(brace);
+  });
+
+  // Nordseite (-Z, Eschach / Stadtbach): 8 Achsen + Nebeneingang
+  const northCols = [-12.6, -9.0, -5.4, -1.8, 1.8, 5.4, 9.0, 12.6];
+  northCols.forEach((nx, idx) => {
+    addMohrenWindow(nx, 4.25, -halfD, Math.PI, 1.15, 1.38);
+    if (idx !== 4) {
+      addMohrenWindow(nx, 1.85, -halfD, Math.PI, 1.15, 1.38);
+    }
+  });
+  const nDoor = new THREE.Mesh(new THREE.BoxGeometry(1.22, 2.15, 0.14), woodDarkMat);
+  nDoor.position.set(1.8, 1.3, -halfD - 0.04);
+  nDoor.userData.noEdges = true;
+  g.add(nDoor);
+
+  // Ostseite (+X): 3 Achsen
+  [-3.2, 0, 3.2].forEach((oz) => {
+    addMohrenWindow(halfW, 1.85, oz, Math.PI / 2, 1.05, 1.32);
+    addMohrenWindow(halfW, 4.25, oz, Math.PI / 2, 1.05, 1.32);
+  });
+
+  // 8. Kalligrafische Fassaden-Schriftzüge (transparent, MeshStandardMaterial)
+  const addScriptSign = (label, x, y, z, rotY, pw, ph) => {
+    const tex = createMohrenScriptTexture(label);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      transparent: true,
+      alphaTest: 0.05,
+      roughness: 0.9,
+      metalness: 0.0
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotY;
+    mesh.userData.noEdges = true;
+    g.add(mesh);
+  };
+  addScriptSign('Brauerei-Gasthof zum Mohren', -halfW - 0.05, 3.02, 0, -Math.PI / 2, 7.2, 1.05);
+  addScriptSign('Brauerei-Gasthof Mohren', -1.8, 3.02, halfD + 0.05, 0, 8.6, 1.1);
+  addScriptSign('Brauerei-Gasthof Mohren', -5.4, 3.02, -halfD - 0.05, Math.PI, 8.6, 1.1);
+
+  // 9. Schmiedeeiserner Eck-Ausleger „Gasthof Mohren“ an der SW-Ecke (-X, +Z)
+  const bracket = new THREE.Group();
+  bracket.position.set(-halfW, 4.15, halfD - 0.4);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 0.08), ironBlackMat);
+  arm.position.set(-0.88, 0.25, 0);
+  arm.userData.noEdges = true;
+  bracket.add(arm);
+  const scroll = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.06, 0.06), goldMat);
+  scroll.position.set(-0.62, 0.02, 0);
+  scroll.rotation.z = 0.42;
+  scroll.userData.noEdges = true;
+  bracket.add(scroll);
+  const signTex = createMohrenAuslegerTexture();
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    transparent: true,
+    alphaTest: 0.05,
+    side: THREE.DoubleSide,
+    roughness: 0.55,
+    metalness: 0.1
+  });
+  const ovalSign = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.86), signMat);
+  ovalSign.position.set(-1.35, -0.35, 0);
+  ovalSign.userData.noEdges = true;
+  bracket.add(ovalSign);
+  g.add(bracket);
+
+  // 10. Rote gelattete Speisekarten-Tafel an der SW-Ecke (+Z Seite)
+  const menuTex = createMohrenMenuBoardTexture();
+  const menuStand = new THREE.Mesh(
+    new THREE.BoxGeometry(1.65, 1.75, 0.14),
+    matte('#FFFFFF', { map: menuTex })
+  );
+  menuStand.position.set(-halfW + 1.65, 1.15, halfD + 0.55);
+  menuStand.rotation.y = 0.0;
+  menuStand.userData.noEdges = true;
+  g.add(menuStand);
+
+  // 11. Kompakte Biergarten-Sonnenschirme & Holztische an der Südseite (+Z)
+  [-9.5, -0.5].forEach((ux) => {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.55, 6), woodDarkMat);
+    pole.position.set(ux, 1.28, halfD + 2.15);
+    pole.userData.noEdges = true;
+    g.add(pole);
+    const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.95, 0.65, 8), umbrellaMat);
+    canopy.position.set(ux, 2.68, halfD + 2.15);
+    canopy.userData.noEdges = true;
+    g.add(canopy);
+    const table = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.72, 0.82), tableWoodMat);
+    table.position.set(ux, 0.36, halfD + 2.15);
+    table.userData.noEdges = true;
+    g.add(table);
+  });
+
+  // Dunkle Regenfallrohre an den 4 Hausecken
+  [
+    [-halfW - 0.05, halfD - 0.08],
+    [-halfW - 0.05, -halfD + 0.08],
+    [halfW + 0.05, halfD - 0.08],
+    [halfW + 0.05, -halfD + 0.08]
+  ].forEach(([px, pz]) => {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, eaveY, 6), gutterMat);
+    pipe.position.set(px, eaveY / 2, pz);
+    pipe.userData.noEdges = true;
+    g.add(pipe);
+  });
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -2730,5 +3149,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 15,
     build: buildStadtvilla1908Lod2288
+  },
+  lod2_814: {
+    name: 'Brauerei-Gasthof zum Mohren (Wangener Straße 1)',
+    x: 154.5,
+    z: 80.2,
+    rotYDeg: -26.7,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 18,
+    build: buildGasthofMohrenLod2814
   }
 };
