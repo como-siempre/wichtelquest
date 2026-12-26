@@ -34,6 +34,9 @@ CIRCLED_ZONES = [
     ("Kreis 3 (Grünlücke Stadtbach / Wangener Str.)", 95.0, 170.0, 45.0, 125.0),
 ]
 
+# Explizit gewünschte Adressen, die trotz Straßen-/Bach-Nähe aufgenommen werden sollen
+FORCE_INCLUDE_ADDRESSES = {"Wangener Straße 1"}
+
 def catmull_rom_point(p0, p1, p2, p3, t):
     t2 = t * t
     t3 = t2 * t
@@ -410,19 +413,24 @@ def main():
                         return worst, wvec
 
                     shift_x = shift_z = 0.0
+                    is_forced = addr in FORCE_INCLUDE_ADDRESSES
                     clr_r, vec_r = min_poly_clearance(0.0, 0.0, road_segs)
                     if clr_r < 1.0:
-                        need = min(4.0, (1.0 - clr_r) + 0.4)
+                        max_nudge = 5.5 if is_forced else 4.0
+                        need = min(max_nudge, (1.0 - clr_r) + 0.4)
                         sx, sz = vec_r[0] * need, vec_r[1] * need
                         clr_r2, _ = min_poly_clearance(sx, sz, road_segs)
                         if clr_r2 >= 0.85:
                             shift_x, shift_z = sx, sz
+                        elif is_forced:
+                            if clr_r2 > clr_r:
+                                shift_x, shift_z = sx, sz
                         else:
                             skipped.append((addr or f"({cx:.1f},{cz:.1f})", round(cx, 1), round(cz, 1), f"zu nah an Straße (clr={clr_r:.2f}m -> {clr_r2:.2f}m)"))
                             elem.clear()
                             continue
 
-                    if bach_segs:
+                    if bach_segs and not is_forced:
                         clr_b, _ = min_poly_clearance(shift_x, shift_z, bach_segs)
                         if clr_b < 0.3:
                             skipped.append((addr or f"({cx:.1f},{cz:.1f})", round(cx, 1), round(cz, 1), f"im Stadtbach (clr={clr_b:.2f}m)"))

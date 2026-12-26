@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=130';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=180';
+import { buildLod2Buildings } from './lod2Loader.js?v=181';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
 import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=179';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';

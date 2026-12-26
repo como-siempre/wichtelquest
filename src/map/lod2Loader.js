@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GEODATA_BUILDINGS } from './geodataBuildings.js?v=180';
+import { GEODATA_BUILDINGS } from './geodataBuildings.js?v=181';
 import { addArchitecturalEdges } from './heroSpots.js';
 import { COLLIDER_WALL_INSET, insetColliderDimensions } from './colliderUtils.js?v=172';
 
