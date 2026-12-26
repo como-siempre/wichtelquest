@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
-import { buildRoadNetwork } from './roadNetwork.js?v=187';
+import { buildRoadNetwork } from './roadNetwork.js?v=188';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=186';
+import { buildLod2Buildings } from './lod2Loader.js?v=188';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=186';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=188';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -355,6 +355,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 25.0,
       colD: 56.0,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_626.build
+    },
+    {
+      id: 'lod2_014',
+      name: 'Bahnhof Leutkirch (Bürgerbahnhof)',
+      x: -447.8,
+      z: -81.6,
+      rotYDeg: 113.0,
+      colW: 37.0,
+      colD: 14.8,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_014.build
     }
   ];
 
@@ -512,9 +522,10 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     rbAsphalt.receiveShadow = true;
     rbGroup.add(rbAsphalt);
 
-    // Gepflasterter, leicht abgeschrägter Überfahr-Innenring (r = 4.9..6.4 m)
+    // Gepflasterter, leicht abgeschrägter Überfahr-Innenring & Mittelinsel (proportional bei kleineren Kreisverkehren)
+    const islandScale = Math.min(1, outerRadius / 15.5);
     const rbApron = new THREE.Mesh(
-      new THREE.CylinderGeometry(5.1, 6.4, 0.28, 24),
+      new THREE.CylinderGeometry(5.1 * islandScale, 6.4 * islandScale, 0.28, 24),
       rbMatte('#CFC8B8')
     );
     rbApron.position.y = 0.22;
@@ -525,7 +536,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
 
     // Grüne Mittelinsel mit Bordstein, kleinen Büschen & Low-Poly-Mittelbaum
     const rbLawn = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.6, 5.0, 0.52, 20),
+      new THREE.CylinderGeometry(4.6 * islandScale, 5.0 * islandScale, 0.52, 20),
       rbMatte('#7FA95A')
     );
     rbLawn.position.y = 0.56;
@@ -534,14 +545,14 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     addArchitecturalEdges(rbLawn, edgeMaterial, config.colors.edgeThresholdDeg);
     rbGroup.add(rbLawn);
 
-    const rbTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 2.4, 6), rbMatte('#8A6B52'));
-    rbTrunk.position.y = 1.9;
+    const rbTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * islandScale, 0.42 * islandScale, 2.4 * islandScale, 6), rbMatte('#8A6B52'));
+    rbTrunk.position.y = 0.8 + 1.1 * islandScale;
     rbTrunk.castShadow = true;
     addArchitecturalEdges(rbTrunk, edgeMaterial, config.colors.edgeThresholdDeg);
     rbGroup.add(rbTrunk);
 
-    const rbCrown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.1, 0), rbMatte('#6DA152', { flatShading: true }));
-    rbCrown.position.y = 4.2;
+    const rbCrown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.1 * islandScale, 0), rbMatte('#6DA152', { flatShading: true }));
+    rbCrown.position.y = 0.8 + 3.4 * islandScale;
     rbCrown.scale.set(1.05, 0.92, 1.05);
     rbCrown.castShadow = true;
     addArchitecturalEdges(rbCrown, edgeMaterial, config.colors.edgeThresholdDeg);
@@ -551,22 +562,22 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.4;
       const bush = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.75, 0),
+        new THREE.DodecahedronGeometry(0.75 * islandScale, 0),
         rbMatte(i % 2 === 0 ? '#5E8F54' : '#D9824C', { flatShading: true })
       );
-      bush.position.set(Math.cos(a) * 2.75, 1.05, Math.sin(a) * 2.75);
+      bush.position.set(Math.cos(a) * 2.75 * islandScale, 1.05, Math.sin(a) * 2.75 * islandScale);
       bush.castShadow = true;
       rbGroup.add(bush);
 
       const sa = (i / 4) * Math.PI * 2;
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 2.1, 6), signPostMat);
-      post.position.set(Math.cos(sa) * 4.1, 1.65, Math.sin(sa) * 4.1);
+      post.position.set(Math.cos(sa) * 4.1 * islandScale, 1.65, Math.sin(sa) * 4.1 * islandScale);
       rbGroup.add(post);
 
       const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 12), signBlueMat);
       disc.rotation.x = Math.PI / 2;
       disc.rotation.z = -sa + Math.PI / 2;
-      disc.position.set(Math.cos(sa) * 4.1, 2.55, Math.sin(sa) * 4.1);
+      disc.position.set(Math.cos(sa) * 4.1 * islandScale, 2.55, Math.sin(sa) * 4.1 * islandScale);
       rbGroup.add(disc);
     }
 
@@ -582,7 +593,8 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     rbGroup.updateMatrixWorld(true);
     const rbBox = new THREE.Box3().setFromObject(rbGroup);
     // Enger Collider NUR auf der erhöhten Mittelinsel – der komplette Asphalt-Ring bleibt voll befahr- & driftbar!
-    const rbCol = addBoxCollider(x, z, 7.2, 7.2, id, rbBox.max.y);
+    const rbColSize = 7.2 * islandScale;
+    const rbCol = addBoxCollider(x, z, rbColSize, rbColSize, id, rbBox.max.y);
     buildings.push({ ...rbMeta, object: rbGroup, collider: rbCol });
     footprints.push({ x, z, radius: outerRadius + 3 });
     roundaboutGroups.push({ group: rbGroup, radius: outerRadius });
@@ -604,6 +616,15 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     x: 26.8,
     z: 137.4,
     outerRadius: 16.0
+  });
+
+  addRoundabout({
+    id: 'hero_kreisverkehr_oberes_tor',
+    name: 'Kreisverkehr Oberes Tor (Marktstraße / Wangener Str. / Untere Grabenstr.)',
+    groupName: 'Hero_Kreisverkehr_Oberes_Tor',
+    x: 148.0,
+    z: 36.8,
+    outerRadius: 13.8
   });
 
   // =========================================================================

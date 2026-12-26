@@ -40,6 +40,46 @@ export function createMapEditor({
   roadHandlesGroup.visible = false;
   scene.add(roadHandlesGroup);
 
+  // 3D-Live-Vorschau beim interaktiven Zeichnen einer neuen Straße
+  const roadDrawPreviewGroup = new THREE.Group();
+  roadDrawPreviewGroup.name = 'EditorRoadDrawPreview';
+  roadDrawPreviewGroup.visible = false;
+  const roadDrawStartMarker = new THREE.Mesh(
+    new THREE.SphereGeometry(1.5, 16, 12),
+    new THREE.MeshBasicMaterial({ color: '#34D399', depthTest: false })
+  );
+  roadDrawStartMarker.renderOrder = 1000;
+  roadDrawStartMarker.visible = false;
+  const roadDrawStartRing = new THREE.Mesh(
+    new THREE.RingGeometry(2.0, 2.7, 24),
+    new THREE.MeshBasicMaterial({ color: '#34D399', side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthTest: false })
+  );
+  roadDrawStartRing.rotation.x = -Math.PI / 2;
+  roadDrawStartRing.position.y = -1.0;
+  roadDrawStartRing.renderOrder = 999;
+  roadDrawStartMarker.add(roadDrawStartRing);
+  roadDrawPreviewGroup.add(roadDrawStartMarker);
+
+  const roadDrawCursorMarker = new THREE.Mesh(
+    new THREE.SphereGeometry(1.0, 12, 10),
+    new THREE.MeshBasicMaterial({ color: '#6EE7B7', depthTest: false })
+  );
+  roadDrawCursorMarker.renderOrder = 1000;
+  roadDrawCursorMarker.visible = false;
+  roadDrawPreviewGroup.add(roadDrawCursorMarker);
+
+  const DRAW_LINE_SAMPLES = 13;
+  const roadDrawRubberGeo = new THREE.BufferGeometry();
+  roadDrawRubberGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DRAW_LINE_SAMPLES * 3), 3));
+  const roadDrawRubberLine = new THREE.Line(
+    roadDrawRubberGeo,
+    new THREE.LineBasicMaterial({ color: '#34D399', depthTest: false })
+  );
+  roadDrawRubberLine.renderOrder = 999;
+  roadDrawRubberLine.visible = false;
+  roadDrawPreviewGroup.add(roadDrawRubberLine);
+  scene.add(roadDrawPreviewGroup);
+
   const state = {
     isActive: false,
     editorMode: 'navigate',        // 'navigate' | 'build' | 'roads' | 'terrain'
@@ -57,6 +97,10 @@ export function createMapEditor({
     activeRoadId: 'wilhelmshoehe',
     selectedRoadNode: null,        // { roadId, pointIndex, mesh }
     roadInsertMode: false,         // Wenn aktiv: Klick auf Boden fügt Punkt in aktive Straße ein
+    roadDrawMode: false,           // Wenn aktiv: Klick für Klick neue eigenständige Straße zeichnen
+    roadDrawStartPt: null,         // [x, z] für Klick 1 vor Anlage des 2-Punkt-Splines
+    roadDrawRoadId: null,          // ID der neu gezeichneten Straße ab Klick 2
+    roadDrawWidth: 9.5,            // Wunschbreite für die neue Straße
     xrayBuildings: false,          // Röntgenmodus: Häuser halbtransparent, Knotenpunkte darunter klickbar
     // 3D-Terrain-Sculpting-Zustand
     terrainTool: 'raise',          // 'raise' | 'lower' | 'smooth' | 'flatten'
@@ -406,6 +450,7 @@ export function createMapEditor({
       }
 
       if (state.editorMode === 'roads') {
+        if (state.roadDrawMode) finishRoadDrawMode(true);
         rebuildRoadHandles();
         refreshRoadUI();
       }
@@ -629,10 +674,39 @@ export function createMapEditor({
 
         <!-- PANEL 3: STRASSENBAU-MODUS -->
         <div id="editor-panel-roads" class="hidden space-y-2.5">
+          <!-- NEUE EIGENSTÄNDIGE STRASSE ZEICHNEN -->
+          <div class="p-2.5 rounded-xl bg-emerald-950/45 border border-emerald-400/50 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] uppercase tracking-wider font-extrabold text-emerald-300">✨ Neue Straße anlegen</span>
+              <span class="text-[9px] text-emerald-200/80">unabhängig</span>
+            </div>
+            <input id="road-new-name-input" type="text" placeholder="Name (optional, z. B. Zufahrt Nord)" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-emerald-700/60 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 select-text" />
+            <div class="grid grid-cols-3 gap-1">
+              <button type="button" data-rwidth="6" class="road-new-width-btn py-1 px-1 rounded-md text-[10px] font-bold transition cursor-pointer bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200">Schmal 6m</button>
+              <button type="button" data-rwidth="9.5" class="road-new-width-btn py-1 px-1 rounded-md text-[10px] font-extrabold transition cursor-pointer bg-emerald-500 text-slate-950 border border-emerald-300">Normal 9.5m</button>
+              <button type="button" data-rwidth="12" class="road-new-width-btn py-1 px-1 rounded-md text-[10px] font-bold transition cursor-pointer bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200">Breit 12m</button>
+            </div>
+            <button id="road-draw-btn" type="button" class="w-full py-2 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold shadow-sm transition cursor-pointer">
+              🛣️ Neue Straße zeichnen (Klick für Klick)
+            </button>
+            <div id="road-draw-active-box" class="hidden space-y-1.5 pt-1 border-t border-emerald-500/30">
+              <div id="road-draw-status" class="text-[10px] text-emerald-200 leading-snug">
+                Klick 1: Startpunkt auf der Map wählen.
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button id="road-draw-finish-btn" type="button" class="py-1.5 px-2 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[10px] font-extrabold transition cursor-pointer">
+                  ✓ Fertig [Enter]
+                </button>
+                <button id="road-draw-cancel-btn" type="button" class="py-1.5 px-2 rounded-lg bg-rose-700/85 hover:bg-rose-600 text-white text-[10px] font-bold transition cursor-pointer">
+                  ✕ Verwerfen
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div class="p-2.5 rounded-xl bg-slate-900/80 border border-cyan-500/40 space-y-2">
             <div class="flex items-center justify-between">
-              <span class="text-[10px] uppercase tracking-wider font-bold text-cyan-300">Straßen-Spline bearbeiten</span>
-              <button id="road-new-btn" type="button" class="px-2 py-0.5 rounded-md bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-extrabold cursor-pointer">+ Neue Straße</button>
+              <span class="text-[10px] uppercase tracking-wider font-bold text-cyan-300">Bestehende Straße bearbeiten</span>
             </div>
             <select id="road-select" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-cyan-400"></select>
 
@@ -657,8 +731,8 @@ export function createMapEditor({
               <button id="road-xray-btn" type="button" class="col-span-2 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-[11px] font-bold transition cursor-pointer">
                 🦴 Häuser-Röntgen [V]
               </button>
-              <button id="road-delete-custom-btn" type="button" class="hidden py-1.5 px-2 rounded-lg bg-rose-900/70 hover:bg-rose-800 border border-rose-500/40 text-rose-200 text-[10px] font-bold cursor-pointer">
-                Löschen
+              <button id="road-delete-custom-btn" type="button" class="hidden col-span-2 py-1.5 px-2 rounded-lg bg-rose-900/80 hover:bg-rose-800 border border-rose-500/50 text-rose-100 text-[11px] font-bold transition cursor-pointer">
+                🗑️ Straße löschen
               </button>
               <button id="road-reset-all-btn" type="button" class="col-span-2 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer">
                 ↺ Straßen &amp; Bäche zurücksetzen
@@ -1108,8 +1182,50 @@ export function createMapEditor({
     });
 
     // Straßenbau-Controls
+    const roadNewNameInput = sidebar.querySelector('#road-new-name-input');
+    const roadDrawBtn = sidebar.querySelector('#road-draw-btn');
+    const roadDrawActiveBox = sidebar.querySelector('#road-draw-active-box');
+    const roadDrawStatus = sidebar.querySelector('#road-draw-status');
+    const roadDrawFinishBtn = sidebar.querySelector('#road-draw-finish-btn');
+    const roadDrawCancelBtn = sidebar.querySelector('#road-draw-cancel-btn');
+
+    sidebar.querySelectorAll('.road-new-width-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const w = parseFloat(btn.dataset.rwidth);
+        if (!Number.isFinite(w)) return;
+        state.roadDrawWidth = w;
+        if (state.roadDrawMode && state.roadDrawRoadId && leutkirchMap && leutkirchMap.roadNetwork) {
+          const cur = leutkirchMap.roadNetwork.getRoadDef(state.roadDrawRoadId);
+          if (cur) {
+            cur.width = w;
+            leutkirchMap.roadNetwork.rebuild();
+          }
+        }
+        refreshRoadUI();
+      });
+    });
+
+    roadNewNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        roadNewNameInput.blur();
+        if (!state.roadDrawMode) startRoadDrawMode();
+      }
+    });
+
+    roadDrawBtn.addEventListener('click', () => {
+      if (state.roadDrawMode) {
+        finishRoadDrawMode();
+      } else {
+        startRoadDrawMode();
+      }
+    });
+    roadDrawFinishBtn.addEventListener('click', () => finishRoadDrawMode());
+    roadDrawCancelBtn.addEventListener('click', () => cancelRoadDrawMode());
+
     const roadSelect = sidebar.querySelector('#road-select');
     roadSelect.addEventListener('change', (e) => {
+      if (state.roadDrawMode) finishRoadDrawMode(true);
       state.activeRoadId = e.target.value;
       clearRoadNodeSelection();
       rebuildRoadHandles();
@@ -1134,6 +1250,7 @@ export function createMapEditor({
     const streamSelect = sidebar.querySelector('#stream-select');
     streamSelect.addEventListener('change', (e) => {
       if (!e.target.value) return;
+      if (state.roadDrawMode) finishRoadDrawMode(true);
       state.activeRoadId = e.target.value;
       clearRoadNodeSelection();
       rebuildRoadHandles();
@@ -1169,17 +1286,8 @@ export function createMapEditor({
       showToast(`💧 "${def.name}" erstellt – Terrain wurde automatisch als Bachbett abgesenkt!`);
     });
 
-    sidebar.querySelector('#road-new-btn').addEventListener('click', () => {
-      if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
-      pushUndoSnapshot('Neue Straße');
-      const def = leutkirchMap.roadNetwork.addCustomRoad(orbitControls.target.x, orbitControls.target.z);
-      state.activeRoadId = def.id;
-      rebuildRoadHandles();
-      refreshRoadUI();
-      showToast(`🛣️ "${def.name}" erstellt – ziehe die Punkte zum Formen!`);
-    });
-
     sidebar.querySelector('#road-insert-toggle').addEventListener('click', () => {
+      if (state.roadDrawMode) finishRoadDrawMode(true);
       state.roadInsertMode = !state.roadInsertMode;
       applyOrbitMouseButtons();
       refreshRoadUI();
@@ -1211,6 +1319,7 @@ export function createMapEditor({
 
     sidebar.querySelector('#road-reset-all-btn').addEventListener('click', () => {
       if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+      if (state.roadDrawMode) cancelRoadDrawMode(true);
       pushUndoSnapshot('Straßen & Bäche zurückgesetzt');
       leutkirchMap.roadNetwork.resetRoadsToDefault();
       state.activeRoadId = 'wilhelmshoehe';
@@ -1319,6 +1428,12 @@ export function createMapEditor({
       buildingActions: sidebar.querySelector('#editor-building-actions'),
       rotVal: sidebar.querySelector('#editor-rot-val'),
       roadSelect,
+      roadNewNameInput,
+      roadDrawBtn,
+      roadDrawActiveBox,
+      roadDrawStatus,
+      roadDrawFinishBtn,
+      roadDrawCancelBtn,
       roadWidthLabel: sidebar.querySelector('#road-width-label'),
       roadWidthSlider,
       roadWidthVal: sidebar.querySelector('#road-width-val'),
@@ -1560,6 +1675,119 @@ export function createMapEditor({
     return false;
   }
 
+  function getRoadDrawAnchorPt() {
+    if (state.roadDrawRoadId && leutkirchMap && leutkirchMap.roadNetwork) {
+      const def = leutkirchMap.roadNetwork.getRoadDef(state.roadDrawRoadId);
+      if (def && def.points.length > 0) {
+        return def.points[def.points.length - 1];
+      }
+    }
+    return state.roadDrawStartPt;
+  }
+
+  function updateRoadDrawPreview(cursorVec) {
+    const active = state.isActive && state.editorMode === 'roads' && state.roadDrawMode;
+    roadDrawPreviewGroup.visible = active;
+    if (!active) return;
+
+    const anchor = getRoadDrawAnchorPt();
+    if (anchor) {
+      roadDrawStartMarker.visible = true;
+      roadDrawStartMarker.position.set(anchor[0], getBaseY(anchor[0], anchor[1]) + 1.15, anchor[1]);
+    } else {
+      roadDrawStartMarker.visible = false;
+    }
+
+    if (cursorVec && pointerOnCanvas) {
+      roadDrawCursorMarker.visible = true;
+      roadDrawCursorMarker.position.set(cursorVec.x, getBaseY(cursorVec.x, cursorVec.z) + 0.9, cursorVec.z);
+      if (anchor) {
+        const pos = roadDrawRubberGeo.attributes.position;
+        for (let i = 0; i < DRAW_LINE_SAMPLES; i++) {
+          const t = i / (DRAW_LINE_SAMPLES - 1);
+          const lx = anchor[0] + (cursorVec.x - anchor[0]) * t;
+          const lz = anchor[1] + (cursorVec.z - anchor[1]) * t;
+          pos.setXYZ(i, lx, getBaseY(lx, lz) + 0.75, lz);
+        }
+        pos.needsUpdate = true;
+        roadDrawRubberLine.visible = true;
+      } else {
+        roadDrawRubberLine.visible = false;
+      }
+    } else {
+      roadDrawCursorMarker.visible = false;
+      roadDrawRubberLine.visible = false;
+    }
+  }
+
+  function startRoadDrawMode() {
+    if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
+    state.roadInsertMode = false;
+    clearRoadNodeSelection();
+    state.roadDrawMode = true;
+    state.roadDrawStartPt = null;
+    state.roadDrawRoadId = null;
+    applyOrbitMouseButtons();
+    updateRoadDrawPreview(null);
+    refreshRoadUI();
+    uiRefs.topHint.textContent = '🛣️ Neue Straße zeichnen: Linksklick setzt Punkte · Rechts-Ziehen/WASD: Kamera · Enter: Fertig · Esc: Abbrechen';
+    showToast('🛣️ Zeichenmodus aktiv – klicke auf die Map für den Startpunkt!');
+  }
+
+  function finishRoadDrawMode(silent = false) {
+    const createdId = state.roadDrawRoadId;
+    const hadRoad = Boolean(createdId && leutkirchMap && leutkirchMap.roadNetwork.getRoadDef(createdId));
+    const createdDef = hadRoad ? leutkirchMap.roadNetwork.getRoadDef(createdId) : null;
+    state.roadDrawMode = false;
+    state.roadDrawStartPt = null;
+    state.roadDrawRoadId = null;
+    roadDrawPreviewGroup.visible = false;
+    roadDrawStartMarker.visible = false;
+    roadDrawCursorMarker.visible = false;
+    roadDrawRubberLine.visible = false;
+    if (hadRoad && uiRefs && uiRefs.roadNewNameInput) {
+      uiRefs.roadNewNameInput.value = '';
+    }
+    applyOrbitMouseButtons();
+    if (state.editorMode === 'roads' && uiRefs && uiRefs.topHint) {
+      uiRefs.topHint.textContent = 'Klick auf Punkt: Verschieben · Shift+Klick / ➕: Punkt einfügen · Entf: Punkt löschen';
+    }
+    rebuildRoadHandles();
+    refreshRoadUI();
+    if (!silent) {
+      if (createdDef) {
+        showToast(`✓ "${createdDef.name}" angelegt (${createdDef.points.length} Pkt.) – über „💾 Export JSON“ dauerhaft sichern.`);
+      } else {
+        showToast('Zeichenmodus beendet.');
+      }
+    }
+  }
+
+  function cancelRoadDrawMode(silent = false) {
+    const createdId = state.roadDrawRoadId;
+    state.roadDrawMode = false;
+    state.roadDrawStartPt = null;
+    state.roadDrawRoadId = null;
+    roadDrawPreviewGroup.visible = false;
+    roadDrawStartMarker.visible = false;
+    roadDrawCursorMarker.visible = false;
+    roadDrawRubberLine.visible = false;
+    if (createdId && leutkirchMap && leutkirchMap.roadNetwork) {
+      leutkirchMap.roadNetwork.removeCustomRoad(createdId);
+      const defs = leutkirchMap.roadNetwork.getRoadDefs();
+      state.activeRoadId = defs.length > 0 ? defs[0].id : 'altstadtring';
+    }
+    applyOrbitMouseButtons();
+    if (state.editorMode === 'roads' && uiRefs && uiRefs.topHint) {
+      uiRefs.topHint.textContent = 'Klick auf Punkt: Verschieben · Shift+Klick / ➕: Punkt einfügen · Entf: Punkt löschen';
+    }
+    rebuildRoadHandles();
+    refreshRoadUI();
+    if (!silent) {
+      showToast(createdId ? '✕ Neue Straße verworfen' : 'Zeichenmodus abgebrochen');
+    }
+  }
+
   function refreshRoadUI() {
     if (!leutkirchMap || !leutkirchMap.roadNetwork) return;
     const defs = leutkirchMap.roadNetwork.getRoadDefs();
@@ -1601,9 +1829,42 @@ export function createMapEditor({
       uiRefs.roadWidthSlider.value = String(activeDef.width);
       uiRefs.roadWidthVal.textContent = `${activeDef.width.toFixed(1)} m`;
       const isCustom = !activeDef.isCore;
-      uiRefs.roadDeleteCustomBtn.textContent = activeDef.isWater ? 'Bach löschen' : 'Straße löschen';
+      uiRefs.roadDeleteCustomBtn.textContent = activeDef.isWater ? '🗑️ Bach löschen' : '🗑️ Straße löschen';
       uiRefs.roadDeleteCustomBtn.classList.toggle('hidden', !isCustom);
-      uiRefs.roadResetAllBtn.classList.toggle('col-span-2', !isCustom);
+    }
+
+    // Neue-Straße-Zeichnen UI aktualisieren
+    uiRefs.sidebar.querySelectorAll('.road-new-width-btn').forEach((btn) => {
+      const w = parseFloat(btn.dataset.rwidth);
+      const isAct = Math.abs(w - state.roadDrawWidth) < 0.05;
+      btn.className = isAct
+        ? 'road-new-width-btn py-1 px-1 rounded-md text-[10px] font-extrabold transition cursor-pointer bg-emerald-500 text-slate-950 border border-emerald-300'
+        : 'road-new-width-btn py-1 px-1 rounded-md text-[10px] font-bold transition cursor-pointer bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-200';
+    });
+
+    if (uiRefs.roadDrawBtn && uiRefs.roadDrawActiveBox && uiRefs.roadDrawStatus && uiRefs.roadDrawFinishBtn) {
+      const drawOn = Boolean(state.roadDrawMode);
+      uiRefs.roadDrawBtn.textContent = drawOn
+        ? '● Zeichnen aktiv – klicken zum Beenden'
+        : '🛣️ Neue Straße zeichnen (Klick für Klick)';
+      uiRefs.roadDrawBtn.className = drawOn
+        ? 'w-full py-2 px-2.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-extrabold ring-2 ring-emerald-200/70 transition cursor-pointer'
+        : 'w-full py-2 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold shadow-sm transition cursor-pointer';
+      uiRefs.roadDrawActiveBox.classList.toggle('hidden', !drawOn);
+
+      if (drawOn) {
+        const curDef = state.roadDrawRoadId ? leutkirchMap.roadNetwork.getRoadDef(state.roadDrawRoadId) : null;
+        if (curDef) {
+          uiRefs.roadDrawStatus.textContent = `${curDef.points.length} Punkte gesetzt – weiterklicken für nächsten Punkt oder „Fertig [Enter]“.`;
+          uiRefs.roadDrawFinishBtn.textContent = '✓ Fertig [Enter]';
+        } else if (state.roadDrawStartPt) {
+          uiRefs.roadDrawStatus.textContent = 'Startpunkt gesetzt! Klick 2 legt die neue Straße sofort an.';
+          uiRefs.roadDrawFinishBtn.textContent = '✓ Beenden';
+        } else {
+          uiRefs.roadDrawStatus.textContent = 'Klick 1: Startpunkt irgendwo auf der Map wählen (Brücken über Wasser entstehen automatisch).';
+          uiRefs.roadDrawFinishBtn.textContent = '✓ Beenden';
+        }
+      }
     }
 
     uiRefs.roadInsertToggle.className = state.roadInsertMode
@@ -1634,7 +1895,7 @@ export function createMapEditor({
     const leftForCanvas =
       state.editorMode === 'build' ||
       state.editorMode === 'terrain' ||
-      (state.editorMode === 'roads' && state.roadInsertMode);
+      (state.editorMode === 'roads' && (state.roadInsertMode || state.roadDrawMode));
 
     if (leftForCanvas) {
       orbitControls.mouseButtons = {
@@ -1691,7 +1952,10 @@ export function createMapEditor({
     if (!['navigate', 'build', 'roads', 'terrain'].includes(mode)) return;
     state.editorMode = mode;
     state.isSculpting = false;
-    if (mode !== 'roads') state.roadInsertMode = false;
+    if (mode !== 'roads') {
+      state.roadInsertMode = false;
+      if (state.roadDrawMode) finishRoadDrawMode(true);
+    }
 
     applyOrbitMouseButtons();
 
@@ -2519,8 +2783,10 @@ export function createMapEditor({
       }
       clearSelection();
       clearRoadNodeSelection();
+      if (state.roadDrawMode) finishRoadDrawMode(true);
       state.isSculpting = false;
       roadHandlesGroup.visible = false;
+      roadDrawPreviewGroup.visible = false;
       brushRingLine.visible = false;
       orbitControls.enabled = false;
       isGizmoDragging = false;
@@ -2645,6 +2911,24 @@ export function createMapEditor({
     }
 
     if (state.editorMode === 'roads') {
+      if (state.roadDrawMode) {
+        if (raycastTerrainPoint(hitPoint)) {
+          updateRoadDrawPreview(hitPoint);
+          const anchor = getRoadDrawAnchorPt();
+          if (anchor) {
+            const segLen = Math.hypot(hitPoint.x - anchor[0], hitPoint.z - anchor[1]);
+            uiRefs.buildingTooltip.textContent = `🟢 Nächster Straßenpunkt (${segLen.toFixed(1)} m) · Enter: Fertig`;
+          } else {
+            uiRefs.buildingTooltip.textContent = '🟢 Klick 1: Startpunkt der neuen Straße setzen';
+          }
+          uiRefs.buildingTooltip.style.left = `${e.clientX + 14}px`;
+          uiRefs.buildingTooltip.style.top = `${e.clientY - 12}px`;
+          uiRefs.buildingTooltip.classList.remove('hidden');
+        } else {
+          uiRefs.buildingTooltip.classList.add('hidden');
+        }
+        return;
+      }
       const rh = findRoadHandleHit();
       if (rh) {
         const def = leutkirchMap && leutkirchMap.roadNetwork.getRoadDef(rh.roadId);
@@ -2671,6 +2955,8 @@ export function createMapEditor({
     state.isSculpting = false;
     uiRefs.buildingTooltip.classList.add('hidden');
     if (ghostGroup) ghostGroup.visible = false;
+    roadDrawCursorMarker.visible = false;
+    roadDrawRubberLine.visible = false;
     brushRingLine.visible = false;
   });
 
@@ -2733,6 +3019,62 @@ export function createMapEditor({
     }
 
     if (state.editorMode === 'roads') {
+      // Interaktives Zeichnen einer komplett neuen Straße (VOR insertRoadPoint & handle selection)
+      if (state.roadDrawMode && raycastTerrainPoint(hitPoint)) {
+        const px = Number(hitPoint.x.toFixed(2));
+        const pz = Number(hitPoint.z.toFixed(2));
+        if (!state.roadDrawStartPt && !state.roadDrawRoadId) {
+          state.roadDrawStartPt = [px, pz];
+          updateRoadDrawPreview(hitPoint);
+          refreshRoadUI();
+          showToast('🟢 Startpunkt gesetzt – klicke für den 2. Punkt (legt die Straße an)!');
+          return;
+        }
+        if (state.roadDrawStartPt && !state.roadDrawRoadId) {
+          const d = Math.hypot(px - state.roadDrawStartPt[0], pz - state.roadDrawStartPt[1]);
+          if (d < 1.5) {
+            showToast('ℹ️ Der 2. Punkt muss mindestens 1,5 m entfernt sein.');
+            return;
+          }
+          pushUndoSnapshot('Neue Straße gezeichnet');
+          const desiredName = uiRefs.roadNewNameInput ? uiRefs.roadNewNameInput.value.trim() : '';
+          const def = leutkirchMap.roadNetwork.addCustomRoadFromPoints(
+            [state.roadDrawStartPt, [px, pz]],
+            { width: state.roadDrawWidth, name: desiredName }
+          );
+          if (def) {
+            state.roadDrawRoadId = def.id;
+            state.activeRoadId = def.id;
+            state.roadDrawStartPt = null;
+            rebuildRoadHandles();
+            refreshRoadUI();
+            updateRoadDrawPreview(hitPoint);
+            showToast(`🛣️ "${def.name}" angelegt – weiterklicken zum Verlängern oder Enter zum Beenden!`);
+          }
+          return;
+        }
+        if (state.roadDrawRoadId) {
+          const curDef = leutkirchMap.roadNetwork.getRoadDef(state.roadDrawRoadId);
+          const lastPt = curDef && curDef.points.length > 0 ? curDef.points[curDef.points.length - 1] : null;
+          if (lastPt && Math.hypot(px - lastPt[0], pz - lastPt[1]) < 1.5) {
+            showToast('ℹ️ Punkt zu nah am letzten Stützpunkt.');
+            return;
+          }
+          pushUndoSnapshot('Straßenpunkt angefügt');
+          const idx = leutkirchMap.roadNetwork.appendRoadPoint(state.roadDrawRoadId, px, pz);
+          if (idx >= 0) {
+            rebuildRoadHandles();
+            refreshRoadUI();
+            updateRoadDrawPreview(hitPoint);
+            showToast(`➕ Punkt #${idx + 1} angefügt – Enter beendet das Zeichnen`);
+          } else {
+            undoStack.pop();
+            updateUndoRedoUI();
+          }
+          return;
+        }
+      }
+
       // Punkt einfügen per aktivem Button ODER Shift+Klick
       if ((state.roadInsertMode || e.shiftKey) && raycastTerrainPoint(hitPoint)) {
         const curDef = leutkirchMap.roadNetwork.getRoadDef(state.activeRoadId);
@@ -2851,10 +3193,21 @@ export function createMapEditor({
       return true;
     }
 
+    if (code === 'Enter' && state.editorMode === 'roads' && state.roadDrawMode) {
+      finishRoadDrawMode();
+      return true;
+    }
+
     if (code === 'Escape') {
       if (pinDropMode) {
         pinDropMode = false;
         refreshPinUI();
+      } else if (state.editorMode === 'roads' && state.roadDrawMode) {
+        if (state.roadDrawRoadId) {
+          finishRoadDrawMode();
+        } else {
+          cancelRoadDrawMode();
+        }
       } else if (state.editorMode === 'roads' && state.roadInsertMode) {
         state.roadInsertMode = false;
         applyOrbitMouseButtons();

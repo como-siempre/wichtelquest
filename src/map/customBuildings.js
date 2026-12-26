@@ -4465,6 +4465,622 @@ function buildAldiSuedLod2626({ config, edgeMaterial }) {
 }
 
 /**
+ * Transparenter Fassaden-Schriftzug „LEUTKIRCH“ für den Bahnhof (Mittelrisalit).
+ * Transparent + MeshStandardMaterial, damit im Schatten kein heller Kasten entsteht.
+ */
+function createBahnhofLeutkirchSignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#3C4045';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 92px "Inter", "Helvetica Neue", Arial, sans-serif';
+  // Gesperrte Großbuchstaben exakt wie am Vorbild
+  const letters = 'LEUTKIRCH'.split('');
+  const spacing = 104;
+  const startX = c.width / 2 - ((letters.length - 1) * spacing) / 2;
+  letters.forEach((ch, idx) => {
+    ctx.fillText(ch, startX + idx * spacing, c.height / 2 + 4);
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Klassisches weißes Zifferblatt für die Bahnhofsuhr am Mittelrisalit.
+ */
+function createBahnhofClockTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.fillStyle = '#F5F4EF';
+  ctx.strokeStyle = '#3A3E44';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.arc(128, 128, 114, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Stundenstriche
+  ctx.strokeStyle = '#25282D';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const isMajor = i % 3 === 0;
+    ctx.lineWidth = isMajor ? 10 : 5;
+    const r0 = isMajor ? 78 : 88;
+    const r1 = 102;
+    ctx.beginPath();
+    ctx.moveTo(128 + Math.cos(a) * r0, 128 + Math.sin(a) * r0);
+    ctx.lineTo(128 + Math.cos(a) * r1, 128 + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+  // Zeiger (ca. 10:10)
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#1E2125';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(128, 128);
+  ctx.lineTo(84, 96);
+  ctx.stroke();
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(128, 128);
+  ctx.lineTo(182, 86);
+  ctx.stroke();
+  ctx.fillStyle = '#1E2125';
+  ctx.beginPath();
+  ctx.arc(128, 128, 9, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_014“ (Bahnhof Leutkirch / Bürgerbahnhof):
+ * - Referenzen: Google Street View (Sept. 2023, Bahnhofplatz) + LoD2 (39.6 × 16.5 m, First 13.8 m)
+ * - Lokales +Z = Bahnhofplatz-Vorderseite (ESE), +X = Nordost / Betrachter-Rechts (Anbau), -Z = Gleisseite
+ * - Fünfteiliger Bau: 2 zurückgesetzte Verbindungsflügel + Mittelrisalit + 2 Eckrisalite + 1-gesch. NO-Anbau
+ * - Kühles Putzgrau im EG mit roten Ziegel-Rundbögen, warmes Ockergelb im OG, Terrakotta-Krüppelwalmdächer
+ * - Bahnhofsuhr & „LEUTKIRCH“-Schriftzug am Mittelrisalit, dreiteilige Giebelfenster, Blitzableiter & Kamin
+ */
+function buildBahnhofLeutkirchLod2014({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_014_Bahnhof_Leutkirch';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plinthMat = matte('#747980');
+  const gfGreyMat = matte('#9AA0A8');
+  const ogOchreMat = matte('#D4B458');
+  const trimMat = matte('#D9DCE0');
+  const eavesTimberMat = matte('#C8CDD2');
+  const roofMat = matte('#C35A39', { side: THREE.DoubleSide });
+  const annexRoofMat = matte('#6F747A', { side: THREE.DoubleSide });
+  const brickArchMat = matte('#B3573E');
+  const winFrameMat = matte('#F2F2ED');
+  const glassMat = matte('#2F3C49');
+  const darkDoorMat = matte('#262B31');
+  const canopyGlassMat = new THREE.MeshStandardMaterial({
+    color: '#A7C3D4',
+    roughness: 0.25,
+    metalness: 0.12,
+    transparent: true,
+    opacity: 0.48,
+    side: THREE.DoubleSide
+  });
+  const metalMat = matte('#4F555C', { roughness: 0.55, metalness: 0.4 });
+  const flowerBoxMat = matte('#6B5647');
+  const foliageMat = matte('#4F7A42');
+  const blossomMat = matte('#C84F6B');
+
+  const gfH = 4.55;
+  const sideEaveY = 8.9;
+  const sideRidgeY = 13.15;
+  const pavEaveY = 9.35;
+  const pavHipY = 12.45;
+
+  // Hilfsfunktion: Rundbogenfenster / -tür mit rotem Ziegelbogen & hellem Schlussstein
+  function addRoundArch(x, yBase, zFace, faceDir, width, totalH, isOpenDoor = false) {
+    const r = width * 0.5;
+    const rectH = Math.max(0.6, totalH - r);
+    const out = faceDir >= 0 ? 1 : -1;
+    const zBase = zFace + out * 0.05;
+
+    // Ziegel-Archivolte (Halbkreisring)
+    const archGeo = new THREE.RingGeometry(r + 0.01, r + 0.34, 14, 1, 0, Math.PI);
+    const archMesh = new THREE.Mesh(archGeo, brickArchMat);
+    archMesh.position.set(x, yBase + rectH, zBase + out * 0.03);
+    if (out < 0) archMesh.rotation.y = Math.PI;
+    archMesh.userData.noEdges = true;
+    g.add(archMesh);
+
+    // Heller Schlussstein im Scheitel + Kämpfersteine links/rechts
+    const keystone = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.38, 0.14), trimMat);
+    keystone.position.set(x, yBase + rectH + r + 0.17, zBase + out * 0.04);
+    keystone.userData.noEdges = true;
+    g.add(keystone);
+    [-r - 0.17, r + 0.17].forEach((ox) => {
+      const imp = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.14), trimMat);
+      imp.position.set(x + ox, yBase + rectH, zBase + out * 0.04);
+      imp.userData.noEdges = true;
+      g.add(imp);
+    });
+
+    // Weißer Rahmen (Rechteck + Halbkreis)
+    const fillMat = isOpenDoor ? darkDoorMat : glassMat;
+    const frameRect = new THREE.Mesh(new THREE.BoxGeometry(width + 0.12, rectH, 0.10), winFrameMat);
+    frameRect.position.set(x, yBase + rectH / 2, zBase);
+    frameRect.userData.noEdges = true;
+    g.add(frameRect);
+
+    const frameCap = new THREE.Mesh(new THREE.CircleGeometry(r + 0.05, 14, 0, Math.PI), winFrameMat);
+    frameCap.position.set(x, yBase + rectH, zBase + out * 0.01);
+    if (out < 0) frameCap.rotation.y = Math.PI;
+    frameCap.userData.noEdges = true;
+    g.add(frameCap);
+
+    // Glas / dunkler Eingang
+    const innerR = Math.max(0.2, r - 0.09);
+    const paneRect = new THREE.Mesh(new THREE.BoxGeometry(width - 0.12, rectH - 0.1, 0.12), fillMat);
+    paneRect.position.set(x, yBase + rectH / 2 + 0.03, zBase + out * 0.015);
+    paneRect.userData.noEdges = true;
+    g.add(paneRect);
+
+    const paneCap = new THREE.Mesh(new THREE.CircleGeometry(innerR, 12, 0, Math.PI), fillMat);
+    paneCap.position.set(x, yBase + rectH, zBase + out * 0.03);
+    if (out < 0) paneCap.rotation.y = Math.PI;
+    paneCap.userData.noEdges = true;
+    g.add(paneCap);
+
+    // Weiße Sprossen-Teilung
+    const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.08, totalH - 0.16, 0.15), winFrameMat);
+    mullionV.position.set(x, yBase + (totalH - 0.12) / 2, zBase + out * 0.025);
+    mullionV.userData.noEdges = true;
+    g.add(mullionV);
+    const mullionH = new THREE.Mesh(new THREE.BoxGeometry(width, 0.09, 0.15), winFrameMat);
+    mullionH.position.set(x, yBase + rectH, zBase + out * 0.025);
+    mullionH.userData.noEdges = true;
+    g.add(mullionH);
+    if (!isOpenDoor) {
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(width + 0.34, 0.14, 0.22), trimMat);
+      sill.position.set(x, yBase - 0.02, zBase + out * 0.05);
+      sill.userData.noEdges = true;
+      g.add(sill);
+    }
+  }
+
+  // Hilfsfunktion: Rechteckiges OG-/Giebelfenster mit hellgrauer Fasche & weißen Sprossen
+  function addRectWindow(x, yCenter, zFace, faceDir, w, h, hasCross = true, hasSill = true) {
+    const out = faceDir >= 0 ? 1 : -1;
+    const zBase = zFace + out * 0.04;
+    const surround = new THREE.Mesh(new THREE.BoxGeometry(w + 0.34, h + 0.34, 0.09), trimMat);
+    surround.position.set(x, yCenter, zBase);
+    surround.userData.noEdges = true;
+    g.add(surround);
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, h + 0.06, 0.12), winFrameMat);
+    frame.position.set(x, yCenter, zBase + out * 0.02);
+    frame.userData.noEdges = true;
+    g.add(frame);
+
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.12, h - 0.12, 0.14), glassMat);
+    glass.position.set(x, yCenter, zBase + out * 0.03);
+    glass.userData.noEdges = true;
+    g.add(glass);
+
+    if (hasCross) {
+      const mv = new THREE.Mesh(new THREE.BoxGeometry(0.08, h, 0.16), winFrameMat);
+      mv.position.set(x, yCenter, zBase + out * 0.035);
+      mv.userData.noEdges = true;
+      g.add(mv);
+      const mh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, 0.16), winFrameMat);
+      mh.position.set(x, yCenter + h * 0.14, zBase + out * 0.035);
+      mh.userData.noEdges = true;
+      g.add(mh);
+    }
+
+    if (hasSill) {
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.14, 0.24), trimMat);
+      sill.position.set(x, yCenter - h / 2 - 0.14, zBase + out * 0.06);
+      sill.userData.noEdges = true;
+      g.add(sill);
+    }
+  }
+
+  // Hilfsfunktion: Seitenfenster auf ±X
+  function addSideWindow(xFace, sideDir, yCenter, zPos, w, h, arched = false) {
+    const out = sideDir >= 0 ? 1 : -1;
+    const xBase = xFace + out * 0.05;
+    if (arched) {
+      const r = w * 0.5;
+      const rectH = Math.max(0.6, h - r);
+      const arch = new THREE.Mesh(new THREE.RingGeometry(r + 0.01, r + 0.30, 12, 1, 0, Math.PI), brickArchMat);
+      arch.position.set(xBase + out * 0.03, yCenter - h / 2 + rectH, zPos);
+      arch.rotation.y = out > 0 ? Math.PI / 2 : -Math.PI / 2;
+      arch.userData.noEdges = true;
+      g.add(arch);
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.12, rectH, w), glassMat);
+      pane.position.set(xBase, yCenter - h / 2 + rectH / 2, zPos);
+      pane.userData.noEdges = true;
+      g.add(pane);
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(r, 12, 0, Math.PI), glassMat);
+      cap.position.set(xBase + out * 0.02, yCenter - h / 2 + rectH, zPos);
+      cap.rotation.y = out > 0 ? Math.PI / 2 : -Math.PI / 2;
+      cap.userData.noEdges = true;
+      g.add(cap);
+    } else {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, h + 0.24, w + 0.24), trimMat);
+      frame.position.set(xBase, yCenter, zPos);
+      frame.userData.noEdges = true;
+      g.add(frame);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(0.15, h - 0.08, w - 0.08), glassMat);
+      glass.position.set(xBase + out * 0.02, yCenter, zPos);
+      glass.userData.noEdges = true;
+      g.add(glass);
+    }
+  }
+
+  // Hilfsfunktion: Quergiebel-Risalit mit echtem Krüppelwalmdach (half-hipped / jerkinhead)
+  function buildPavilion(cx, w, zBack, zFront, ridgeY) {
+    const d = zFront - zBack;
+    const cz = (zBack + zFront) / 2;
+    const hw = w / 2;
+    const ov = 0.72;
+
+    // EG grau + Sockel + Fundament
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 1.6, d + 0.1), plinthMat);
+    skirt.position.set(cx, -0.8, cz);
+    g.add(skirt);
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.58, d + 0.16), plinthMat);
+    plinth.position.set(cx, 0.29, cz);
+    plinth.userData.noEdges = true;
+    g.add(plinth);
+
+    const gf = new THREE.Mesh(new THREE.BoxGeometry(w, gfH, d), gfGreyMat);
+    gf.position.set(cx, gfH / 2, cz);
+    g.add(gf);
+
+    // Gurtgesims auf y = gfH
+    const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.34, 0.28, d + 0.34), trimMat);
+    band.position.set(cx, gfH, cz);
+    band.userData.noEdges = true;
+    g.add(band);
+
+    // OG ockergelb
+    const ogH = pavEaveY - gfH;
+    const og = new THREE.Mesh(new THREE.BoxGeometry(w, ogH, d), ogOchreMat);
+    og.position.set(cx, gfH + ogH / 2, cz);
+    g.add(og);
+
+    // Hellgraue Ecklisenen im EG & OG
+    [-hw + 0.04, hw - 0.04].forEach((lx) => {
+      [zBack + 0.04, zFront - 0.04].forEach((lz) => {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.28, pavEaveY, 0.28), trimMat);
+        pil.position.set(cx + lx, pavEaveY / 2, lz);
+        pil.userData.noEdges = true;
+        g.add(pil);
+      });
+    });
+
+    // Trauf-Fries unter dem Dach
+    const frieze = new THREE.Mesh(new THREE.BoxGeometry(w + 0.22, 0.28, d + 0.22), trimMat);
+    frieze.position.set(cx, pavEaveY - 0.18, cz);
+    frieze.userData.noEdges = true;
+    g.add(frieze);
+
+    // Trapezförmiger Quergiebel (ab y = pavEaveY bis pavHipY)
+    const ratio = (pavHipY - pavEaveY) / (ridgeY - pavEaveY);
+    const topHalfW = hw * (1 - ratio);
+    const gableShape = new THREE.Shape();
+    gableShape.moveTo(-hw, 0);
+    gableShape.lineTo(hw, 0);
+    gableShape.lineTo(topHalfW, pavHipY - pavEaveY);
+    gableShape.lineTo(-topHalfW, pavHipY - pavEaveY);
+    gableShape.closePath();
+
+    const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: d, bevelEnabled: false });
+    const gableMesh = new THREE.Mesh(gableGeo, ogOchreMat);
+    gableMesh.position.set(cx, pavEaveY, zBack);
+    g.add(gableMesh);
+
+    // Krüppelwalmdach: zwei lange Dachflächen + zwei kurze abgewalmte Hauben vorne/hinten
+    const roofRun = hw + ov;
+    const roofRise = ridgeY - pavEaveY + (ov / hw) * (ridgeY - pavEaveY);
+    const slopeLen = Math.hypot(roofRun, roofRise);
+    const slopeAng = Math.atan2(ridgeY - pavEaveY, hw);
+    const roofLenZ = d + ov * 2;
+    const midY = (pavEaveY + ridgeY) / 2 - (ov / hw) * (ridgeY - pavEaveY) * 0.5;
+    const midXOffset = (hw + ov) * 0.5;
+
+    [-1, 1].forEach((side) => {
+      const plane = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.22, roofLenZ - 1.9), roofMat);
+      plane.position.set(cx + side * midXOffset, midY + 0.12, cz);
+      plane.rotation.z = -side * slopeAng;
+      g.add(plane);
+    });
+
+    // Krüppelwalm-Abschlüsse vorne (+Z) und hinten (-Z)
+    const hipDepth = 1.95;
+    const eaveOutY = pavEaveY - (ov / hw) * (ridgeY - pavEaveY);
+    const rLeftX = cx - hw - ov;
+    const rRightX = cx + hw + ov;
+    [-1, 1].forEach((endDir) => {
+      const zOuter = endDir > 0 ? zFront + ov : zBack - ov;
+      const zHipRidge = endDir > 0 ? zFront + ov - hipDepth : zBack - ov + hipDepth;
+      const verts = new Float32Array([
+        cx - topHalfW - 0.55, pavHipY - 0.18, zOuter,
+        cx + topHalfW + 0.55, pavHipY - 0.18, zOuter,
+        cx, ridgeY + 0.08, zHipRidge,
+        rLeftX, eaveOutY, zOuter,
+        cx - topHalfW - 0.55, pavHipY - 0.18, zOuter,
+        cx, ridgeY + 0.08, zHipRidge,
+        cx + topHalfW + 0.55, pavHipY - 0.18, zOuter,
+        rRightX, eaveOutY, zOuter,
+        cx, ridgeY + 0.08, zHipRidge
+      ]);
+      const hipGeo = new THREE.BufferGeometry();
+      hipGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+      hipGeo.computeVertexNormals();
+      const hipMesh = new THREE.Mesh(hipGeo, roofMat);
+      g.add(hipMesh);
+
+      // Helles Stirnbrett / Sparren-Gesims unter dem Krüppelwalm
+      const collar = new THREE.Mesh(new THREE.BoxGeometry((topHalfW + 0.6) * 2, 0.24, 0.34), eavesTimberMat);
+      collar.position.set(cx, pavHipY - 0.24, zOuter - endDir * 0.12);
+      collar.userData.noEdges = true;
+      g.add(collar);
+
+      // Blitzableiter / Firstspitze am Walm-Ende
+      const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 2.25, 6), metalMat);
+      finial.position.set(cx, ridgeY + 1.05, zHipRidge);
+      finial.userData.noEdges = true;
+      g.add(finial);
+    });
+
+    // Helle Balkenköpfe / Konsolen an Vorder- und Rückgiebel
+    [-hw + 0.25, -hw * 0.5, hw * 0.5, hw - 0.25].forEach((bx) => {
+      const yB = pavEaveY + Math.abs(bx / hw < 0.01 ? 0 : (1 - Math.abs(bx) / hw)) * (pavHipY - pavEaveY) * 0.35;
+      [-1, 1].forEach((endDir) => {
+        const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.45, 0.72), eavesTimberMat);
+        bracket.position.set(cx + bx, Math.min(yB, pavEaveY - 0.05), (endDir > 0 ? zFront : zBack) + endDir * 0.35);
+        bracket.userData.noEdges = true;
+        g.add(bracket);
+      });
+    });
+
+    // Dreiteilige Giebelfenster-Gruppe vorne (+Z) und hinten (-Z)
+    [-1, 1].forEach((endDir) => {
+      const zF = endDir > 0 ? zFront : zBack;
+      addRectWindow(cx, 10.75, zF, endDir, 0.92, 1.55, true, true);
+      addRectWindow(cx - 1.15, 10.62, zF, endDir, 0.72, 1.28, false, true);
+      addRectWindow(cx + 1.15, 10.62, zF, endDir, 0.72, 1.28, false, true);
+    });
+  }
+
+  // 1. Zurückgesetzter Haupt-Verbindungsbau (-11.0 .. +11.0, Z: -8.3 .. +4.15)
+  const mainW = 22.0;
+  const mainD = 12.45;
+  const mainCZ = -2.075;
+  const mainZFront = 4.15;
+  const mainZBack = -8.3;
+
+  const mainSkirt = new THREE.Mesh(new THREE.BoxGeometry(mainW + 0.1, 1.6, mainD + 0.1), plinthMat);
+  mainSkirt.position.set(0, -0.8, mainCZ);
+  g.add(mainSkirt);
+
+  const mainPlinth = new THREE.Mesh(new THREE.BoxGeometry(mainW + 0.14, 0.56, mainD + 0.14), plinthMat);
+  mainPlinth.position.set(0, 0.28, mainCZ);
+  mainPlinth.userData.noEdges = true;
+  g.add(mainPlinth);
+
+  const mainGF = new THREE.Mesh(new THREE.BoxGeometry(mainW, gfH, mainD), gfGreyMat);
+  mainGF.position.set(0, gfH / 2, mainCZ);
+  g.add(mainGF);
+
+  const mainBand = new THREE.Mesh(new THREE.BoxGeometry(mainW + 0.26, 0.26, mainD + 0.26), trimMat);
+  mainBand.position.set(0, gfH, mainCZ);
+  mainBand.userData.noEdges = true;
+  g.add(mainBand);
+
+  const mainOG = new THREE.Mesh(new THREE.BoxGeometry(mainW, sideEaveY - gfH, mainD), ogOchreMat);
+  mainOG.position.set(0, gfH + (sideEaveY - gfH) / 2, mainCZ);
+  g.add(mainOG);
+
+  // Haupt-Satteldach entlang X (Terrakotta)
+  const mainHalfD = mainD / 2;
+  const mainOv = 0.72;
+  const mainSlopeLen = Math.hypot(mainHalfD + mainOv, (sideRidgeY - sideEaveY) * ((mainHalfD + mainOv) / mainHalfD));
+  const mainSlopeAng = Math.atan2(sideRidgeY - sideEaveY, mainHalfD);
+  [-1, 1].forEach((dirZ) => {
+    const mSlope = new THREE.Mesh(new THREE.BoxGeometry(mainW + 0.6, 0.24, mainSlopeLen), roofMat);
+    mSlope.position.set(
+      0,
+      (sideEaveY + sideRidgeY) / 2 - ((mainOv / mainHalfD) * (sideRidgeY - sideEaveY)) * 0.45 + 0.12,
+      mainCZ + dirZ * (mainHalfD + mainOv) * 0.5
+    );
+    mSlope.rotation.x = dirZ * mainSlopeAng;
+    g.add(mSlope);
+  });
+
+  // 2. Drei markante Krüppelwalm-Risalite (Mittel-, Links-, Rechts-)
+  buildPavilion(0, 8.1, -9.1, 7.05, 13.8);
+  buildPavilion(-14.375, 6.75, -9.35, 5.2, 13.65);
+  buildPavilion(14.375, 6.75, -9.35, 5.2, 13.65);
+
+  // 3. 1-geschossiger Nordost-Anbau (+X rechts: 17.75 .. 21.85)
+  const anW = 4.1;
+  const anD = 13.15;
+  const anCX = 19.8;
+  const anCZ = -1.925;
+  const anH = 4.25;
+  const anSkirt = new THREE.Mesh(new THREE.BoxGeometry(anW + 0.08, 1.6, anD + 0.08), plinthMat);
+  anSkirt.position.set(anCX, -0.8, anCZ);
+  g.add(anSkirt);
+  const anBody = new THREE.Mesh(new THREE.BoxGeometry(anW, anH, anD), gfGreyMat);
+  anBody.position.set(anCX, anH / 2, anCZ);
+  g.add(anBody);
+  const anCornice = new THREE.Mesh(new THREE.BoxGeometry(anW + 0.3, 0.24, anD + 0.3), trimMat);
+  anCornice.position.set(anCX, anH, anCZ);
+  anCornice.userData.noEdges = true;
+  g.add(anCornice);
+  const anRoof = new THREE.Mesh(new THREE.BoxGeometry(anW + 0.5, 0.42, anD + 0.5), annexRoofMat);
+  anRoof.position.set(anCX, anH + 0.26, anCZ);
+  g.add(anRoof);
+  // Rundbogenfenster am Anbau vorne & hinten
+  addRoundArch(anCX, 0.85, anCZ + anD / 2, 1, 1.55, 2.55, false);
+  addRoundArch(anCX, 0.85, anCZ - anD / 2, -1, 1.55, 2.55, false);
+
+  // 4. Vorderseite (+Z = Bahnhofplatz): Ziegel-Rundbögen, Eingang, Uhr, LEUTKIRCH & Blumenkästen
+  [-1.38, 1.38].forEach((bx) => {
+    addRoundArch(bx, 1.12, 7.05, 1, 1.62, 2.48, false);
+    const fBox = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.28, 0.36), flowerBoxMat);
+    fBox.position.set(bx, 1.0, 7.26);
+    fBox.userData.noEdges = true;
+    g.add(fBox);
+    const green = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.24, 0.32), foliageMat);
+    green.position.set(bx, 1.24, 7.27);
+    green.userData.noEdges = true;
+    g.add(green);
+    [-0.36, 0.02, 0.36].forEach((fx) => {
+      const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), blossomMat);
+      bloom.position.set(bx + fx, 1.32, 7.36);
+      bloom.userData.noEdges = true;
+      g.add(bloom);
+    });
+  });
+
+  // Bahnhofsuhr mittig direkt über den Zwillingsbögen
+  const clockTex = createBahnhofClockTexture();
+  const clockMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.56, 0.56, 0.14, 20),
+    [metalMat, matte('#FFFFFF', { map: clockTex }), matte('#FFFFFF')]
+  );
+  clockMesh.rotation.x = Math.PI / 2;
+  clockMesh.position.set(0, 4.02, 7.12);
+  clockMesh.userData.noEdges = true;
+  g.add(clockMesh);
+
+  // Schriftzug „LEUTKIRCH“ (transparenter Canvas -> kein Kasten im Schatten!)
+  const signTex = createBahnhofLeutkirchSignTexture();
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    transparent: true,
+    alphaTest: 0.05,
+    roughness: 0.72,
+    metalness: 0.18
+  });
+  const signPlane = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 0.88), signMat);
+  signPlane.position.set(0, 5.15, 7.09);
+  signPlane.userData.noEdges = true;
+  g.add(signPlane);
+
+  // Linker Verbindungsflügel (+Z): 2 hohe verglaste Rundbogentüren
+  addRoundArch(-9.1, 0.05, mainZFront, 1, 2.05, 3.62, false);
+  addRoundArch(-5.9, 0.05, mainZFront, 1, 2.05, 3.62, false);
+  // Rechter Verbindungsflügel (+Z): offener Haupteingang + hohes Rundbogenfenster
+  addRoundArch(5.9, 0.05, mainZFront, 1, 2.05, 3.62, true);
+  addRoundArch(9.1, 0.05, mainZFront, 1, 2.05, 3.62, false);
+
+  // Linker Eckrisalit (+Z): 1 mittiges Rundbogenfenster
+  addRoundArch(-14.375, 1.15, 5.2, 1, 1.72, 2.52, false);
+  // Rechter Eckrisalit (+Z): 2 gekoppelte Rundbogenfenster
+  addRoundArch(13.05, 1.15, 5.2, 1, 1.56, 2.48, false);
+  addRoundArch(15.70, 1.15, 5.2, 1, 1.56, 2.48, false);
+
+  // OG-Fenster Vorderseite (+Z): breite Doppelfenster an Risaliten, Einzelfenster an Zwischenflügeln
+  addRectWindow(0, 7.05, 7.05, 1, 2.75, 2.38, true, true);
+  addRectWindow(-14.375, 6.95, 5.2, 1, 2.42, 2.28, true, true);
+  addRectWindow(14.375, 6.95, 5.2, 1, 2.42, 2.28, true, true);
+  [-9.1, -5.9, 5.9, 9.1].forEach((wx) => {
+    addRectWindow(wx, 6.82, mainZFront, 1, 1.38, 2.15, true, true);
+  });
+
+  // 5. Rückseite (-Z = Gleis-/Bahnsteigseite) + verglastes Bahnsteig-Vordach
+  [-1.38, 1.38].forEach((bx) => addRoundArch(bx, 0.15, -9.1, -1, 1.65, 3.35, false));
+  [-9.1, -5.9, 5.9, 9.1].forEach((wx) => {
+    addRoundArch(wx, 0.15, mainZBack, -1, 1.85, 3.35, wx === -5.9);
+    addRectWindow(wx, 6.82, mainZBack, -1, 1.38, 2.15, true, true);
+  });
+  addRoundArch(-14.375, 1.15, -9.35, -1, 1.72, 2.52, false);
+  addRoundArch(13.05, 1.15, -9.35, -1, 1.56, 2.48, false);
+  addRoundArch(15.70, 1.15, -9.35, -1, 1.56, 2.48, false);
+  addRectWindow(0, 7.05, -9.1, -1, 2.75, 2.38, true, true);
+  addRectWindow(-14.375, 6.95, -9.35, -1, 2.42, 2.28, true, true);
+  addRectWindow(14.375, 6.95, -9.35, -1, 2.42, 2.28, true, true);
+
+  // Gleisseitiges Bahnsteig-Vordach (Metall + Glas)
+  const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(22.6, 0.16, 3.1), canopyGlassMat);
+  canopyRoof.position.set(0, 3.72, mainZBack - 1.55);
+  canopyRoof.rotation.x = -0.06;
+  canopyRoof.userData.noEdges = true;
+  g.add(canopyRoof);
+  [-10.2, -5.1, 0, 5.1, 10.2].forEach((px) => {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.68, 6), metalMat);
+    post.position.set(px, 1.84, mainZBack - 2.65);
+    post.userData.noEdges = true;
+    g.add(post);
+  });
+
+  // 6. Stirnseiten (-X links, +X rechts oberhalb Anbau)
+  [-4.9, 1.2].forEach((sz) => {
+    addSideWindow(-17.75, -1, 2.2, sz, 1.5, 2.55, true);
+    addSideWindow(-17.75, -1, 6.85, sz, 1.45, 2.15, false);
+    addSideWindow(17.75, 1, 6.85, sz, 1.45, 2.15, false);
+  });
+
+  // 7. Dachdetails: 3 Dachflächenfenster, Backstein-Kamin & 1 Firstspitze auf dem linken Verbindungsdach
+  const skylightMat = matte('#29333E', { roughness: 0.3, metalness: 0.25 });
+  [
+    [-8.6, 11.45, 1.35],
+    [-5.4, 11.45, 1.35],
+    [6.6, 11.45, 1.35]
+  ].forEach(([sx, sy, sz]) => {
+    const sk = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 1.45), skylightMat);
+    sk.position.set(sx, sy, sz);
+    sk.rotation.x = mainSlopeAng;
+    sk.userData.noEdges = true;
+    g.add(sk);
+  });
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.4, 0.92), brickArchMat);
+  chimney.position.set(9.2, 12.1, 0.85);
+  chimney.userData.noEdges = true;
+  g.add(chimney);
+  const ridgeFinial = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.055, 2.6, 6), metalMat);
+  ridgeFinial.position.set(-7.5, sideRidgeY + 1.35, mainCZ);
+  ridgeFinial.userData.noEdges = true;
+  g.add(ridgeFinial);
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -4567,5 +5183,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 28,
     build: buildAldiSuedLod2626
+  },
+  lod2_014: {
+    name: 'Bahnhof Leutkirch (Bürgerbahnhof)',
+    x: -447.8,
+    z: -81.6,
+    rotYDeg: 113.0,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 22,
+    build: buildBahnhofLeutkirchLod2014
   }
 };

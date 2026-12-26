@@ -679,27 +679,63 @@ export function buildRoadNetwork(config) {
     return roadDefs.find((r) => r.id === id) || null;
   }
 
-  function addCustomRoad(centerX, centerZ) {
-    const id = `custom_road_${customCounter++}`;
+  function nextUniqueCustomRoadId() {
+    while (roadDefs.some((r) => r.id === `custom_road_${customCounter}`)) {
+      customCounter++;
+    }
+    const num = customCounter++;
+    return { id: `custom_road_${num}`, num };
+  }
+
+  function addCustomRoadFromPoints(points, options = {}) {
+    if (!Array.isArray(points) || points.length < 2) return null;
+    const pts = points
+      .filter((p) => Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number' && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+      .map(([x, z]) => [Number(x.toFixed(2)), Number(z.toFixed(2))]);
+    if (pts.length < 2) return null;
+
+    const { id, num } = nextUniqueCustomRoadId();
+    const rawWidth = Number(options.width);
+    const width = Number.isFinite(rawWidth) ? THREE.MathUtils.clamp(rawWidth, 3, 18) : 9.5;
+    const customName = typeof options.name === 'string' && options.name.trim() ? options.name.trim() : `Eigene Straße #${num}`;
+    const closed = Boolean(options.closed) && pts.length >= 3;
+
     const def = {
       id,
-      name: `Eigene Straße #${customCounter - 1}`,
-      closed: false,
-      width: 9.5,
+      name: customName,
+      closed,
+      width,
       yOffset: 0.21,
-      segments: 56,
+      segments: Math.max(56, pts.length * 20),
       polyLevel: 'inner',
       isCore: false,
       isWater: false,
-      points: [
-        [Number((centerX - 24).toFixed(1)), Number(centerZ.toFixed(1))],
-        [Number(centerX.toFixed(1)), Number(centerZ.toFixed(1))],
-        [Number((centerX + 24).toFixed(1)), Number(centerZ.toFixed(1))]
-      ]
+      points: pts
     };
     roadDefs.push(def);
     rebuild();
     return def;
+  }
+
+  function appendRoadPoint(roadId, x, z) {
+    const def = getRoadDef(roadId);
+    if (!def || def.closed) return -1;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return -1;
+    def.points.push([Number(x.toFixed(2)), Number(z.toFixed(2))]);
+    def.segments = Math.max(56, def.points.length * 20);
+    rebuild();
+    return def.points.length - 1;
+  }
+
+  function addCustomRoad(centerX, centerZ) {
+    return addCustomRoadFromPoints(
+      [
+        [centerX - 24, centerZ],
+        [centerX, centerZ],
+        [centerX + 24, centerZ]
+      ],
+      { width: 9.5 }
+    );
   }
 
   function addCustomStream(centerX, centerZ) {
@@ -849,6 +885,16 @@ export function buildRoadNetwork(config) {
       });
     }
     roadDefs = next;
+    let maxCustomRoad = 0;
+    let maxCustomStream = 0;
+    roadDefs.forEach((d) => {
+      const rm = /^custom_road_(\d+)$/.exec(d.id);
+      if (rm) maxCustomRoad = Math.max(maxCustomRoad, Number(rm[1]));
+      const sm = /^custom_stream_(\d+)$/.exec(d.id);
+      if (sm) maxCustomStream = Math.max(maxCustomStream, Number(sm[1]));
+    });
+    customCounter = Math.max(customCounter, maxCustomRoad + 1);
+    customStreamCounter = Math.max(customStreamCounter, maxCustomStream + 1);
     rebuild();
     return true;
   }
@@ -959,6 +1005,8 @@ export function buildRoadNetwork(config) {
     getRoadDefs,
     getRoadDef,
     addCustomRoad,
+    addCustomRoadFromPoints,
+    appendRoadPoint,
     addCustomStream,
     removeCustomRoad,
     insertRoadPoint,
