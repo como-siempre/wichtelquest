@@ -563,6 +563,7 @@ export function createMapEditor({
             <div id="editor-building-actions" class="hidden grid grid-cols-2 gap-1.5 pt-1">
               <button id="editor-copy-building-id" type="button" class="py-1.5 px-2 rounded-lg bg-amber-500/25 hover:bg-amber-500/45 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer">📋 ID kopieren</button>
               <button id="editor-reset-building" type="button" class="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-bold cursor-pointer">↺ Reset Pos</button>
+              <button id="editor-copy-sv-prompt" type="button" class="col-span-2 py-2 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 border border-sky-400/50 text-white text-[11px] font-extrabold transition cursor-pointer">🛰️ Street-View rekonstruieren</button>
               <button id="editor-copy-ai-prompt" type="button" class="col-span-2 py-2 px-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 border border-violet-400/50 text-white text-[11px] font-extrabold transition cursor-pointer">✨ KI-Prompt kopieren</button>
               <button id="editor-delete-building" type="button" class="col-span-2 py-1.5 px-2.5 rounded-lg bg-rose-600/90 hover:bg-rose-500 border border-rose-400/50 text-white text-[11px] font-extrabold transition cursor-pointer">🗑️ Gebäude entfernen [Entf]</button>
             </div>
@@ -574,6 +575,21 @@ export function createMapEditor({
             <div>&bull; <b>Rechts ziehen / WASD:</b> Kamera schieben</div>
             <div>&bull; <b>Klick auf Gebäude:</b> Bewegen [G], Drehen [R], Skalieren [X]</div>
             <div>&bull; <b>Shift + Klick:</b> 📍 Standort-Pin auf der Map setzen</div>
+          </div>
+
+          <!-- GEBÄUDE VIA GOOGLE STREET VIEW REKONSTRUIEREN -->
+          <div class="p-2.5 rounded-xl bg-sky-950/45 border border-sky-400/45 space-y-2">
+            <div class="text-[10px] uppercase tracking-wider font-extrabold text-sky-300">🛰️ Gebäude via Street View rekonstruieren</div>
+            <div class="flex items-center gap-1.5">
+              <input id="editor-sv-id-input" type="text" placeholder="z. B. lod2_288" class="flex-1 min-w-0 px-2 py-1.5 rounded-lg bg-slate-950/80 border border-slate-600 focus:border-sky-400 focus:outline-none text-[11px] font-mono text-white placeholder-slate-500" />
+              <button id="editor-sv-open-btn" type="button" title="Google Street View öffnen" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-[10px] font-bold transition cursor-pointer shrink-0">🌍 Street View</button>
+            </div>
+            <button id="editor-sv-run-btn" type="button" class="w-full py-2 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 border border-sky-400/50 text-white text-[11px] font-extrabold transition cursor-pointer">
+              🛰️ Rekonstruktions-Prompt kopieren
+            </button>
+            <div id="editor-sv-status" class="text-[10px] text-slate-400 leading-snug">
+              Gebäude anklicken oder ID eingeben → kopiert GPS, Street-View-Link &amp; Bau-Auftrag.
+            </div>
           </div>
 
           <!-- STANDORT-PIN FÜR BAU-ANWEISUNGEN (KREISVERKEHR, TANKSTELLE ETC.) -->
@@ -829,6 +845,142 @@ export function createMapEditor({
     sidebar.querySelector('#editor-delete-building').addEventListener('click', deleteInspectedBuilding);
 
     const copyAiPromptBtn = sidebar.querySelector('#editor-copy-ai-prompt');
+    const copySvPromptBtn = sidebar.querySelector('#editor-copy-sv-prompt');
+    const svIdInput = sidebar.querySelector('#editor-sv-id-input');
+    const svOpenBtn = sidebar.querySelector('#editor-sv-open-btn');
+    const svRunBtn = sidebar.querySelector('#editor-sv-run-btn');
+    const svStatusEl = sidebar.querySelector('#editor-sv-status');
+
+    // UTM 32N (EPSG:25832) -> WGS84 GPS für Google Street View Links
+    function worldXZToLatLon(wx, wz) {
+      const CENTER_E = 576500.0;
+      const CENTER_N = 5297375.0;
+      const E = CENTER_E + wx;
+      const N = CENTER_N - wz;
+      const a = 6378137.0;
+      const fEll = 1 / 298.257223563;
+      const e2 = fEll * (2 - fEll);
+      const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+      const k0 = 0.9996;
+      const xUtm = E - 500000.0;
+      const M = N / k0;
+      const mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * Math.pow(e2, 3) / 256));
+      const phi1 = mu
+        + (3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32) * Math.sin(2 * mu)
+        + (21 * e1 * e1 / 16 - 55 * Math.pow(e1, 4) / 32) * Math.sin(4 * mu)
+        + (151 * Math.pow(e1, 3) / 96) * Math.sin(6 * mu)
+        + (1097 * Math.pow(e1, 4) / 512) * Math.sin(8 * mu);
+      const ep2 = e2 / (1 - e2);
+      const sinP = Math.sin(phi1);
+      const cosP = Math.cos(phi1);
+      const tanP = Math.tan(phi1);
+      const N1 = a / Math.sqrt(1 - e2 * sinP * sinP);
+      const T1 = tanP * tanP;
+      const C1 = ep2 * cosP * cosP;
+      const R1 = a * (1 - e2) / Math.pow(1 - e2 * sinP * sinP, 1.5);
+      const D = xUtm / (N1 * k0);
+      const latRad = phi1 - (N1 * tanP / R1) * (
+        D * D / 2
+        - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * Math.pow(D, 4) / 24
+        + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * Math.pow(D, 6) / 720
+      );
+      const lonRad = (9.0 * Math.PI / 180) + (
+        D
+        - (1 + 2 * T1 + C1) * Math.pow(D, 3) / 6
+        + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * Math.pow(D, 5) / 120
+      ) / cosP;
+      const lat = (latRad * 180) / Math.PI;
+      const lon = (lonRad * 180) / Math.PI;
+      return {
+        lat,
+        lon,
+        streetViewUrl: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lon.toFixed(6)}`
+      };
+    }
+
+    function findBuildingById(rawId) {
+      const q = String(rawId || '').trim().toLowerCase();
+      if (!q || !leutkirchMap || !Array.isArray(leutkirchMap.buildings)) return null;
+      return leutkirchMap.buildings.find((b) => {
+        const bid = String((b && (b.buildingId || b.id)) || '').toLowerCase();
+        return bid === q;
+      }) || null;
+    }
+
+    function buildStreetViewPrompt(entry) {
+      const root = entry.object;
+      const id = entry.buildingId || entry.id;
+      const name = entry.buildingName || entry.name || id;
+      const x = root.position.x.toFixed(1);
+      const z = root.position.z.toFixed(1);
+      const rot = normalizeDeg(root.rotation.y);
+      const sx = root.scale.x.toFixed(2);
+      const sy = root.scale.y.toFixed(2);
+      const sz = root.scale.z.toFixed(2);
+      const gps = worldXZToLatLon(root.position.x, root.position.z);
+      return {
+        gps,
+        text: `Rekonstruiere das Gebäude "${id}" (${name}) anhand von Google Street View als individuelles Low-Poly-Modell in src/map/customBuildings.js (inkl. Ersatz in lod2Loader.js & Collider-Update). Position: X=${x}, Z=${z}, Rotation: ${rot}°, Skalierung: [${sx}, ${sy}, ${sz}]. GPS: ${gps.lat.toFixed(6)}, ${gps.lon.toFixed(6)} — Street View: ${gps.streetViewUrl} . Stil: matte Materialien, dezente EdgesGeometry-Kanten, passend zu Spielzeug-Leutkirch.`
+      };
+    }
+
+    function triggerStreetViewCopy(rawId, btn, defaultLabel) {
+      const entry = findBuildingById(rawId);
+      if (!entry || !entry.object) {
+        svStatusEl.textContent = rawId ? `⚠️ ID "${rawId}" nicht gefunden.` : '⚠️ Bitte zuerst eine Gebäude-ID eingeben.';
+        svStatusEl.className = 'text-[10px] text-rose-300 leading-snug';
+        showToast(rawId ? `⚠️ Gebäude-ID "${rawId}" nicht gefunden` : '⚠️ Bitte zuerst eine Gebäude-ID eingeben');
+        return;
+      }
+      const { gps, text } = buildStreetViewPrompt(entry);
+      const bId = entry.buildingId || entry.id;
+      svIdInput.value = bId;
+      svStatusEl.textContent = `✓ ${bId} (${entry.buildingName || entry.name || ''}) · ${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}`;
+      svStatusEl.className = 'text-[10px] text-emerald-300 leading-snug';
+
+      copyTextWithFeedback(text, btn, 'Street-View-Prompt ✓');
+      if (btn !== svRunBtn) {
+        btn.classList.remove('bg-sky-600', 'hover:bg-sky-500');
+        btn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+        setTimeout(() => {
+          btn.textContent = defaultLabel;
+          btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+          btn.classList.add('bg-sky-600', 'hover:bg-sky-500');
+        }, 2000);
+      }
+      showToast(`🛰️ Street-View-Auftrag für "${bId}" kopiert!`);
+    }
+
+    copySvPromptBtn.addEventListener('click', () => {
+      if (!inspectedBuilding) return;
+      triggerStreetViewCopy(inspectedBuilding.buildingId || inspectedBuilding.id, copySvPromptBtn, '🛰️ Street-View rekonstruieren');
+    });
+
+    svRunBtn.addEventListener('click', () => {
+      triggerStreetViewCopy(svIdInput.value, svRunBtn, '🛰️ Rekonstruktions-Prompt kopieren');
+    });
+
+    svIdInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        triggerStreetViewCopy(svIdInput.value, svRunBtn, '🛰️ Rekonstruktions-Prompt kopieren');
+      }
+    });
+
+    svOpenBtn.addEventListener('click', () => {
+      const targetId = svIdInput.value.trim() || (inspectedBuilding ? (inspectedBuilding.buildingId || inspectedBuilding.id) : '');
+      const entry = findBuildingById(targetId);
+      if (!entry || !entry.object) {
+        svStatusEl.textContent = targetId ? `⚠️ ID "${targetId}" nicht gefunden.` : '⚠️ Bitte Gebäude anklicken oder ID eingeben.';
+        svStatusEl.className = 'text-[10px] text-rose-300 leading-snug';
+        showToast('⚠️ Gebäude-ID nicht gefunden');
+        return;
+      }
+      const gps = worldXZToLatLon(entry.object.position.x, entry.object.position.z);
+      svStatusEl.textContent = `🌍 Öffne Street View für ${entry.buildingId || entry.id}`;
+      svStatusEl.className = 'text-[10px] text-sky-300 leading-snug';
+      window.open(gps.streetViewUrl, '_blank', 'noopener,noreferrer');
+    });
 
     // Standort-Pin Event-Bindings
     const pinModeBtn = sidebar.querySelector('#editor-pin-mode-btn');
@@ -1161,6 +1313,8 @@ export function createMapEditor({
       pinEmptyEl,
       pinActiveEl,
       pinCoordsEl,
+      svIdInput,
+      svStatusEl,
       objectActions: sidebar.querySelector('#editor-object-actions'),
       buildingActions: sidebar.querySelector('#editor-building-actions'),
       rotVal: sidebar.querySelector('#editor-rot-val'),
@@ -1986,6 +2140,9 @@ export function createMapEditor({
     clearSelection();
     inspectedBuilding = buildingInfo;
     inspectedBuildingRoot = rootObject;
+    if (uiRefs && uiRefs.svIdInput && (buildingInfo.buildingId || buildingInfo.id)) {
+      uiRefs.svIdInput.value = buildingInfo.buildingId || buildingInfo.id;
+    }
     rootObject.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(rootObject);
     buildingBoxHelper = new THREE.Box3Helper(box, 0xfbbf24);
