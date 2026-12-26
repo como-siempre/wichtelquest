@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
-import { buildRoadNetwork } from './roadNetwork.js?v=130';
+import { buildRoadNetwork } from './roadNetwork.js?v=187';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { buildLod2Buildings } from './lod2Loader.js?v=186';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
@@ -433,15 +433,8 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   footprints.push({ x: sumX, z: sumZ, radius: 9 });
 
   // =========================================================================
-  // 3c. KREISVERKEHR UNTERE GRABENSTRASSE / BAHNHOFSTRASSE / ESCHACHSTRASSE
+  // 3c. KREISVERKEHRE (BAHNHOFSTRASSE & POSTSTRASSE / WANGENER STRASSE)
   // =========================================================================
-  const rbX = -56.2;
-  const rbZ = -186.0;
-  const rbY = getTerrainHeight(rbX, rbZ);
-  const rbGroup = new THREE.Group();
-  rbGroup.name = 'Hero_Kreisverkehr_Bahnhofstrasse';
-  rbGroup.position.set(rbX, rbY, rbZ);
-
   const rbMatte = (color, extra = {}) =>
     new THREE.MeshStandardMaterial({
       color,
@@ -494,96 +487,299 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   rbTex.colorSpace = THREE.SRGBColorSpace;
   rbTex.anisotropy = 4;
 
-  // Breite befahrbare Asphalt-Kreisfläche (r = 16.0 m -> deckt alle 4 Einmündungen sauber ab!)
-  const rbAsphalt = new THREE.Mesh(
-    new THREE.CircleGeometry(16.0, 40),
-    rbMatte('#FFFFFF', {
-      map: rbTex,
-      polygonOffset: true,
-      polygonOffsetFactor: -6,
-      polygonOffsetUnits: -6
-    })
-  );
-  rbAsphalt.rotation.x = -Math.PI / 2;
-  rbAsphalt.position.y = 0.20;
-  rbAsphalt.receiveShadow = true;
-  rbGroup.add(rbAsphalt);
-
-  // Gepflasterter, leicht abgeschrägter Überfahr-Innenring (r = 4.9..6.4 m)
-  const rbApron = new THREE.Mesh(
-    new THREE.CylinderGeometry(5.1, 6.4, 0.28, 24),
-    rbMatte('#CFC8B8')
-  );
-  rbApron.position.y = 0.22;
-  rbApron.receiveShadow = true;
-  rbApron.castShadow = true;
-  addArchitecturalEdges(rbApron, edgeMaterial, config.colors.edgeThresholdDeg);
-  rbGroup.add(rbApron);
-
-  // Grüne Mittelinsel mit Bordstein, kleinen Büschen & Low-Poly-Mittelbaum
-  const rbLawn = new THREE.Mesh(
-    new THREE.CylinderGeometry(4.6, 5.0, 0.52, 20),
-    rbMatte('#7FA95A')
-  );
-  rbLawn.position.y = 0.56;
-  rbLawn.receiveShadow = true;
-  rbLawn.castShadow = true;
-  addArchitecturalEdges(rbLawn, edgeMaterial, config.colors.edgeThresholdDeg);
-  rbGroup.add(rbLawn);
-
-  const rbTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 2.4, 6), rbMatte('#8A6B52'));
-  rbTrunk.position.y = 1.9;
-  rbTrunk.castShadow = true;
-  addArchitecturalEdges(rbTrunk, edgeMaterial, config.colors.edgeThresholdDeg);
-  rbGroup.add(rbTrunk);
-
-  const rbCrown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.1, 0), rbMatte('#6DA152', { flatShading: true }));
-  rbCrown.position.y = 4.2;
-  rbCrown.scale.set(1.05, 0.92, 1.05);
-  rbCrown.castShadow = true;
-  addArchitecturalEdges(rbCrown, edgeMaterial, config.colors.edgeThresholdDeg);
-  rbGroup.add(rbCrown);
-
-  // 4 bunte Low-Poly-Blumenbüsche + 4 blaue Kreisverkehr-Schilder auf der Insel
   const signPostMat = rbMatte('#8F969E');
   const signBlueMat = rbMatte('#2563EB');
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + 0.4;
-    const bush = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.75, 0),
-      rbMatte(i % 2 === 0 ? '#5E8F54' : '#D9824C', { flatShading: true })
+  const roundaboutGroups = [];
+
+  function addRoundabout({ id, name, groupName, x, z, outerRadius = 16.0 }) {
+    const rbY = getTerrainHeight(x, z);
+    const rbGroup = new THREE.Group();
+    rbGroup.name = groupName;
+    rbGroup.position.set(x, rbY, z);
+
+    // Breite befahrbare Asphalt-Kreisfläche (deckt alle Einmündungen sauber ab!)
+    const rbAsphalt = new THREE.Mesh(
+      new THREE.CircleGeometry(outerRadius, 40),
+      rbMatte('#FFFFFF', {
+        map: rbTex,
+        polygonOffset: true,
+        polygonOffsetFactor: -6,
+        polygonOffsetUnits: -6
+      })
     );
-    bush.position.set(Math.cos(a) * 2.75, 1.05, Math.sin(a) * 2.75);
-    bush.castShadow = true;
-    rbGroup.add(bush);
+    rbAsphalt.rotation.x = -Math.PI / 2;
+    rbAsphalt.position.y = 0.20;
+    rbAsphalt.receiveShadow = true;
+    rbGroup.add(rbAsphalt);
 
-    const sa = (i / 4) * Math.PI * 2;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 2.1, 6), signPostMat);
-    post.position.set(Math.cos(sa) * 4.1, 1.65, Math.sin(sa) * 4.1);
-    rbGroup.add(post);
+    // Gepflasterter, leicht abgeschrägter Überfahr-Innenring (r = 4.9..6.4 m)
+    const rbApron = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.1, 6.4, 0.28, 24),
+      rbMatte('#CFC8B8')
+    );
+    rbApron.position.y = 0.22;
+    rbApron.receiveShadow = true;
+    rbApron.castShadow = true;
+    addArchitecturalEdges(rbApron, edgeMaterial, config.colors.edgeThresholdDeg);
+    rbGroup.add(rbApron);
 
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 12), signBlueMat);
-    disc.rotation.x = Math.PI / 2;
-    disc.rotation.z = -sa + Math.PI / 2;
-    disc.position.set(Math.cos(sa) * 4.1, 2.55, Math.sin(sa) * 4.1);
-    rbGroup.add(disc);
+    // Grüne Mittelinsel mit Bordstein, kleinen Büschen & Low-Poly-Mittelbaum
+    const rbLawn = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.6, 5.0, 0.52, 20),
+      rbMatte('#7FA95A')
+    );
+    rbLawn.position.y = 0.56;
+    rbLawn.receiveShadow = true;
+    rbLawn.castShadow = true;
+    addArchitecturalEdges(rbLawn, edgeMaterial, config.colors.edgeThresholdDeg);
+    rbGroup.add(rbLawn);
+
+    const rbTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 2.4, 6), rbMatte('#8A6B52'));
+    rbTrunk.position.y = 1.9;
+    rbTrunk.castShadow = true;
+    addArchitecturalEdges(rbTrunk, edgeMaterial, config.colors.edgeThresholdDeg);
+    rbGroup.add(rbTrunk);
+
+    const rbCrown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.1, 0), rbMatte('#6DA152', { flatShading: true }));
+    rbCrown.position.y = 4.2;
+    rbCrown.scale.set(1.05, 0.92, 1.05);
+    rbCrown.castShadow = true;
+    addArchitecturalEdges(rbCrown, edgeMaterial, config.colors.edgeThresholdDeg);
+    rbGroup.add(rbCrown);
+
+    // 4 bunte Low-Poly-Blumenbüsche + 4 blaue Kreisverkehr-Schilder auf der Insel
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      const bush = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.75, 0),
+        rbMatte(i % 2 === 0 ? '#5E8F54' : '#D9824C', { flatShading: true })
+      );
+      bush.position.set(Math.cos(a) * 2.75, 1.05, Math.sin(a) * 2.75);
+      bush.castShadow = true;
+      rbGroup.add(bush);
+
+      const sa = (i / 4) * Math.PI * 2;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 2.1, 6), signPostMat);
+      post.position.set(Math.cos(sa) * 4.1, 1.65, Math.sin(sa) * 4.1);
+      rbGroup.add(post);
+
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 12), signBlueMat);
+      disc.rotation.x = Math.PI / 2;
+      disc.rotation.z = -sa + Math.PI / 2;
+      disc.position.set(Math.cos(sa) * 4.1, 2.55, Math.sin(sa) * 4.1);
+      rbGroup.add(disc);
+    }
+
+    const rbMeta = tagBuildingMetadata(rbGroup, {
+      id,
+      name,
+      kind: 'hero',
+      x,
+      z,
+      rotationY: 0
+    });
+    mapRoot.add(rbGroup);
+    rbGroup.updateMatrixWorld(true);
+    const rbBox = new THREE.Box3().setFromObject(rbGroup);
+    // Enger Collider NUR auf der erhöhten Mittelinsel – der komplette Asphalt-Ring bleibt voll befahr- & driftbar!
+    const rbCol = addBoxCollider(x, z, 7.2, 7.2, id, rbBox.max.y);
+    buildings.push({ ...rbMeta, object: rbGroup, collider: rbCol });
+    footprints.push({ x, z, radius: outerRadius + 3 });
+    roundaboutGroups.push({ group: rbGroup, radius: outerRadius });
   }
 
-  const rbMeta = tagBuildingMetadata(rbGroup, {
+  addRoundabout({
     id: 'hero_kreisverkehr_bahnhof',
     name: 'Kreisverkehr Untere Grabenstraße / Bahnhofstraße',
-    kind: 'hero',
-    x: rbX,
-    z: rbZ,
-    rotationY: 0
+    groupName: 'Hero_Kreisverkehr_Bahnhofstrasse',
+    x: -56.2,
+    z: -186.0,
+    outerRadius: 16.0
   });
-  mapRoot.add(rbGroup);
-  rbGroup.updateMatrixWorld(true);
-  const rbBox = new THREE.Box3().setFromObject(rbGroup);
-  // Enger Collider NUR auf der erhöhten Mittelinsel – der komplette 9,6 m breite Asphalt-Ring bleibt voll befahr- & driftbar!
-  const rbCol = addBoxCollider(rbX, rbZ, 7.2, 7.2, 'hero_kreisverkehr_bahnhof', rbBox.max.y);
-  buildings.push({ ...rbMeta, object: rbGroup, collider: rbCol });
-  footprints.push({ x: rbX, z: rbZ, radius: 19 });
+
+  addRoundabout({
+    id: 'hero_kreisverkehr_poststrasse',
+    name: 'Kreisverkehr Poststraße / Wangener Straße',
+    groupName: 'Hero_Kreisverkehr_Poststrasse_Wangener',
+    x: 26.8,
+    z: 137.4,
+    outerRadius: 16.0
+  });
+
+  // =========================================================================
+  // 3d. STEINGRAUER ALTSTADT-PFLASTERBODEN (INNERHALB DES ALTSTADTRINGS, OHNE TILING!)
+  // =========================================================================
+  function createAltstadtPavingTexture() {
+    const size = 1024;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    const pRng = createRng(config.seed + 9901);
+
+    // Ruhiges Steingrau als Basis
+    ctx.fillStyle = '#B4B3AE';
+    ctx.fillRect(0, 0, size, size);
+
+    // Großflächige, organische Helligkeits-Nuancen (verhindert jegliches Tiling / Wiederholungsmuster!)
+    const shades = ['#A7A6A1', '#AEADA8', '#BAB9B4', '#C0BFB9', '#A2A19C'];
+    for (let i = 0; i < 420; i++) {
+      const px = pRng() * size;
+      const py = pRng() * size;
+      const rx = 28 + pRng() * 95;
+      const ry = 24 + pRng() * 88;
+      ctx.fillStyle = shades[i % shades.length];
+      ctx.globalAlpha = 0.08 + pRng() * 0.1;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, pRng() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Feine, subtile mineralische Körnung (wirkt aus Nah- & Vogelperspektive natürlich steinig)
+    for (let i = 0; i < 6500; i++) {
+      const px = pRng() * size;
+      const py = pRng() * size;
+      const s = 1 + pRng() * 3.2;
+      ctx.fillStyle = pRng() < 0.5 ? '#8E8D88' : '#C9C8C2';
+      ctx.globalAlpha = 0.14 + pRng() * 0.16;
+      ctx.fillRect(px, py, s, s);
+    }
+    ctx.globalAlpha = 1.0;
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  let altstadtPoly = [];
+  let altstadtBBox = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  let altstadtPavingMesh = null;
+
+  function pointInAltstadtPoly(px, pz) {
+    if (
+      altstadtPoly.length < 3 ||
+      px < altstadtBBox.minX ||
+      px > altstadtBBox.maxX ||
+      pz < altstadtBBox.minZ ||
+      pz > altstadtBBox.maxZ
+    ) {
+      return false;
+    }
+    let inside = false;
+    for (let i = 0, j = altstadtPoly.length - 1; i < altstadtPoly.length; j = i++) {
+      const xi = altstadtPoly[i][0];
+      const zi = altstadtPoly[i][1];
+      const xj = altstadtPoly[j][0];
+      const zj = altstadtPoly[j][1];
+      if (((zi > pz) !== (zj > pz)) && (px < ((xj - xi) * (pz - zi)) / ((zj - zi) || 1e-9) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function rebuildAltstadtPaving() {
+    if (altstadtPavingMesh) {
+      mapRoot.remove(altstadtPavingMesh);
+      if (altstadtPavingMesh.geometry) altstadtPavingMesh.geometry.dispose();
+      altstadtPavingMesh = null;
+    }
+    const ringCurve = roadNetwork.ringCurve;
+    if (!ringCurve) return;
+
+    const ringSamples = 96;
+    altstadtPoly = [];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < ringSamples; i++) {
+      const pt = ringCurve.getPointAt(i / ringSamples);
+      altstadtPoly.push([pt.x, pt.z]);
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.z < minZ) minZ = pt.z;
+      if (pt.z > maxZ) maxZ = pt.z;
+    }
+    altstadtBBox = { minX, maxX, minZ, maxZ };
+    const spanX = Math.max(1, maxX - minX);
+    const spanZ = Math.max(1, maxZ - minZ);
+
+    // Feines Raster (4.5 m) innerhalb des Altstadtrings -> schmiegt sich lückenlos ans 3D-Terrain an!
+    const step = 4.5;
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const nx = Math.ceil(spanX / step);
+    const nz = Math.ceil(spanZ / step);
+
+    const vertIndexMap = new Int32Array((nx + 1) * (nz + 1));
+    vertIndexMap.fill(-1);
+    const insideFlags = new Uint8Array((nx + 1) * (nz + 1));
+    for (let iz = 0; iz <= nz; iz++) {
+      const wz = minZ + iz * step;
+      for (let ix = 0; ix <= nx; ix++) {
+        const wx = minX + ix * step;
+        if (pointInAltstadtPoly(wx, wz)) {
+          insideFlags[iz * (nx + 1) + ix] = 1;
+        }
+      }
+    }
+
+    function getVert(ix, iz) {
+      const key = iz * (nx + 1) + ix;
+      if (vertIndexMap[key] !== -1) return vertIndexMap[key];
+      const wx = minX + ix * step;
+      const wz = minZ + iz * step;
+      const wy = getTerrainHeight(wx, wz) + 0.055;
+      const idx = positions.length / 3;
+      positions.push(wx, wy, wz);
+      uvs.push((wx - minX) / spanX, (wz - minZ) / spanZ);
+      vertIndexMap[key] = idx;
+      return idx;
+    }
+
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const k00 = iz * (nx + 1) + ix;
+        const k10 = k00 + 1;
+        const k01 = k00 + (nx + 1);
+        const k11 = k01 + 1;
+        const cIn = insideFlags[k00] + insideFlags[k10] + insideFlags[k01] + insideFlags[k11];
+        if (cIn >= 3) {
+          const a = getVert(ix, iz);
+          const b = getVert(ix + 1, iz);
+          const c = getVert(ix + 1, iz + 1);
+          const d = getVert(ix, iz + 1);
+          indices.push(a, d, b, b, d, c);
+        }
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+
+    const mat = new THREE.MeshStandardMaterial({
+      map: createAltstadtPavingTexture(),
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
+    });
+    altstadtPavingMesh = new THREE.Mesh(geo, mat);
+    altstadtPavingMesh.name = 'Altstadt_Paving_Base';
+    altstadtPavingMesh.receiveShadow = true;
+    mapRoot.add(altstadtPavingMesh);
+  }
+
+  rebuildAltstadtPaving();
 
   // =========================================================================
   // 4. WEICHE ALLGÄU-HORIZONT-HÜGEL & LOW-POLY-WOLKEN
@@ -824,11 +1020,19 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
   // 7. UNTERGRUND-, HÖHEN- & EDITOR-SYNCHRONISATION
   // =========================================================================
   function getSurface(x, z) {
-    if (Math.hypot(x - rbGroup.position.x, z - rbGroup.position.z) <= 16.2) return 'Asphalt';
+    for (let i = 0; i < roundaboutGroups.length; i++) {
+      const rb = roundaboutGroups[i];
+      if (Math.hypot(x - rb.group.position.x, z - rb.group.position.z) <= rb.radius + 0.2) return 'Asphalt';
+    }
+    if (typeof roadNetwork.getBridgeHeightAt === 'function' && roadNetwork.getBridgeHeightAt(x, z)) {
+      return 'Asphalt';
+    }
     if (roadNetwork.isOnRoad(x, z, 0.25)) return 'Asphalt';
     const lake = findLakeAt(x, z);
     if (lake) return lake.name;
     if (roadNetwork.distanceToBachEdge(x, z) < -0.5) return 'Stadtbach';
+    // Innerhalb des Altstadtrings: immer steingraues Pflaster statt Wiese
+    if (pointInAltstadtPoly(x, z)) return 'Pflaster';
     // Gänsbühl-Pflasterzone
     if (Math.abs(x - 185) <= 24 && Math.abs(z - -182) <= 20) return 'Pflaster';
     return 'Wiese';
@@ -838,23 +1042,40 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     const baseHeight = getTerrainHeight(x, z);
     const roadLift = typeof roadNetwork.getRoadLiftAt === 'function' ? roadNetwork.getRoadLiftAt(x, z) : 0;
     let height = baseHeight + roadLift;
+    let normal = getTerrainNormal(x, z);
 
-    // Exakte Höhenanbindung an die flache Kreisverkehr-Asphaltscheibe (inkl. sanftem Rand-Übergang)
-    const dRb = Math.hypot(x - rbGroup.position.x, z - rbGroup.position.z);
-    if (dRb < 17.6) {
-      const rbSurfaceY = rbGroup.position.y + 0.205;
-      const t = dRb <= 15.8 ? 1 : Math.max(0, 1 - (dRb - 15.8) / 1.8);
-      const targetY = Math.max(height, rbSurfaceY);
-      height = height + (targetY - height) * t;
+    // Automatische befahrbare Straßenbrücken über Wasserläufe
+    const bridgeInfo = typeof roadNetwork.getBridgeHeightAt === 'function'
+      ? roadNetwork.getBridgeHeightAt(x, z)
+      : null;
+    if (bridgeInfo) {
+      height = Math.max(height, bridgeInfo.height);
+      if (bridgeInfo.onDeck) {
+        normal = new THREE.Vector3(0, 1, 0);
+      }
     }
 
-    const normal = getTerrainNormal(x, z);
+    // Exakte Höhenanbindung an beide flache Kreisverkehr-Asphaltscheiben (inkl. sanftem Rand-Übergang)
+    for (let i = 0; i < roundaboutGroups.length; i++) {
+      const rb = roundaboutGroups[i];
+      const dRb = Math.hypot(x - rb.group.position.x, z - rb.group.position.z);
+      const outer = rb.radius + 1.6;
+      if (dRb < outer) {
+        const rbSurfaceY = rb.group.position.y + 0.205;
+        const inner = rb.radius - 0.2;
+        const t = dRb <= inner ? 1 : Math.max(0, 1 - (dRb - inner) / 1.8);
+        const targetY = Math.max(height, rbSurfaceY);
+        height = height + (targetY - height) * t;
+      }
+    }
+
     const surface = getSurface(x, z);
     return { height, normal, surface, isRamp: false };
   }
 
   function syncToTerrain() {
     roadNetwork.rebuild();
+    rebuildAltstadtPaving();
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (b && b.object) {
@@ -886,7 +1107,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     terrain,
     autokino: null,
     buildings,
-    buildingGroups: [heroResult.group, customGroup, summitGroup, rbGroup, lod2Result.group],
+    buildingGroups: [heroResult.group, customGroup, summitGroup, ...roundaboutGroups.map((r) => r.group), lod2Result.group],
     houseCount: buildings.length,
     treeCount: treeTransforms.length,
     getTerrainHeight,
