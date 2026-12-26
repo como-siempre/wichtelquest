@@ -3092,6 +3092,463 @@ function buildGasthofMohrenLod2814({ config, edgeMaterial }) {
 }
 
 /**
+ * Ovales dunkelgrün-schwarzes Schild „OPTIK SCHMUCK UHREN“ mit Goldrand (Marktstraße 5).
+ */
+function createNotzOvalSignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 176;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#252B26';
+  ctx.strokeStyle = '#C9A44A';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.ellipse(128, 88, 118, 76, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#DEC06F';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 28px Georgia, "Times New Roman", serif';
+  ctx.fillText('OPTIK', 128, 56);
+  ctx.fillText('SCHMUCK', 128, 89);
+  ctx.fillText('UHREN', 128, 122);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Schaufenster-Textur für Notz Uhren & Schmuck mit Oberlichtband & goldenen Auslagen.
+ */
+function createNotzShopfrontTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  // Oberlichtband mit gedämpftem Gold-Schriftzug
+  ctx.fillStyle = '#B8B4A8';
+  ctx.fillRect(0, 0, 256, 56);
+  ctx.fillStyle = '#C4A04A';
+  ctx.font = '700 18px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('OPTIK UHREN SCHMUCK', 128, 34);
+  // Dunkles Schaufenster-Glas
+  ctx.fillStyle = '#262E36';
+  ctx.fillRect(0, 56, 256, 200);
+  // Warme Vitrinen-Auslagen
+  ctx.fillStyle = 'rgba(235, 212, 165, 0.25)';
+  ctx.fillRect(22, 150, 212, 82);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.fillRect(22, 70, 54, 162);
+  // Dunkler Sprossenrahmen
+  ctx.strokeStyle = '#1E2328';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 246, 246);
+  ctx.beginPath();
+  ctx.moveTo(0, 56);
+  ctx.lineTo(256, 56);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Hufeisenförmige Sonnenuhr mit Sonnenstern für den Fachwerkgiebel (Marktstraße 5).
+ */
+function createNotzSundialTexture() {
+  const c = document.createElement('canvas');
+  c.width = 192;
+  c.height = 192;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 192, 192);
+  // Hufeisen-Bogen
+  ctx.strokeStyle = '#52493F';
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.arc(96, 106, 54, Math.PI * 0.12, Math.PI * 0.88, false);
+  ctx.stroke();
+  // Stunden-Marken
+  ctx.strokeStyle = '#8F7A52';
+  ctx.lineWidth = 4;
+  for (let i = 0; i <= 8; i++) {
+    const a = Math.PI * (0.14 + (i / 8) * 0.72);
+    ctx.beginPath();
+    ctx.moveTo(96 + Math.cos(a) * 44, 106 + Math.sin(a) * 44);
+    ctx.lineTo(96 + Math.cos(a) * 62, 106 + Math.sin(a) * 62);
+    ctx.stroke();
+  }
+  // Sonnenstern oben mittig
+  ctx.fillStyle = '#B8923A';
+  ctx.beginPath();
+  ctx.arc(96, 56, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#B8923A';
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(96 + Math.cos(a) * 16, 56 + Math.sin(a) * 16);
+    ctx.lineTo(96 + Math.cos(a) * 28, 56 + Math.sin(a) * 28);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Zifferblatt für die schmiedeeiserne Eckuhr an der SO-Ecke (Marktstraße 5).
+ */
+function createNotzClockFaceTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = '#F5F2EA';
+  ctx.strokeStyle = '#25272B';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(64, 64, 56, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#C9A44A';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(64, 64, 48, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = '#1E2328';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(64, 64);
+  ctx.lineTo(64, 30);
+  ctx.moveTo(64, 64);
+  ctx.lineTo(88, 72);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_542“ (Marktstraße 5 – Notz Uhren & Schmuck):
+ * - Referenzen: 360°-Street-View-Panorama (Feb. 2023) + Außenfoto (Okt. 2025) + LoD2 (6.4 × 7.25 m, First 11.2 m)
+ * - Lokales +Z = Süd-Giebelfront zur Marktstraße, +X = Ost-Ecke (Eck-Schaufenster, Eckuhr & Zwerchhaus)
+ * - Hellgraues Erdgeschoss mit zentraler Ladentür, 2 Front- + 1 Eck-Schaufenster, Oval-Schild & Pflanzkübeln
+ * - Leicht vorkragendes 1. OG & steiles Giebeldreieck in cremeweißem Putz mit plastischem dunkelbraunem Fachwerk
+ * - Hufeisen-Sonnenuhr zwischen den beiden 1.-OG-Fenstern, steiles rotbraunes Satteldach & Ost-Zwerchhaus
+ */
+function buildMarktstrasse5Lod2542({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_542_Marktstrasse5';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const gfStoneMat = matte('#D5D2CA');
+  const plasterMat = matte('#EFE9DC');
+  const timberMat = matte('#3B2D25');
+  const roofMat = matte('#A9553C');
+  const roofEdgeMat = matte('#3E332B');
+  const shopFrameMat = matte('#2B3036');
+  const windowFrameMat = matte('#F6F5F0');
+  const windowGlassMat = matte('#354656');
+  const planterMat = matte('#3A3E42');
+  const plantGreenMat = matte('#5A7348');
+  const shopTex = createNotzShopfrontTexture();
+  const shopWinMat = new THREE.MeshStandardMaterial({
+    map: shopTex,
+    roughness: 0.45,
+    metalness: 0.1
+  });
+
+  const W = 6.4;
+  const D = 7.25;
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const gfH = 3.2;
+  const eaveY = 6.6;
+  const ridgeY = 11.2;
+  const upperH = eaveY - gfH;
+  const roofH = ridgeY - eaveY;
+  const overhang = 0.45;
+
+  // 1. Fundament-Schürze gegen Hangspalten
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.1, 1.6, D + 0.1), gfStoneMat);
+  skirt.position.y = -0.8;
+  g.add(skirt);
+
+  // 2. Hellgraues Erdgeschoss (y: 0 .. 3.2)
+  const gfBody = new THREE.Mesh(new THREE.BoxGeometry(W, gfH, D), gfStoneMat);
+  gfBody.position.y = gfH / 2;
+  g.add(gfBody);
+
+  // Zurückgesetzte zentrale Ladentür an +Z
+  const doorRecess = new THREE.Mesh(new THREE.BoxGeometry(1.42, 2.55, 0.18), shopFrameMat);
+  doorRecess.position.set(0, 1.28, halfD + 0.02);
+  doorRecess.userData.noEdges = true;
+  g.add(doorRecess);
+  const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(1.06, 2.28, 0.2), windowGlassMat);
+  doorGlass.position.set(0, 1.22, halfD + 0.03);
+  doorGlass.userData.noEdges = true;
+  g.add(doorGlass);
+
+  // Zwei große Schaufenster an der Südfront (+Z) + dunkles Querbalken-Gesims
+  [-1.78, 1.78].forEach((sx) => {
+    const sw = new THREE.Mesh(new THREE.PlaneGeometry(1.92, 2.08), shopWinMat);
+    sw.position.set(sx, 1.56, halfD + 0.06);
+    sw.userData.noEdges = true;
+    g.add(sw);
+  });
+  const shopBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, 0.16, D + 0.14), shopFrameMat);
+  shopBand.position.y = 2.66;
+  shopBand.userData.noEdges = true;
+  g.add(shopBand);
+
+  // Drittes Schaufenster um die Ost-Ecke (+X)
+  const sideShop = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.08), shopWinMat);
+  sideShop.position.set(halfW + 0.06, 1.56, halfD - 1.75);
+  sideShop.rotation.y = Math.PI / 2;
+  sideShop.userData.noEdges = true;
+  g.add(sideShop);
+
+  // Zwei dunkle Pflanzkübel vor der Südfront
+  [-1.25, 1.25].forEach((px) => {
+    const pot = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.58, 0.52), planterMat);
+    pot.position.set(px, 0.29, halfD + 0.62);
+    pot.userData.noEdges = true;
+    g.add(pot);
+    const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), plantGreenMat);
+    bush.position.set(px, 0.72, halfD + 0.62);
+    bush.scale.set(1.1, 0.75, 0.9);
+    bush.userData.noEdges = true;
+    g.add(bush);
+  });
+
+  // 3. Leicht vorkragendes 1. OG (y: 3.2 .. 6.6)
+  const uW = W + 0.24;
+  const uD = D + 0.24;
+  const uhW = uW / 2;
+  const uhD = uD / 2;
+  const upperBody = new THREE.Mesh(new THREE.BoxGeometry(uW, upperH, uD), plasterMat);
+  upperBody.position.y = gfH + upperH / 2;
+  g.add(upperBody);
+
+  // 4. Steiles Giebeldreieck & Satteldach (First entlang Z, y: 6.6 .. 11.2)
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-uhW, 0);
+  gableShape.lineTo(0, roofH - 0.08);
+  gableShape.lineTo(uhW, 0);
+  gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: uD, bevelEnabled: false });
+  gableGeo.translate(0, 0, -uhD);
+  gableGeo.computeVertexNormals();
+  const gableBody = new THREE.Mesh(gableGeo, plasterMat);
+  gableBody.position.y = eaveY;
+  g.add(gableBody);
+
+  // Satteldach-Schalen mit tiefem Überstand & dunkler Unterseite
+  const rHalfW = uhW + overhang;
+  const rLen = uD + overhang * 2;
+  const slopeLen = Math.hypot(rHalfW, roofH);
+  const slopeAng = Math.atan2(roofH, rHalfW);
+  [-1, 1].forEach((side) => {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.14, 0.24, rLen), roofMat);
+    slab.position.set(side * (rHalfW / 2), eaveY + roofH / 2 - 0.06, 0);
+    slab.rotation.z = -side * slopeAng;
+    g.add(slab);
+    // Dunkles Ortgang-Brett vorne
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.16, 0.28, 0.12), roofEdgeMat);
+    fascia.position.set(side * (rHalfW / 2), eaveY + roofH / 2 - 0.1, uhD + overhang - 0.06);
+    fascia.rotation.z = -side * slopeAng;
+    fascia.userData.noEdges = true;
+    g.add(fascia);
+  });
+
+  // 5. Markantes ostseitiges Zwerchhaus (+X) mit eigenem rotbraunem Satteldach
+  const zwW = 3.2; // Breite entlang Z
+  const zwD = 2.6; // Tiefe entlang X
+  const zwH = 2.45;
+  const zwZ = -0.3;
+  const zwBody = new THREE.Mesh(new THREE.BoxGeometry(zwD, zwH, zwW), plasterMat);
+  zwBody.position.set(uhW - 0.55, eaveY + zwH / 2 - 0.2, zwZ);
+  g.add(zwBody);
+
+  const zwRoofShape = new THREE.Shape();
+  zwRoofShape.moveTo(-zwW / 2 - 0.25, 0);
+  zwRoofShape.lineTo(0, 1.55);
+  zwRoofShape.lineTo(zwW / 2 + 0.25, 0);
+  zwRoofShape.closePath();
+  const zwRoofGeo = new THREE.ExtrudeGeometry(zwRoofShape, { depth: zwD + 0.55, bevelEnabled: false });
+  zwRoofGeo.translate(0, 0, -(zwD + 0.55) / 2);
+  zwRoofGeo.rotateY(Math.PI / 2);
+  zwRoofGeo.computeVertexNormals();
+  const zwRoof = new THREE.Mesh(zwRoofGeo, roofMat);
+  zwRoof.position.set(uhW - 0.55, eaveY + zwH - 0.26, zwZ);
+  g.add(zwRoof);
+
+  // 6. Hilfsfunktion: plastische Fachwerkbalken
+  function addBeam(x, y, z, w, h, d, rotZ = 0, rotX = 0) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), timberMat);
+    b.position.set(x, y, z);
+    b.rotation.set(rotX, 0, rotZ);
+    b.userData.noEdges = true;
+    g.add(b);
+  }
+
+  // Front-Fachwerk (+Z) & Rückseite (-Z)
+  [uhD + 0.03, -uhD - 0.03].forEach((fz) => {
+    const bt = 0.08;
+    // Horizontale Rähme/Schwellen
+    addBeam(0, gfH + 0.09, fz, uW + 0.08, 0.18, bt);
+    addBeam(0, gfH + 1.05, fz, uW + 0.06, 0.15, bt);
+    addBeam(0, eaveY - 0.08, fz, uW + 0.08, 0.18, bt);
+    addBeam(0, eaveY + 1.95, fz, uW * 0.58, 0.15, bt);
+    // Vertikale Ständer im 1. OG
+    [-uhW + 0.1, -1.25, 1.25, uhW - 0.1].forEach((bx) => {
+      addBeam(bx, gfH + upperH / 2, fz, 0.16, upperH, bt);
+    });
+    // Diagonale Eckstreben im 1. OG
+    addBeam(-uhW + 0.52, gfH + 1.85, fz, 0.13, 2.2, bt, -0.34);
+    addBeam(uhW - 0.52, gfH + 1.85, fz, 0.13, 2.2, bt, 0.34);
+    // Ständer & Andreaskreuz im Giebel
+    [-1.4, 0, 1.4].forEach((bx) => {
+      const colH = bx === 0 ? roofH * 0.55 : 1.95;
+      addBeam(bx, eaveY + colH / 2, fz, 0.15, colH, bt);
+    });
+    addBeam(0, eaveY + 0.95, fz, 0.12, 2.05, bt, 0.68);
+    addBeam(0, eaveY + 0.95, fz, 0.12, 2.05, bt, -0.68);
+    addBeam(0, eaveY + 3.1, fz, 0.12, 1.55, bt, 0.55);
+    addBeam(0, eaveY + 3.1, fz, 0.12, 1.55, bt, -0.55);
+  });
+
+  // Seiten-Fachwerk (+X Ost & -X West)
+  [uhW + 0.03, -uhW - 0.03].forEach((fx) => {
+    const bt = 0.08;
+    addBeam(fx, gfH + 0.09, 0, bt, 0.18, uD + 0.08);
+    addBeam(fx, gfH + 1.12, 0, bt, 0.15, uD + 0.06);
+    addBeam(fx, eaveY - 0.08, 0, bt, 0.18, uD + 0.08);
+    [-uhD + 0.12, -1.25, 1.25, uhD - 0.12].forEach((bz) => {
+      addBeam(fx, gfH + upperH / 2, bz, bt, upperH, 0.16);
+    });
+    addBeam(fx, gfH + 1.9, uhD - 0.65, bt, 2.1, 0.13, 0, 0.35);
+    addBeam(fx, gfH + 1.9, -uhD + 0.65, bt, 2.1, 0.13, 0, -0.35);
+  });
+
+  // 7. Weiße Sprossenfenster (ohne Läden!)
+  function addNotzWindow(x, y, z, rotY, w, h) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), windowFrameMat);
+    frame.position.z = 0.04;
+    frame.userData.noEdges = true;
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, h - 0.14, 0.09), windowGlassMat);
+    glass.position.z = 0.045;
+    glass.userData.noEdges = true;
+    wg.add(glass);
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, h - 0.12, 0.03), windowFrameMat);
+    vBar.position.z = 0.09;
+    vBar.userData.noEdges = true;
+    wg.add(vBar);
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(w - 0.12, 0.06, 0.03), windowFrameMat);
+    hBar.position.set(0, 0.08, 0.09);
+    hBar.userData.noEdges = true;
+    wg.add(hBar);
+    g.add(wg);
+  }
+
+  // Süd-Giebelfront (+Z): 2 symmetrische 1.-OG-Fenster + 1 DG-Fenster
+  addNotzWindow(-1.82, 5.15, uhD + 0.02, 0, 1.15, 1.38);
+  addNotzWindow(1.82, 5.15, uhD + 0.02, 0, 1.15, 1.38);
+  addNotzWindow(0, 8.65, uhD + 0.02, 0, 0.96, 0.92);
+
+  // Ostseite (+X): 1.-OG-Fenster + 2 Fenster im Zwerchhaus
+  addNotzWindow(uhW + 0.02, 5.15, 1.95, Math.PI / 2, 0.95, 1.2);
+  addNotzWindow(uhW + 0.76, eaveY + 1.0, zwZ - 0.65, Math.PI / 2, 0.76, 0.88);
+  addNotzWindow(uhW + 0.76, eaveY + 1.0, zwZ + 0.65, Math.PI / 2, 0.76, 0.88);
+
+  // Nordseite (-Z): 2 dezente Fenster für Rundum-Ansicht
+  addNotzWindow(-1.5, 5.15, -uhD - 0.02, Math.PI, 1.0, 1.2);
+  addNotzWindow(1.5, 5.15, -uhD - 0.02, Math.PI, 1.0, 1.2);
+
+  // 8. Ovales Schild „OPTIK SCHMUCK UHREN“ über der Eingangstür (+Z)
+  const ovalTex = createNotzOvalSignTexture();
+  const ovalMat = new THREE.MeshStandardMaterial({
+    map: ovalTex,
+    transparent: true,
+    alphaTest: 0.05,
+    roughness: 0.6,
+    metalness: 0.1
+  });
+  const ovalSign = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.82), ovalMat);
+  ovalSign.position.set(0, 3.22, uhD + 0.12);
+  ovalSign.userData.noEdges = true;
+  g.add(ovalSign);
+
+  // 9. Hufeisen-Sonnenuhr mit Sonnenstern zwischen den 1.-OG-Fenstern (+Z)
+  const sunTex = createNotzSundialTexture();
+  const sunMat = new THREE.MeshStandardMaterial({
+    map: sunTex,
+    transparent: true,
+    alphaTest: 0.05,
+    roughness: 0.85,
+    metalness: 0.05
+  });
+  const sundial = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 1.28), sunMat);
+  sundial.position.set(0, 5.18, uhD + 0.08);
+  sundial.userData.noEdges = true;
+  g.add(sundial);
+
+  // 10. Schmiedeeiserne Eckuhr an der SO-Ecke (+X, +Z)
+  const clkBracket = new THREE.Group();
+  clkBracket.position.set(uhW, 5.15, uhD - 0.25);
+  const clkArm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.06), shopFrameMat);
+  clkArm.position.set(0.7, 0.12, 0);
+  clkArm.userData.noEdges = true;
+  clkBracket.add(clkArm);
+  const clkTex = createNotzClockFaceTexture();
+  const clkMat = new THREE.MeshStandardMaterial({
+    map: clkTex,
+    transparent: true,
+    alphaTest: 0.05,
+    side: THREE.DoubleSide,
+    roughness: 0.5,
+    metalness: 0.1
+  });
+  const clkFace = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.76), clkMat);
+  clkFace.position.set(1.15, -0.22, 0);
+  clkFace.userData.noEdges = true;
+  clkBracket.add(clkFace);
+  g.add(clkBracket);
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -3158,5 +3615,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 18,
     build: buildGasthofMohrenLod2814
+  },
+  lod2_542: {
+    name: 'Marktstraße 5 (Notz Uhren & Schmuck)',
+    x: 126.2,
+    z: -25.4,
+    rotYDeg: 15.6,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 8,
+    build: buildMarktstrasse5Lod2542
   }
 };

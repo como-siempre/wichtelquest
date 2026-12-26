@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=130';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=182';
+import { buildLod2Buildings } from './lod2Loader.js?v=183';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=182';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=183';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -315,6 +315,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 30.8,
       colD: 12.0,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_814.build
+    },
+    {
+      id: 'lod2_542',
+      name: 'Marktstraße 5 (Notz Uhren & Schmuck)',
+      x: 126.2,
+      z: -25.4,
+      rotYDeg: 15.6,
+      colW: 6.4,
+      colD: 7.3,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_542.build
     }
   ];
 
