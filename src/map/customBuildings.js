@@ -3549,6 +3549,192 @@ function buildMarktstrasse5Lod2542({ config, edgeMaterial }) {
 }
 
 /**
+ * Individuelles Low-Poly-Modell für „lod2_478“ (Pfefferbergweg 3, Hanglage am Pfefferberg):
+ * - Referenzen: Street View Apr. 2022 (von 1 Memminger Str.) + Photosphere Sept. 2023 + 3D-Satellit + LoD2
+ * - Maße: 6.5 × 9.75 m, Traufe 9.9 m, First 13.6 m, rotY = 14.5° (-X = West-Straßenfassade, First entlang Z)
+ * - Tiefe Hang-Fundamentschürze, dunkelgraues Sockelgeschoss mit dunkelbraunem Vordach
+ * - Niedrige Beton-/Naturstein-Stützmauer mit 5 kegelförmigen dunkelgrünen Thujen vor der Westseite
+ * - 2 hellgelb-cremefarbene Obergeschosse mit 3 Fensterachsen (weiße Rahmen, dezente Rollladenkästen, ohne Läden)
+ * - Steiles orangerot-terrakottafarbenes Satteldach mit 2 großen weißen Dachflächenfenstern & grauem Schornstein
+ */
+function buildPfefferbergweg3Lod2478({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_478_Pfefferbergweg3';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plasterMat = matte('#ECE5C4');
+  const plinthMat = matte('#55595E');
+  const canopyBrownMat = matte('#5C4030');
+  const wallStoneMat = matte('#9C9A92');
+  const thujaMat = matte('#3E5936');
+  const trunkMat = matte('#4A3628');
+  const roofMat = matte('#C25E41');
+  const trimWhiteMat = matte('#F5F3EE');
+  const windowGlassMat = matte('#344656');
+  const rollerMat = matte('#D4D7DA');
+  const chimneyMat = matte('#B5B7BA');
+
+  const W = 6.5;
+  const D = 9.75;
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const plinthH = 2.7;
+  const eaveY = 9.9;
+  const ridgeY = 13.6;
+  const upperH = eaveY - plinthH;
+  const roofH = ridgeY - eaveY;
+  const overhang = 0.38;
+
+  // 1. Tiefe Hang-Fundament-Schürze (y: -2.6 .. 0)
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.1, 2.6, D + 0.1), plinthMat);
+  skirt.position.y = -1.3;
+  g.add(skirt);
+
+  // 2. Dunkelgraues Sockel-/Hanggeschoss (y: 0 .. 2.7)
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W - 0.12, plinthH, D), plinthMat);
+  plinth.position.set(0.06, plinthH / 2, 0);
+  g.add(plinth);
+
+  // Dunkelbraunes auskragendes Vordach / Gesims entlang der Westfassade (-X)
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.22, D + 0.2), canopyBrownMat);
+  canopy.position.set(-halfW - 0.32, plinthH + 0.05, 0);
+  g.add(canopy);
+
+  // Niedrige Beton-/Naturstein-Stützmauer vor der Westseite + 5 kegelförmige Thujen
+  const retWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.95, D + 1.4), wallStoneMat);
+  retWall.position.set(-halfW - 1.15, 0.48, 0);
+  g.add(retWall);
+  for (let i = 0; i < 5; i++) {
+    const tz = -3.6 + i * 1.8;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.45, 6), trunkMat);
+    trunk.position.set(-halfW - 0.72, 0.95, tz);
+    trunk.userData.noEdges = true;
+    g.add(trunk);
+    const bush = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.85, 7), thujaMat);
+    bush.position.set(-halfW - 0.72, 1.95, tz);
+    bush.userData.noEdges = true;
+    g.add(bush);
+  }
+
+  // 3. Zwei volle hellgelb-cremefarbene Obergeschosse (y: 2.7 .. 9.9)
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, upperH, D), plasterMat);
+  body.position.y = plinthH + upperH / 2;
+  g.add(body);
+
+  // Weißes Traufband
+  const eaveBand = new THREE.Mesh(new THREE.BoxGeometry(W + 0.22, 0.2, D + 0.22), trimWhiteMat);
+  eaveBand.position.y = eaveY - 0.1;
+  g.add(eaveBand);
+
+  // 4. Gelbe Giebeldreiecke an Nord (-Z) & Süd (+Z) + steiles Terrakotta-Satteldach
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-halfW, 0);
+  gableShape.lineTo(0, roofH - 0.08);
+  gableShape.lineTo(halfW, 0);
+  gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: D - 0.04, bevelEnabled: false });
+  gableGeo.translate(0, 0, -(D - 0.04) / 2);
+  gableGeo.computeVertexNormals();
+  const gableMesh = new THREE.Mesh(gableGeo, plasterMat);
+  gableMesh.position.y = eaveY;
+  g.add(gableMesh);
+
+  const rHalfW = halfW + overhang;
+  const rLen = D + overhang * 2;
+  const slopeLen = Math.hypot(rHalfW, roofH);
+  const slopeAng = Math.atan2(roofH, rHalfW);
+  [-1, 1].forEach((side) => {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.14, 0.22, rLen), roofMat);
+    slab.position.set(side * (rHalfW / 2), eaveY + roofH / 2 - 0.05, 0);
+    slab.rotation.z = -side * slopeAng;
+    g.add(slab);
+  });
+
+  // 5. Zwei große weiße Dachflächenfenster (Skylights) auf der West-Dachfläche (-X)
+  [-1.1, 1.35].forEach((sz, idx) => {
+    const distFromRidge = idx === 0 ? 0.42 : 0.62;
+    const fx = -rHalfW * distFromRidge;
+    const fy = eaveY + roofH * (1 - distFromRidge) + 0.06;
+    const sky = new THREE.Group();
+    sky.position.set(fx, fy, sz);
+    sky.rotation.z = slopeAng;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.12, 1.05), trimWhiteMat);
+    frame.userData.noEdges = true;
+    sky.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 0.84), windowGlassMat);
+    glass.userData.noEdges = true;
+    sky.add(glass);
+    g.add(sky);
+  });
+
+  // Hellgrauer Schornstein nahe dem Nordende des Firsts (-Z)
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.55, 0.72), chimneyMat);
+  chimney.position.set(0.15, ridgeY + 0.35, -3.1);
+  g.add(chimney);
+
+  // 6. Fenster (weiße Rahmen, dezente Rollladenkästen, ohne Klappläden)
+  function addHanghausWindow(x, y, z, rotY, w = 1.24, h = 1.48) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), trimWhiteMat);
+    frame.position.z = 0.04;
+    frame.userData.noEdges = true;
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, h - 0.14, 0.09), windowGlassMat);
+    glass.position.z = 0.045;
+    glass.userData.noEdges = true;
+    wg.add(glass);
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, h - 0.12, 0.03), trimWhiteMat);
+    vBar.position.z = 0.09;
+    vBar.userData.noEdges = true;
+    wg.add(vBar);
+    const roller = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.16, 0.12), rollerMat);
+    roller.position.set(0, h / 2 - 0.04, 0.06);
+    roller.userData.noEdges = true;
+    wg.add(roller);
+    g.add(wg);
+  }
+
+  // Westfassade (-X) & Ostfassade (+X): 3 gleichmäßige Fensterachsen
+  [-3.0, 0.0, 3.0].forEach((wz) => {
+    addHanghausWindow(-halfW, 4.65, wz, -Math.PI / 2);
+    addHanghausWindow(-halfW, 7.75, wz, -Math.PI / 2);
+    addHanghausWindow(halfW, 4.65, wz, Math.PI / 2);
+    addHanghausWindow(halfW, 7.75, wz, Math.PI / 2);
+  });
+
+  // Nord- (-Z) & Südgiebel (+Z): 2 Achsen in 1. & 2. OG + kleines Giebelfenster
+  [-halfD, halfD].forEach((gz) => {
+    const ry = gz < 0 ? Math.PI : 0;
+    [-1.45, 1.45].forEach((wx) => {
+      addHanghausWindow(wx, 4.65, gz, ry, 1.15, 1.42);
+      addHanghausWindow(wx, 7.75, gz, ry, 1.15, 1.42);
+    });
+    addHanghausWindow(0, 11.2, gz, ry, 0.85, 0.92);
+  });
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -3624,5 +3810,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 8,
     build: buildMarktstrasse5Lod2542
+  },
+  lod2_478: {
+    name: 'Pfefferbergweg 3',
+    x: 173.0,
+    z: -331.2,
+    rotYDeg: 14.5,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 9,
+    build: buildPfefferbergweg3Lod2478
   }
 };
