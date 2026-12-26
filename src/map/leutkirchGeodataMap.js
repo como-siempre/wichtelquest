@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=130';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=185';
+import { buildLod2Buildings } from './lod2Loader.js?v=186';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=185';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=186';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -345,6 +345,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 16.6,
       colD: 12.6,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_810.build
+    },
+    {
+      id: 'lod2_626',
+      name: 'Künkelinstraße 9 (ALDI SÜD)',
+      x: 224.8,
+      z: 432.9,
+      rotYDeg: -21.8,
+      colW: 25.0,
+      colD: 56.0,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_626.build
     }
   ];
 

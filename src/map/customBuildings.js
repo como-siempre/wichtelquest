@@ -4123,6 +4123,348 @@ function buildJugendhausLod2810({ config, edgeMaterial }) {
 }
 
 /**
+ * Ikonisches ALDI-SÜD-Logo (dunkelblaues Schild mit hellblauem A-Balken & orange-gelbem Rahmen).
+ */
+function createAldiLogoTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#E87722';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#F5B800';
+  ctx.fillRect(10, 10, 236, 236);
+  ctx.fillStyle = '#0B2E6B';
+  ctx.fillRect(22, 22, 212, 212);
+  // Stilisierte blaue A-Streifen
+  ctx.fillStyle = '#3DA5E8';
+  ctx.beginPath();
+  ctx.moveTo(106, 44);
+  ctx.lineTo(150, 44);
+  ctx.lineTo(192, 162);
+  ctx.lineTo(162, 162);
+  ctx.lineTo(128, 68);
+  ctx.lineTo(94, 162);
+  ctx.lineTo(64, 162);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(92, 118, 72, 16);
+  ctx.font = '900 58px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ALDI', 128, 198);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Dunkelblaue Photovoltaik-Modulfelder mit feinem silbergrauem Zellraster.
+ */
+function createSolarArrayTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1F344D';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#9AA8B8';
+  ctx.lineWidth = 3;
+  for (let x = 0; x <= 256; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 256);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= 256; y += 64) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Hellgraue vertikale Stehfalz-/Blechverkleidung für die Giebeldreiecke (ALDI SÜD).
+ */
+function createMetalGableTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#B7BDC2';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 16) {
+    ctx.fillStyle = '#9AA1A8';
+    ctx.fillRect(x, 0, 2, 256);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(x + 3, 0, 3, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Gelbe DHL Packstation 163 mit rotem DHL-Kopfband & angedeuteten Paketfächern.
+ */
+function createDhlPackstationTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#F5C518';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillStyle = '#D40511';
+  ctx.fillRect(0, 0, 256, 26);
+  ctx.fillStyle = '#F5C518';
+  ctx.font = 'italic 900 18px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('DHL PACKSTATION', 10, 19);
+  ctx.strokeStyle = '#C79B0C';
+  ctx.lineWidth = 2;
+  for (let x = 16; x < 248; x += 28) {
+    ctx.strokeRect(x, 34, 24, 84);
+    for (let y = 50; y < 110; y += 20) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 24, y);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_626“ (Künkelinstraße 9 – ALDI SÜD & DHL Packstation):
+ * - Referenzen: Street View Sept. 2023 (1 Blaichstr. & Seelhausweg) + 3D-Satellit + LoD2
+ * - Maße: Hauptachse ~60 m entlang Z, Breite ~26 m (Nord/Mitte) & ~16 m (Südflügel), rotY = -21.8°
+ * - Lokales +X = Ost-Parkplatz (3 Quergiebel mit ALDI-Logo, NO-Glaseingang, Einkaufswagen-Box & DHL Packstation)
+ * - Lokales -X = Westseite zum Seelhausweg (weiße Wand mit anthrazit Lisenen, West-Giebelflügel & SW-Anlieferung)
+ * - Terrakotta-Satteldächer mit großen dunkelblauen Photovoltaik-Modulfeldern & hellgrauen Blech-Giebeln
+ */
+function buildAldiSuedLod2626({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_626_AldiSued';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const whiteWallMat = matte('#F2F1EC');
+  const plinthMat = matte('#8E9399');
+  const darkTrimMat = matte('#2E333A');
+  const roofMat = matte('#B85D43');
+  const galvMat = matte('#A6AEB5');
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: '#2B3A48',
+    roughness: 0.3,
+    metalness: 0.2
+  });
+  const solarMat = new THREE.MeshStandardMaterial({
+    map: createSolarArrayTexture(),
+    roughness: 0.35,
+    metalness: 0.25
+  });
+  const metalGableMat = new THREE.MeshStandardMaterial({
+    map: createMetalGableTexture(),
+    roughness: 0.65,
+    metalness: 0.15
+  });
+  const aldiLogoMat = new THREE.MeshStandardMaterial({
+    map: createAldiLogoTexture(),
+    roughness: 0.55,
+    metalness: 0.05
+  });
+  const dhlMat = new THREE.MeshStandardMaterial({
+    map: createDhlPackstationTexture(),
+    roughness: 0.55,
+    metalness: 0.05
+  });
+
+  const eaveY = 4.8;
+  const ridgeMainY = 9.0;
+  const ridgeSouthY = 7.8;
+
+  // 1. Hauptkörper Nord-/Mittelteil (X: -11..+13 => W=24, cx=1 | Z: -25..+14 => D=39, cz=-5.5)
+  const mainW = 24.0;
+  const mainD = 39.0;
+  const mainCX = 1.0;
+  const mainCZ = -5.5;
+  const mainSkirt = new THREE.Mesh(new THREE.BoxGeometry(mainW, 1.8, mainD), plinthMat);
+  mainSkirt.position.set(mainCX, -0.9, mainCZ);
+  g.add(mainSkirt);
+  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(mainW, eaveY, mainD), whiteWallMat);
+  mainBody.position.set(mainCX, eaveY / 2, mainCZ);
+  g.add(mainBody);
+  // Niedriger Sockelstreifen
+  const mainPlinth = new THREE.Mesh(new THREE.BoxGeometry(mainW + 0.14, 0.45, mainD + 0.14), plinthMat);
+  mainPlinth.position.set(mainCX, 0.225, mainCZ);
+  g.add(mainPlinth);
+
+  // 2. Südflügel (X: -11..+5 => W=16, cx=-3 | Z: +14..+33 => D=19, cz=23.5)
+  const sW = 16.0;
+  const sD = 19.0;
+  const sCX = -3.0;
+  const sCZ = 23.5;
+  const sSkirt = new THREE.Mesh(new THREE.BoxGeometry(sW, 1.8, sD), plinthMat);
+  sSkirt.position.set(sCX, -0.9, sCZ);
+  g.add(sSkirt);
+  const sBody = new THREE.Mesh(new THREE.BoxGeometry(sW, eaveY, sD), whiteWallMat);
+  sBody.position.set(sCX, eaveY / 2, sCZ);
+  g.add(sBody);
+
+  // 3. NO-Kundeneingang (+X, Z: -24..-9): bodentiefe Glasfront & anthrazit Stützpfeiler
+  const glassFront = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.1, 14.5), glassMat);
+  glassFront.position.set(13.02, 2.05, -16.5);
+  glassFront.userData.noEdges = true;
+  g.add(glassFront);
+  [-23.2, -19.5, -16.0, -12.5, -9.2].forEach((pz) => {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, eaveY, 0.45), darkTrimMat);
+    col.position.set(13.18, eaveY / 2, pz);
+    col.userData.noEdges = true;
+    g.add(col);
+  });
+
+  // Anthrazit-Lisenen an der Westfassade (-X, Seelhausweg)
+  [-21, -13, -5, 11, 20, 29].forEach((wz) => {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.24, eaveY, 0.42), darkTrimMat);
+    pil.position.set(-11.08, eaveY / 2, wz);
+    pil.userData.noEdges = true;
+    g.add(pil);
+  });
+
+  // 4. Hilfsfunktion für Satteldach mit Blech-Giebeln & optionalen Solarmodulen
+  function addGabledRoof(cx, cz, spanX, lenZ, baseY, peakY, rotY = 0, addSolar = false) {
+    const rg = new THREE.Group();
+    rg.position.set(cx, baseY, cz);
+    rg.rotation.y = rotY;
+    const h = peakY - baseY;
+    const halfSpan = spanX / 2 + 0.45;
+    const rLen = lenZ + 0.6;
+    const slopeLen = Math.hypot(halfSpan, h);
+    const slopeAng = Math.atan2(h, halfSpan);
+
+    // Giebeldreiecke in hellgrauer Stehfalz-Optik
+    const sh = new THREE.Shape();
+    sh.moveTo(-spanX / 2, 0);
+    sh.lineTo(0, h - 0.08);
+    sh.lineTo(spanX / 2, 0);
+    sh.closePath();
+    const gGeo = new THREE.ExtrudeGeometry(sh, { depth: lenZ - 0.06, bevelEnabled: false });
+    gGeo.translate(0, 0, -(lenZ - 0.06) / 2);
+    gGeo.computeVertexNormals();
+    const gMesh = new THREE.Mesh(gGeo, metalGableMat);
+    rg.add(gMesh);
+
+    // Terrakotta-Dachschalen
+    [-1, 1].forEach((side) => {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.14, 0.2, rLen), roofMat);
+      slab.position.set(side * (halfSpan / 2), h / 2 - 0.04, 0);
+      slab.rotation.z = -side * slopeAng;
+      rg.add(slab);
+      if (addSolar) {
+        const pv = new THREE.Mesh(new THREE.BoxGeometry(slopeLen * 0.72, 0.08, lenZ * 0.82), solarMat);
+        pv.position.set(side * (halfSpan * 0.48), h * 0.52 + 0.1, 0);
+        pv.rotation.z = -side * slopeAng;
+        pv.userData.noEdges = true;
+        rg.add(pv);
+      }
+    });
+    g.add(rg);
+  }
+
+  // Haupt-Satteldach Nord/Mitte (mit Solarmodulen!) + Südflügel (mit Solarmodulen!)
+  addGabledRoof(mainCX, mainCZ, mainW, mainD, eaveY, ridgeMainY, 0, true);
+  addGabledRoof(sCX, sCZ, sW, sD, eaveY, ridgeSouthY, 0, true);
+
+  // 5. Drei markante ostseitige Quergiebel (+X) mit hellgrauer Blechverkleidung
+  [
+    { z: -16.0, span: 13.0, len: 8.2, peak: 7.9, logo: true },
+    { z: -2.0, span: 14.5, len: 9.0, peak: 8.1, logo: true },
+    { z: 11.0, span: 11.0, len: 7.2, peak: 7.5, logo: false }
+  ].forEach((cg) => {
+    addGabledRoof(10.8, cg.z, cg.span, cg.len, eaveY, cg.peak, Math.PI / 2, false);
+    if (cg.logo) {
+      const logo = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.1), aldiLogoMat);
+      logo.position.set(10.8 + cg.len / 2 + 0.06, eaveY + 1.45, cg.z);
+      logo.rotation.y = Math.PI / 2;
+      logo.userData.noEdges = true;
+      g.add(logo);
+    }
+  });
+
+  // 6. West-Giebelflügel (-X, Z=+4) + SW-Anlieferungs-Vordach (-X, Z=+18)
+  const wWing = new THREE.Mesh(new THREE.BoxGeometry(6.5, eaveY, 13.0), whiteWallMat);
+  wWing.position.set(-13.8, eaveY / 2, 4.0);
+  g.add(wWing);
+  addGabledRoof(-13.8, 4.0, 13.0, 6.5, eaveY, 7.6, Math.PI / 2, false);
+
+  const loadCanopy = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.35, 9.5), darkTrimMat);
+  loadCanopy.position.set(-12.9, 4.15, 18.5);
+  g.add(loadCanopy);
+
+  // 7. Freistehende Einkaufswagen-Box vor dem mittleren Ostgiebel (+X)
+  const cartX = 18.2;
+  const cartZ = -2.0;
+  const cartBase = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.14, 9.6), plinthMat);
+  cartBase.position.set(cartX, 0.07, cartZ);
+  g.add(cartBase);
+  const cartWall = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.1, 9.0), new THREE.MeshStandardMaterial({
+    color: '#B8C7D4',
+    roughness: 0.35,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.52
+  }));
+  cartWall.position.set(cartX, 1.15, cartZ);
+  cartWall.userData.noEdges = true;
+  g.add(cartWall);
+  const cartRoof = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.18, 9.8), galvMat);
+  cartRoof.position.set(cartX, 2.35, cartZ);
+  g.add(cartRoof);
+
+  // 8. Gelbe DHL Packstation 163 außen an der Ostseite (+X, Z=+16.5)
+  const dhlBox = new THREE.Mesh(
+    new THREE.BoxGeometry(1.1, 2.25, 5.2),
+    [dhlMat, matte('#F5C518'), matte('#F5C518'), matte('#F5C518'), matte('#F5C518'), matte('#F5C518')]
+  );
+  dhlBox.position.set(14.2, 1.125, 16.5);
+  g.add(dhlBox);
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -4216,5 +4558,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 12,
     build: buildJugendhausLod2810
+  },
+  lod2_626: {
+    name: 'Künkelinstraße 9 (ALDI SÜD)',
+    x: 224.8,
+    z: 432.9,
+    rotYDeg: -21.8,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 28,
+    build: buildAldiSuedLod2626
   }
 };
