@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
-import { buildRoadNetwork } from './roadNetwork.js?v=189';
-import { createTerrainSystem } from './terrainSystem.js?v=130';
+import { buildRoadNetwork } from './roadNetwork.js?v=200';
+import { createTerrainSystem } from './terrainSystem.js?v=200';
 import { buildLod2Buildings } from './lod2Loader.js?v=194';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=199';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=200';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -1233,6 +1233,17 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     toggleBlueprint,
     applyCameraCollision: cameraRig.applyCameraCollision,
     resetCameraOcclusion: cameraRig.resetCameraOcclusion,
+    weatherTargets: {
+      terrain,
+      roadNetwork,
+      getAltstadtPavingMat: () => (altstadtPavingMesh ? altstadtPavingMesh.material : null),
+      hillMatNear,
+      hillMatFar,
+      cloudMat,
+      foliageMat,
+      lakeWaterMat,
+      getTerrainHeight
+    },
     update
   };
 }

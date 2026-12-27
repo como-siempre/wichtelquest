@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { MAP_CONFIG } from './mapConfig.js?v=198';
 import { createFacadeWindowTexture } from './textures.js';
-import { buildRoadNetwork } from './roadNetwork.js?v=189';
+import { buildRoadNetwork } from './roadNetwork.js?v=200';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=130';
-import { createTerrainSystem } from './terrainSystem.js?v=130';
+import { createTerrainSystem } from './terrainSystem.js?v=200';
 import { SVG_GREY_BUILDINGS } from './svgBuildingsData.js?v=130';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=199';
-import { buildGeodataLeutkirchMap } from './leutkirchGeodataMap.js?v=199';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=200';
+import { buildGeodataLeutkirchMap } from './leutkirchGeodataMap.js?v=200';
 
 /**
  * Deterministischer PRNG (Mulberry32) für reproduzierbare, ausgewogene Stadtbebauung.

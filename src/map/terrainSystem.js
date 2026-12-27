@@ -145,19 +145,22 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
   const cSummit = new THREE.Color('#95B263');
   const cPitSoil = new THREE.Color('#B4A486');
   const cDeepBed = new THREE.Color('#8E826E');
+  const cSnow = new THREE.Color('#EEF3F8');
+  const cSnowShadow = new THREE.Color('#DCE5EF');
   const cTmp = new THREE.Color();
+  let snowAmount = 0;
 
-  function syncGeometryFromHeights() {
-    const pos = geo.attributes.position;
+  function updateVertexColors() {
     const col = geo.attributes.color;
 
     for (let r = 0; r < rows; r++) {
+      const wz = minZ + r * cellZ;
       for (let c = 0; c < cols; c++) {
+        const wx = minX + c * cellX;
         const idx = r * cols + c;
         const h = heights[idx];
         const rc = riverCarve[idx];
         const lbm = lakeBedMask[idx];
-        pos.setY(idx, h);
 
         if (lbm > 0.05) {
           // Eingemodelliertes Seebecken (Stadtweiher, Repsweiher, Ochsenweiher, Krahofweiher)
@@ -188,12 +191,44 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
           cTmp.copy(cGrass);
         }
 
+        if (snowAmount > 0.001) {
+          const patch = 0.5 + 0.5 * Math.sin(wx * 0.022 + Math.cos(wz * 0.019) * 1.4) * Math.cos(wz * 0.024);
+          const heightBoost = h > 6 ? Math.min(0.24, (h - 6) / 70) : 0;
+          const bedFactor = lbm > 0.05 ? 0.12 : (rc < -0.5 ? 0.28 : 1.0);
+          const patchSnow = THREE.MathUtils.clamp(
+            snowAmount * (0.68 + 0.34 * patch + heightBoost) * bedFactor,
+            0,
+            0.94
+          );
+          cTmp.lerp(patch > 0.55 ? cSnow : cSnowShadow, patchSnow);
+        }
+
         col.setXYZ(idx, cTmp.r, cTmp.g, cTmp.b);
       }
     }
 
-    pos.needsUpdate = true;
     col.needsUpdate = true;
+  }
+
+  function setSnowAmount(amount) {
+    const clamped = Math.max(0, Math.min(1, Number(amount) || 0));
+    if (Math.abs(clamped - snowAmount) <= 0.004 && !(clamped === 0 && snowAmount !== 0) && !(clamped === 1 && snowAmount !== 1)) {
+      return;
+    }
+    snowAmount = clamped;
+    updateVertexColors();
+  }
+
+  function syncGeometryFromHeights() {
+    const pos = geo.attributes.position;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const idx = r * cols + c;
+        pos.setY(idx, heights[idx]);
+      }
+    }
+    pos.needsUpdate = true;
+    updateVertexColors();
     geo.computeVertexNormals();
   }
 
@@ -439,6 +474,7 @@ export function createTerrainSystem({ config, stadtbachDistFn, geodataTerrain = 
     updateRiverCarve,
     resetTerrain,
     serializeDeltas,
-    loadDeltas
+    loadDeltas,
+    setSnowAmount
   };
 }

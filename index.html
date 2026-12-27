@@ -344,6 +344,14 @@
             🎬 Kino
           </button>
           <button
+            id="weather-toggle-btn"
+            type="button"
+            class="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-xs font-bold text-sky-200 transition cursor-pointer"
+            title="Wetter & Tageszeit umschalten (Taste V)"
+          >
+            <span id="weather-toggle-label">🌤️ Wetter [V]</span>
+          </button>
+          <button
             id="editor-toggle-btn"
             type="button"
             class="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-xs font-bold text-amber-200 transition cursor-pointer"
@@ -367,6 +375,44 @@
           >
             Reset [R / △]
           </button>
+        </div>
+
+        <!-- Einklappbares Wetter- & Tageszeiten-Panel (Taste V) -->
+        <div id="weather-panel" class="hidden glass-panel rounded-2xl w-72 sm:w-80 p-3 space-y-2.5 text-xs border-sky-400/30">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-white flex items-center gap-1.5">🌤️ Wetter &amp; Tageszeit</span>
+            <button id="weather-panel-close" type="button" class="text-slate-400 hover:text-white text-sm leading-none px-1 cursor-pointer" title="Schließen">×</button>
+          </div>
+
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Wetter</div>
+            <div class="grid grid-cols-4 gap-1">
+              <button type="button" data-weather-mode="clear" class="weather-mode-btn px-1.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition cursor-pointer">☀️ Klar</button>
+              <button type="button" data-weather-mode="snow" class="weather-mode-btn px-1.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition cursor-pointer">❄️ Schnee</button>
+              <button type="button" data-weather-mode="rain" class="weather-mode-btn px-1.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition cursor-pointer">🌧️ Regen</button>
+              <button type="button" data-weather-mode="fog" class="weather-mode-btn px-1.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition cursor-pointer">🌫️ Nebel</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Tageszeit</div>
+            <div class="grid grid-cols-4 gap-1">
+              <button type="button" data-time-mode="morning" class="time-mode-btn px-1.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition cursor-pointer">🌅 Morgen</button>
+              <button type="button" data-time-mode="noon" class="time-mode-btn px-1.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition cursor-pointer">☀️ Mittag</button>
+              <button type="button" data-time-mode="sunset" class="time-mode-btn px-1.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition cursor-pointer">🌇 Abend</button>
+              <button type="button" data-time-mode="night" class="time-mode-btn px-1.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition cursor-pointer">🌙 Nacht</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Stimmungs-Vorschläge</div>
+            <div class="grid grid-cols-2 gap-1">
+              <button type="button" data-preset-weather="clear" data-preset-time="noon" class="weather-preset-btn px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-800/70 hover:bg-slate-700 text-[11px] font-semibold text-amber-200 transition cursor-pointer">☀️ Sommertag</button>
+              <button type="button" data-preset-weather="snow" data-preset-time="night" class="weather-preset-btn px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-800/70 hover:bg-slate-700 text-[11px] font-semibold text-cyan-200 transition cursor-pointer">✨ Winter-Nacht</button>
+              <button type="button" data-preset-weather="fog" data-preset-time="morning" class="weather-preset-btn px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-800/70 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition cursor-pointer">🌅 Nebel-Morgen</button>
+              <button type="button" data-preset-weather="rain" data-preset-time="sunset" class="weather-preset-btn px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-800/70 hover:bg-slate-700 text-[11px] font-semibold text-orange-200 transition cursor-pointer">🌧️ Regen-Abend</button>
+            </div>
+          </div>
         </div>
 
         <!-- Einklappbares GLB-Tuning-Panel -->
@@ -652,9 +698,10 @@
     import * as THREE from 'three';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-    import { MAP_CONFIG } from './src/map/mapConfig.js?v=198';
-    import { createLeutkirchMap } from './src/map/leutkirchMap.js?v=199';
+    import { MAP_CONFIG } from './src/map/mapConfig.js?v=200';
+    import { createLeutkirchMap } from './src/map/leutkirchMap.js?v=200';
     import { createMapEditor } from './src/editor/mapEditor.js?v=189';
+    import { createWeatherSystem, WEATHER_MODES, TIME_MODES } from './src/map/weatherSystem.js?v=200';
 
     /* =====================================================================
        A. KONFIGURATION & SPIELZUSTAND
@@ -830,6 +877,15 @@
       if (code === 'KeyE' && !GAME_STATE.modalOpen) {
         if (mapEditor) mapEditor.toggleEditor();
         return;
+      }
+
+      // Wetter-Panel (Taste V) funktioniert im Fahrmodus und im Editor-Modus
+      if (code === 'KeyV' && !GAME_STATE.modalOpen) {
+        const activeTag = document.activeElement ? document.activeElement.tagName : '';
+        if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
+          toggleWeatherPanel();
+          return;
+        }
       }
 
       // Blaupause (Taste B) funktioniert im Fahrmodus und im Editor-Modus
@@ -1175,6 +1231,35 @@
     const carBodyTilt = new THREE.Group();
     carRoot.add(carBodyTilt);
     scene.add(carRoot);
+
+    // Automatische Fahrzeug-Scheinwerfer (SpotLight + dezente additive Lichtkegel bei Abend/Nacht/Nebel)
+    const carHeadlightTarget = new THREE.Object3D();
+    carHeadlightTarget.position.set(0, 0.2, 22);
+    carRoot.add(carHeadlightTarget);
+
+    const carHeadlightSpot = new THREE.SpotLight(0xfff1c4, 0, 52, Math.PI / 5, 0.65, 1.35);
+    carHeadlightSpot.position.set(0, 1.05, 1.85);
+    carHeadlightSpot.target = carHeadlightTarget;
+    carHeadlightSpot.castShadow = false;
+    carRoot.add(carHeadlightSpot);
+
+    const headlightBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xfff3c4,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide
+    });
+    const headlightBeamGeo = new THREE.ConeGeometry(3.2, 16, 16, 1, true);
+    headlightBeamGeo.rotateX(-Math.PI / 2);
+    [-0.68, 0.68].forEach((bx) => {
+      const beam = new THREE.Mesh(headlightBeamGeo, headlightBeamMat);
+      beam.position.set(bx, 0.72, 9.95);
+      beam.renderOrder = 2;
+      carRoot.add(beam);
+    });
+    let weatherSystem = null;
 
     let wheelMeshes = [];
     let frontWheelPivots = [];
@@ -2544,6 +2629,40 @@
         closeMinigameOverlay();
         showToast(data.message || '🏆 Minigame abgeschlossen – willkommen zurück in Leutkirch!');
       });
+      document.getElementById('weather-toggle-btn').addEventListener('click', toggleWeatherPanel);
+      document.getElementById('weather-panel-close').addEventListener('click', () => {
+        document.getElementById('weather-panel').classList.add('hidden');
+      });
+      document.querySelectorAll('.weather-mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!weatherSystem) return;
+          const mode = btn.dataset.weatherMode;
+          weatherSystem.setWeather(mode);
+          syncWeatherUI();
+          const meta = WEATHER_MODES[mode];
+          if (meta) showToast(`${meta.icon} Wetter: ${meta.label}`);
+        });
+      });
+      document.querySelectorAll('.time-mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!weatherSystem) return;
+          const mode = btn.dataset.timeMode;
+          weatherSystem.setTimeOfDay(mode);
+          syncWeatherUI();
+          const meta = TIME_MODES[mode];
+          if (meta) showToast(`${meta.icon} Tageszeit: ${meta.label}`);
+        });
+      });
+      document.querySelectorAll('.weather-preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!weatherSystem) return;
+          const w = btn.dataset.presetWeather;
+          const t = btn.dataset.presetTime;
+          weatherSystem.setPreset(w, t);
+          syncWeatherUI();
+          showToast(`✨ Stimmung: ${btn.textContent.trim()}`);
+        });
+      });
       document.getElementById('editor-toggle-btn').addEventListener('click', () => {
         if (mapEditor) mapEditor.toggleEditor();
       });
@@ -2583,6 +2702,40 @@
        ===================================================================== */
     const clock = new THREE.Clock();
 
+    function toggleWeatherPanel() {
+      const panel = document.getElementById('weather-panel');
+      if (panel) panel.classList.toggle('hidden');
+    }
+
+    function syncWeatherUI() {
+      if (!weatherSystem) return;
+      const { weather, timeOfDay } = weatherSystem.getState();
+      const activeClasses = ['border-sky-400', 'bg-sky-500/30', 'text-white'];
+      const idleClasses = ['border-slate-700', 'bg-slate-800/80', 'text-slate-200'];
+
+      document.querySelectorAll('.weather-mode-btn').forEach((btn) => {
+        const isOn = btn.dataset.weatherMode === weather;
+        btn.classList.remove(...(isOn ? idleClasses : activeClasses));
+        btn.classList.add(...(isOn ? activeClasses : idleClasses));
+      });
+      document.querySelectorAll('.time-mode-btn').forEach((btn) => {
+        const isOn = btn.dataset.timeMode === timeOfDay;
+        btn.classList.remove(...(isOn ? idleClasses : activeClasses));
+        btn.classList.add(...(isOn ? activeClasses : idleClasses));
+      });
+
+      const lbl = document.getElementById('weather-toggle-label');
+      if (lbl) {
+        if (weather === 'clear' && timeOfDay === 'noon') {
+          lbl.textContent = '🌤️ Wetter [V]';
+        } else {
+          const wMeta = WEATHER_MODES[weather];
+          const tMeta = TIME_MODES[timeOfDay];
+          lbl.textContent = `${wMeta ? wMeta.icon : ''} ${wMeta ? wMeta.label : ''} · ${tMeta ? tMeta.icon : ''} ${tMeta ? tMeta.label : ''}`.trim();
+        }
+      }
+    }
+
     function animate() {
       requestAnimationFrame(animate);
       if (GAME_STATE.minigameOpen) {
@@ -2611,6 +2764,13 @@
         updateHUD(dt);
       }
 
+      if (weatherSystem) {
+        weatherSystem.update(dt, elapsed);
+        const hl = weatherSystem.getState().headlightFactor;
+        carHeadlightSpot.intensity = hl * 28;
+        headlightBeamMat.opacity = hl * 0.14;
+      }
+
       if (kittLedMeshes.length > 0) {
         const activeIdx = ((Math.sin(elapsed * 5.2) + 1) / 2) * (kittLedMeshes.length - 1);
         kittLedMeshes.forEach((led, idx) => {
@@ -2630,6 +2790,16 @@
 
     function startApp() {
       buildWorld();
+      weatherSystem = createWeatherSystem({
+        scene,
+        hemiLight,
+        dirLight,
+        config: MAP_CONFIG,
+        getWeatherTargets: () => (leutkirchMap && leutkirchMap.weatherTargets ? leutkirchMap.weatherTargets : null),
+        getFollowPosition: () => (mapEditor && mapEditor.isActive ? camera.position : carRoot.position)
+      });
+      window.__wichtelWeather = weatherSystem;
+      syncWeatherUI();
       buildStations();
       buildVehicleMesh(VEHICLES[0]);
       resetVehicle();

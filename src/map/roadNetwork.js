@@ -1054,6 +1054,49 @@ export function buildRoadNetwork(config) {
     return best;
   }
 
+  const cRoadBase = new THREE.Color('#FFFFFF');
+  const cRoadRain = new THREE.Color('#B4BEC8');
+  const cRoadSnow = new THREE.Color('#E6EEF6');
+  const cRoadTmp = new THREE.Color();
+  const cJuncBase = new THREE.Color(config.colors.roadAsphalt);
+  const cJuncRain = new THREE.Color('#2B3138');
+  const cJuncSnow = new THREE.Color('#7F8992');
+  const cJuncTmp = new THREE.Color();
+  const cWaterBase = new THREE.Color(config.colors.stadtbachWater);
+  const cWaterTarget = new THREE.Color();
+
+  function setWeatherVisuals({ rain = 0, snow = 0, waterHex = null } = {}) {
+    const r = Math.max(0, Math.min(1, rain));
+    const s = Math.max(0, Math.min(1, snow));
+
+    const rough = THREE.MathUtils.lerp(
+      THREE.MathUtils.lerp(config.materials.roughness, 0.30, r),
+      0.92,
+      s
+    );
+    const metal = THREE.MathUtils.lerp(config.materials.metalness, 0.22, r) * (1 - s * 0.65);
+
+    cRoadTmp.copy(cRoadBase).lerp(cRoadRain, r).lerp(cRoadSnow, s * 0.65);
+    [roadMatRing, roadMatMarkt, roadMatInner, bridgeDeckAsphaltMat].forEach((m) => {
+      if (!m) return;
+      m.roughness = rough;
+      m.metalness = metal;
+      m.color.copy(cRoadTmp);
+    });
+
+    cJuncTmp.copy(cJuncBase).lerp(cJuncRain, r).lerp(cJuncSnow, s * 0.55);
+    junctionAsphaltMat.roughness = rough;
+    junctionAsphaltMat.metalness = metal;
+    junctionAsphaltMat.color.copy(cJuncTmp);
+
+    if (waterHex) {
+      cWaterTarget.set(waterHex);
+      waterMat.color.copy(cWaterTarget);
+    } else {
+      waterMat.color.copy(cWaterBase);
+    }
+  }
+
   return {
     group,
     get ringCurve() {
@@ -1093,6 +1136,7 @@ export function buildRoadNetwork(config) {
     isOnRoad,
     distanceToBachEdge,
     sampleBachCarve,
-    getBridgeHeightAt
+    getBridgeHeightAt,
+    setWeatherVisuals
   };
 }
