@@ -334,13 +334,18 @@ export function createWichtelAvatarController({
     wrapper.add(rootObj);
     adjustGroup.add(wrapper);
 
-    // Rig-Analyse im unrotierten Zustand
+    // Rig-Analyse im komplett unrotierten Zustand (sowohl root als auch adjustGroup!)
+    const savedRootRotX = root.rotation.x;
+    const savedRootRotY = root.rotation.y;
+    const savedRootRotZ = root.rotation.z;
     const savedRotY = adjustGroup.rotation.y;
     const savedScale = adjustGroup.scale.x;
     const savedPosY = adjustGroup.position.y;
+    root.rotation.set(0, 0, 0);
     adjustGroup.rotation.set(0, 0, 0);
     adjustGroup.scale.setScalar(1);
     adjustGroup.position.set(0, 0, 0);
+    root.updateMatrixWorld(true);
 
     state.targetRig = analyzeTargetRig(rootObj, animations || []);
     state.rightHandBone =
@@ -349,9 +354,11 @@ export function createWichtelAvatarController({
       state.targetRig.boneMap.get('rightforearm') ||
       null;
 
+    root.rotation.set(savedRootRotX, savedRootRotY, savedRootRotZ);
     adjustGroup.rotation.y = savedRotY;
     adjustGroup.scale.setScalar(savedScale);
     adjustGroup.position.y = savedPosY;
+    root.updateMatrixWorld(true);
 
     state.isDummy = false;
     state.modelName = modelName;

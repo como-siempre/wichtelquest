@@ -456,7 +456,7 @@ export const MAP_CONFIG = {
       z: 135.4,
       radius: 10.5,
       color: 0x06b6d4,
-      minigameUrl: './src/avatar/animationTamer.html',
+      minigameUrl: './src/minigames/biber-stadtbach/biber_station.html',
       minigameBadge: 'Minigame • Biber-Wurfstation'
     },
     {

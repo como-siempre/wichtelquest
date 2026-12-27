@@ -2536,6 +2536,14 @@
         const iframe = document.getElementById('minigame-iframe');
         if (iframe && typeof iframe.focus === 'function') iframe.focus();
       });
+      // Minigame-Abschluss (z. B. alle 3 Biber besiegt) -> automatisch zurück zur Hauptkarte
+      window.addEventListener('message', (event) => {
+        const data = event && event.data;
+        if (!data || data.type !== 'wichtel-minigame-complete') return;
+        if (!GAME_STATE.minigameOpen) return;
+        closeMinigameOverlay();
+        showToast(data.message || '🏆 Minigame abgeschlossen – willkommen zurück in Leutkirch!');
+      });
       document.getElementById('editor-toggle-btn').addEventListener('click', () => {
         if (mapEditor) mapEditor.toggleEditor();
       });
