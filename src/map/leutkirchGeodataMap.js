@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=189';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=191';
+import { buildLod2Buildings } from './lod2Loader.js?v=193';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=192';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=193';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -395,6 +395,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 14.8,
       colD: 17.5,
       build: CUSTOM_BUILDING_OVERRIDES.hero_kornhaus.build
+    },
+    {
+      id: 'lod2_119',
+      name: 'Bachstraße 6 (Kunstschule Sauterleute)',
+      x: 110.4,
+      z: -151.0,
+      rotYDeg: 290.5,
+      colW: 16.0,
+      colD: 13.8,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_119.build
     }
   ];
 

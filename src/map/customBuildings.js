@@ -6204,6 +6204,339 @@ function buildKornhausHero({ config, edgeMaterial }) {
 }
 
 /**
+ * Schaufenster-Textur für „Kunstschule Sauterleute e. V.“ (Bachstraße 6):
+ * Dunkles Glas mit bunten gerahmten Bildern/Staffeleien und schlanken hellbronze Sprossen.
+ */
+function createKunstschuleShopfrontTexture(bays = 4) {
+  const c = document.createElement('canvas');
+  c.width = bays * 256;
+  c.height = 384;
+  const ctx = c.getContext('2d');
+
+  // Dunkles Schaufensterglas
+  const grad = ctx.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0, '#36414C');
+  grad.addColorStop(0.55, '#262E36');
+  grad.addColorStop(1, '#1E252B');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  // Heller Sockelstreifen unten im Schaufenster
+  ctx.fillStyle = '#B8B4AC';
+  ctx.fillRect(0, c.height - 38, c.width, 38);
+
+  // Bunte gerahmte Bilder & Ausstellungs-Tafeln
+  const palette = ['#D96C4A', '#4B8FB3', '#E3B94F', '#6DA35E', '#A8649C', '#E4E0D8'];
+  const bw = c.width / bays;
+  for (let b = 0; b < bays; b++) {
+    const x0 = b * bw;
+    // 2 kleine oder 1 größeres Kunstwerk pro Feld
+    if (b % 2 === 0) {
+      for (let r = 0; r < 2; r++) {
+        for (let k = 0; k < 2; k++) {
+          const px = x0 + 36 + k * 96;
+          const py = 128 + r * 92;
+          ctx.fillStyle = '#EFECE4';
+          ctx.fillRect(px - 6, py - 6, 78, 76);
+          ctx.fillStyle = palette[(b * 3 + r * 2 + k) % palette.length];
+          ctx.fillRect(px, py, 66, 64);
+          ctx.fillStyle = 'rgba(255,255,255,0.45)';
+          ctx.beginPath();
+          ctx.arc(px + 33, py + 32, 16, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else {
+      ctx.fillStyle = '#EFECE4';
+      ctx.fillRect(x0 + 42, 118, bw - 84, 186);
+      ctx.fillStyle = palette[(b + 2) % palette.length];
+      ctx.fillRect(x0 + 50, 126, bw - 100, 170);
+      ctx.fillStyle = palette[(b + 4) % palette.length];
+      ctx.fillRect(x0 + 70, 158, bw - 140, 82);
+    }
+
+    // Dünner hellbronze/goldener Metallpfosten
+    if (b > 0) {
+      ctx.fillStyle = '#B6A47E';
+      ctx.fillRect(x0 - 5, 0, 10, c.height);
+    }
+  }
+
+  // Rahmen
+  ctx.strokeStyle = '#B6A47E';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, c.width - 10, c.height - 10);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_119“ (Bachstraße 6 – Kunstschule Sauterleute e. V.):
+ * - Referenzen: Google Street View (Apr. 2022) + LoD2 (15.88 × 13.61 m, Traufe 10.1 m, First 15.9 m)
+ * - Position X=110.4, Z=-151.0, rotYDeg=290.5°:
+ *   local +Z = WSW-Hauptfront (Bachstraße: Ladenfront, 5-achsig, mittiger 3-achsiger Quergiebel)
+ *   local -X = NNW-Nordgiebel (Gasse zum Kornhaus: umlaufende Ladenfront + Eingang, Spitz-Rundbogenfenster)
+ *   local +X = SSE-Südseite (an Bachstraße 4)
+ *   local -Z = ENE-Rückseite / Innenhof
+ */
+function buildBachstrasse6Lod2119({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_119_Bachstrasse_6';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plasterMat = matte('#CFA49A');
+  const trimMat = matte('#7E726A');
+  const winFrameMat = matte('#F2F1EC');
+  const glassMat = matte('#2D3843');
+  const roofMat = matte('#864C3E', { side: THREE.DoubleSide });
+  const canopyTopMat = matte('#383C42');
+  const canopyFasciaMat = matte('#B6B4AE');
+  const bannerMat = matte('#7D4973');
+  const zincMat = matte('#9BA0A6', { roughness: 0.55, metalness: 0.35 });
+  const plinthMat = matte('#B4B0A8');
+  const shopTex4 = createKunstschuleShopfrontTexture(4);
+  const shopTex2 = createKunstschuleShopfrontTexture(2);
+  const shopMat4 = new THREE.MeshStandardMaterial({ map: shopTex4, roughness: 0.36, metalness: 0.12 });
+  const shopMat2 = new THREE.MeshStandardMaterial({ map: shopTex2, roughness: 0.36, metalness: 0.12 });
+
+  const W = 15.8;
+  const D = 13.5;
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const gfH = 3.35;
+  const eaveY = 10.1;
+  const ridgeY = 15.9;
+  const roofH = ridgeY - eaveY;
+  const ov = 0.44;
+
+  function addWindow(x, y, z, rotY, w, h, { panes = 1, arched = false, lunette = false } = {}) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    if (lunette) {
+      const r = w / 2;
+      const sur = new THREE.Mesh(new THREE.CircleGeometry(r + 0.12, 14, 0, Math.PI), trimMat);
+      sur.position.z = 0.02;
+      sur.userData.noEdges = true;
+      wg.add(sur);
+      const gl = new THREE.Mesh(new THREE.CircleGeometry(r - 0.04, 14, 0, Math.PI), glassMat);
+      gl.position.z = 0.04;
+      gl.userData.noEdges = true;
+      wg.add(gl);
+      g.add(wg);
+      return;
+    }
+    if (arched) {
+      const r = w / 2;
+      const rectH = Math.max(0.4, h - r);
+      const surR = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, rectH, 0.08), trimMat);
+      surR.position.y = -r / 2;
+      surR.userData.noEdges = true;
+      wg.add(surR);
+      const surC = new THREE.Mesh(new THREE.CircleGeometry(r + 0.12, 12, 0, Math.PI), trimMat);
+      surC.position.set(0, rectH - r / 2, 0.02);
+      surC.userData.noEdges = true;
+      wg.add(surC);
+      const glR = new THREE.Mesh(new THREE.BoxGeometry(w - 0.1, rectH - 0.06, 0.12), glassMat);
+      glR.position.y = -r / 2;
+      glR.userData.noEdges = true;
+      wg.add(glR);
+      const glC = new THREE.Mesh(new THREE.CircleGeometry(r - 0.06, 12, 0, Math.PI), glassMat);
+      glC.position.set(0, rectH - r / 2, 0.065);
+      glC.userData.noEdges = true;
+      wg.add(glC);
+      g.add(wg);
+      return;
+    }
+
+    const sur = new THREE.Mesh(new THREE.BoxGeometry(w + 0.26, h + 0.26, 0.08), trimMat);
+    sur.userData.noEdges = true;
+    wg.add(sur);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, h + 0.04, 0.11), winFrameMat);
+    frame.userData.noEdges = true;
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, h - 0.14, 0.13), glassMat);
+    glass.userData.noEdges = true;
+    wg.add(glass);
+    if (panes > 1) {
+      const mv = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, 0.15), winFrameMat);
+      mv.userData.noEdges = true;
+      wg.add(mv);
+    }
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.34, 0.12, 0.22), trimMat);
+    sill.position.set(0, -h / 2 - 0.10, 0.05);
+    sill.userData.noEdges = true;
+    wg.add(sill);
+    g.add(wg);
+  }
+
+  // 1. Fundament-Schürze & Hauptkörper (EG + 1. OG + 2. OG)
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.16, 1.6, D + 0.16), plinthMat);
+  skirt.position.y = -0.8;
+  g.add(skirt);
+
+  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(W, eaveY, D), plasterMat);
+  mainBody.position.y = eaveY / 2;
+  g.add(mainBody);
+
+  // 2. Haupt-Satteldach entlang X (Giebel auf -X Nord & +X Süd)
+  const mainGable = new THREE.Shape();
+  mainGable.moveTo(-halfD, 0);
+  mainGable.lineTo(halfD, 0);
+  mainGable.lineTo(0, roofH);
+  mainGable.closePath();
+  const mainGableGeo = new THREE.ExtrudeGeometry(mainGable, { depth: W, bevelEnabled: false });
+  mainGableGeo.rotateY(Math.PI / 2);
+  const mainGableMesh = new THREE.Mesh(mainGableGeo, plasterMat);
+  mainGableMesh.position.set(-halfW, eaveY, 0);
+  g.add(mainGableMesh);
+
+  const slopeRun = halfD + ov;
+  const slopeRise = roofH * ((halfD + ov) / halfD);
+  const slopeLen = Math.hypot(slopeRun, slopeRise);
+  const slopeAng = Math.atan2(roofH, halfD);
+  const roofMidY = (eaveY + ridgeY) / 2 - (ov / halfD) * roofH * 0.45 + 0.12;
+  [-1, 1].forEach((sideZ) => {
+    const slope = new THREE.Mesh(new THREE.BoxGeometry(W + ov * 1.4, 0.24, slopeLen), roofMat);
+    slope.position.set(0, roofMidY, sideZ * (halfD + ov) * 0.5);
+    slope.rotation.x = sideZ * slopeAng;
+    g.add(slope);
+  });
+
+  // 3. Markanter mittiger 3-achsiger Quergiebel (Zwerchhaus) zur WSW-Bachstraße (+Z)
+  const crossW = 9.0;
+  const crossHW = crossW / 2;
+  const crossH = ridgeY - 0.05 - eaveY;
+  const crossDepth = halfD + 0.1;
+  const crossGable = new THREE.Shape();
+  crossGable.moveTo(-crossHW, 0);
+  crossGable.lineTo(crossHW, 0);
+  crossGable.lineTo(0, crossH);
+  crossGable.closePath();
+  const crossGeo = new THREE.ExtrudeGeometry(crossGable, { depth: crossDepth, bevelEnabled: false });
+  const crossMesh = new THREE.Mesh(crossGeo, plasterMat);
+  crossMesh.position.set(0, eaveY, 0);
+  g.add(crossMesh);
+
+  const cSlopeRun = crossHW + 0.35;
+  const cSlopeRise = crossH * (cSlopeRun / crossHW);
+  const cSlopeLen = Math.hypot(cSlopeRun, cSlopeRise);
+  const cSlopeAng = Math.atan2(crossH, crossHW);
+  [-1, 1].forEach((sideX) => {
+    const cs = new THREE.Mesh(new THREE.BoxGeometry(cSlopeLen, 0.24, crossDepth + 0.45), roofMat);
+    cs.position.set(
+      sideX * (crossHW + 0.35) * 0.5,
+      eaveY + crossH * 0.5 - (0.35 / crossHW) * crossH * 0.45 + 0.12,
+      crossDepth * 0.5 + 0.15
+    );
+    cs.rotation.z = -sideX * cSlopeAng;
+    g.add(cs);
+  });
+
+  // Verputzter Kamin nahe dem Nordgiebel
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.86, 2.35, 0.86), trimMat);
+  chimney.position.set(-4.2, ridgeY - 0.65, -0.5);
+  g.add(chimney);
+
+  // 4. Durchgehende EG-Ladenfront (+Z Bachstraße) & Umlauf auf Nordseite (-X) + Flach-Vordach
+  const westShop = new THREE.Mesh(new THREE.PlaneGeometry(W - 1.2, 2.88), shopMat4);
+  westShop.position.set(0, 1.56, halfD + 0.04);
+  westShop.userData.noEdges = true;
+  g.add(westShop);
+
+  const northShopW = D * 0.64;
+  const northShop = new THREE.Mesh(new THREE.PlaneGeometry(northShopW, 2.88), shopMat2);
+  northShop.position.set(-halfW - 0.04, 1.56, halfD - northShopW / 2 - 0.35);
+  northShop.rotation.y = -Math.PI / 2;
+  northShop.userData.noEdges = true;
+  g.add(northShop);
+
+  // Verglaste Eingangstür am östlichen Ende der Nord-Ladenfront
+  const nDoor = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.55, 1.15), glassMat);
+  nDoor.position.set(-halfW - 0.04, 1.32, halfD - northShopW - 0.25);
+  nDoor.userData.noEdges = true;
+  g.add(nDoor);
+
+  // Schlankes Flach-Vordach an Westfront (+Z) & umlaufend um NW-Ecke (-X)
+  const wCanopyFascia = new THREE.Mesh(new THREE.BoxGeometry(W + 0.35, 0.38, 1.15), canopyFasciaMat);
+  wCanopyFascia.position.set(0, gfH - 0.05, halfD + 0.55);
+  g.add(wCanopyFascia);
+  const wCanopyRim = new THREE.Mesh(new THREE.BoxGeometry(W + 0.42, 0.14, 1.22), canopyTopMat);
+  wCanopyRim.position.set(0, gfH + 0.18, halfD + 0.55);
+  wCanopyRim.userData.noEdges = true;
+  g.add(wCanopyRim);
+
+  const nCanopyLen = northShopW + 1.4;
+  const nCanopy = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.26, nCanopyLen), canopyTopMat);
+  nCanopy.position.set(-halfW - 0.52, gfH + 0.10, halfD - nCanopyLen / 2 + 0.55);
+  g.add(nCanopy);
+
+  // Lila-weißes Banner Kunstschule unter linkem West-Vordach
+  const banner = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.34, 0.08), bannerMat);
+  banner.position.set(-5.2, gfH - 0.36, halfD + 0.85);
+  banner.userData.noEdges = true;
+  g.add(banner);
+
+  // 5. WSW-HAUPTFASSADE (+Z): 5 Fenster im 1. OG & 2. OG, 3 im 1. DG, 1 Lünettenfenster im 2. DG
+  const bayXs = [-5.8, -2.9, 0.0, 2.9, 5.8];
+  bayXs.forEach((bx, idx) => {
+    // 1. OG: links 2-flügelig, Mitte 3 schmal, rechts breit 2-flügelig
+    const w1 = idx === 4 ? 2.15 : (idx === 0 ? 1.55 : 1.08);
+    const panes1 = idx === 0 || idx === 4 ? 2 : 1;
+    addWindow(bx, 5.45, halfD + 0.03, 0, w1, 1.62, { panes: panes1 });
+    // 2. OG: 5 ausgerichtete Hochformatfenster
+    addWindow(bx, 8.35, halfD + 0.03, 0, 1.15, 1.48);
+  });
+  // Quergiebel: 3 Rechteckfenster + 1 halbrundes Lünettenfenster
+  [-2.6, 0.0, 2.6].forEach((gx) => addWindow(gx, 11.45, halfD + 0.03, 0, 1.12, 1.38));
+  addWindow(0.0, 13.75, halfD + 0.03, 0, 2.05, 1.05, { lunette: true });
+
+  // 6. NNW-NORDGIEBEL (-X): 1. OG leer, 2. OG = 3 Fenster, 1. DG = 2, 2. DG = 1 Rundbogen
+  addWindow(-halfW - 0.03, 8.35, -3.55, -Math.PI / 2, 1.08, 1.42);
+  addWindow(-halfW - 0.03, 8.35, -1.65, -Math.PI / 2, 1.08, 1.42);
+  addWindow(-halfW - 0.03, 8.35, 3.35, -Math.PI / 2, 1.08, 1.42);
+  addWindow(-halfW - 0.03, 11.35, -1.65, -Math.PI / 2, 1.02, 1.32);
+  addWindow(-halfW - 0.03, 11.35, 1.65, -Math.PI / 2, 1.02, 1.32);
+  addWindow(-halfW - 0.03, 13.85, 0.0, -Math.PI / 2, 0.85, 1.38, { arched: true });
+
+  // 7. ENE-RÜCKSEITE (-Z): schlichte Innenhof-Fenster
+  [-4.2, 0.0, 4.2].forEach((rx) => {
+    addWindow(rx, 5.45, -halfD - 0.03, Math.PI, 1.45, 1.48, { panes: 2 });
+    addWindow(rx, 8.35, -halfD - 0.03, Math.PI, 1.25, 1.42);
+  });
+
+  // Zink-Fallrohre an NW- und SW-Ecke
+  [-halfW - 0.08, halfW + 0.08].forEach((dx) => {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, eaveY, 6), zincMat);
+    pipe.position.set(dx, eaveY / 2, halfD + 0.06);
+    pipe.userData.noEdges = true;
+    g.add(pipe);
+  });
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -6342,5 +6675,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 12,
     build: buildKornhausHero
+  },
+  lod2_119: {
+    name: 'Bachstraße 6 (Kunstschule Sauterleute)',
+    x: 110.4,
+    z: -151.0,
+    rotYDeg: 290.5,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 11,
+    build: buildBachstrasse6Lod2119
   }
 };
