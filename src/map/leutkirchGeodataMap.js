@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=189';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=188';
+import { buildLod2Buildings } from './lod2Loader.js?v=191';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=190';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=191';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -375,6 +375,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 5.4,
       colD: 5.4,
       build: CUSTOM_BUILDING_OVERRIDES.hero_bockturm.build
+    },
+    {
+      id: 'lod2_284',
+      name: 'Untere Grabenstraße 28 (Kaffee- & Teehaus Harr)',
+      x: -11.2,
+      z: -231.4,
+      rotYDeg: -124,
+      colW: 12.2,
+      colD: 10.2,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_284.build
     }
   ];
 

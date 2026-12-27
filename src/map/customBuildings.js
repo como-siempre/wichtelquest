@@ -5372,6 +5372,402 @@ function buildBockturmHero({ config, edgeMaterial }) {
 }
 
 /**
+ * Schaufenster-Textur für „Harr Kaffee- & Teehaus“ (Untere Grabenstraße 28):
+ * Dunkles Glas mit warmem Laden-Display und dem bordeauxroten Mittelband inkl. Oval-Emblem.
+ */
+function createHarrShopfrontTexture(bays = 2) {
+  const c = document.createElement('canvas');
+  c.width = bays === 1 ? 512 : 1024;
+  c.height = 384;
+  const ctx = c.getContext('2d');
+
+  // Dunkles, leicht reflektierendes Schaufensterglas
+  const grad = ctx.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0, '#3C4A58');
+  grad.addColorStop(0.55, '#2A343E');
+  grad.addColorStop(1, '#232B33');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  // Dezente warme Waren- & Flaschen-Silhouetten im unteren Schaufensterbereich
+  ctx.fillStyle = 'rgba(214, 188, 146, 0.22)';
+  ctx.fillRect(0, c.height * 0.72, c.width, c.height * 0.28);
+  const items = bays === 1 ? 7 : 15;
+  for (let i = 0; i < items; i++) {
+    const ix = 28 + (i * (c.width - 56)) / Math.max(1, items - 1);
+    const ih = 32 + (i % 3) * 16;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(130, 86, 52, 0.55)' : 'rgba(225, 214, 194, 0.42)';
+    ctx.fillRect(ix - 8, c.height - 26 - ih, 16, ih);
+  }
+
+  // Bordeauxrotes horizontales Dekorband quer über das Glas
+  const bandY = 102;
+  const bandH = 44;
+  ctx.fillStyle = '#7D292B';
+  ctx.fillRect(0, bandY, c.width, bandH);
+  ctx.fillStyle = '#D9BE89';
+  ctx.fillRect(0, bandY, c.width, 3);
+  ctx.fillRect(0, bandY + bandH - 3, c.width, 3);
+
+  // Oval-Emblem + „Harr“ & „Kaffee- & Teehaus“ je Scheibe
+  const paneW = c.width / bays;
+  for (let b = 0; b < bays; b++) {
+    const cx = paneW * (b + 0.5);
+    const cy = bandY + bandH / 2;
+    ctx.fillStyle = '#6E2224';
+    ctx.strokeStyle = '#DFC48E';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 62, 34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Kleines helles Café-Emblem-Detail im Oval
+    ctx.fillStyle = '#E8D5A8';
+    ctx.beginPath();
+    ctx.arc(cx - 16, cy - 4, 8, 0, Math.PI * 2);
+    ctx.arc(cx + 16, cy - 4, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(cx - 22, cy + 6, 44, 6);
+
+    ctx.fillStyle = '#F0DEC0';
+    ctx.font = 'italic 600 28px Georgia, serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Harr', cx - 74, cy + 1);
+
+    ctx.textAlign = 'left';
+    ctx.font = 'italic 500 22px Georgia, serif';
+    ctx.fillText('Kaffee- & Teehaus', cx + 72, cy + 1);
+
+    // Silberner Pfosten zwischen Scheiben
+    if (b > 0) {
+      ctx.fillStyle = '#C8CCD0';
+      ctx.fillRect(b * paneW - 6, 0, 12, c.height);
+    }
+  }
+
+  // Feiner silberner Fensterrahmen außen
+  ctx.strokeStyle = '#CFD3D7';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, c.width - 10, c.height - 10);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_284“ (Untere Grabenstraße 28 – Kaffee- & Teehaus Harr):
+ * - Referenzen: Google Street View (Sept. 2023 / Apr. 2022) + LoD2 (11.68 × 9.33 m, First 11.65 m)
+ * - Lokales +Z = NW-Straßenfront (Untere Grabenstraße), +X = SW-Giebel (Balkon), -X = NO-Giebel (Garagenanbau)
+ * - Vorgezogenes vollverglastes Laden-EG mit Eingangsnische, bordeauxrotem Harr-Band & umlaufendem Vordach
+ * - Hellgrauer Putz im 1. OG, asymmetrische Rollladen-Fenster, steiles dunkelbraunes Satteldach mit
+ *   4-fenstriger blaugrauer Blech-Schleppgaube & 2-teiligem Flachdach-Garagenanbau an der NO-Seite
+ */
+function buildUntereGrabenstr28Lod2284({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_284_Untere_Grabenstr_28';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plasterMat = matte('#DDDAD2');
+  const plinthMat = matte('#5B616A');
+  const sillMat = matte('#D4D6D8');
+  const canopyMat = matte('#E8E4DA');
+  const canopyEdgeMat = matte('#4F565F');
+  const roofMat = matte('#4C403A', { side: THREE.DoubleSide });
+  const dormerMetalMat = matte('#7E97AE');
+  const dormerRoofMat = matte('#58626C');
+  const winFrameMat = matte('#F2F2EE');
+  const glassMat = matte('#2E3A46');
+  const shutterMat = matte('#CFD4D9');
+  const darkGarageMat = matte('#272C32');
+  const whiteGarageMat = matte('#E0DDD6');
+  const zincMat = matte('#9AA0A6', { roughness: 0.55, metalness: 0.35 });
+  const shopTex2 = createHarrShopfrontTexture(2);
+  const shopTex1 = createHarrShopfrontTexture(1);
+  const shopMat2 = new THREE.MeshStandardMaterial({ map: shopTex2, roughness: 0.36, metalness: 0.12 });
+  const shopMat1 = new THREE.MeshStandardMaterial({ map: shopTex1, roughness: 0.36, metalness: 0.12 });
+
+  const W = 11.7;
+  const D = 9.35;
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const gfH = 3.25;
+  const eaveY = 6.75;
+  const ridgeY = 11.65;
+  const roofH = ridgeY - eaveY;
+  const ov = 0.42;
+
+  // Hilfsfunktion: Fenster mit weißem Rahmen, Glas & optionalem Rollladen
+  function addWindow(x, y, z, w, h, rotY = 0, { shutterFrac = 0, panes = 2 } = {}) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.10), winFrameMat);
+    frame.userData.noEdges = true;
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.10, h - 0.10, 0.12), glassMat);
+    glass.userData.noEdges = true;
+    wg.add(glass);
+    if (panes > 1) {
+      for (let p = 1; p < panes; p++) {
+        const mx = -w / 2 + (w * p) / panes;
+        const mul = new THREE.Mesh(new THREE.BoxGeometry(0.08, h, 0.14), winFrameMat);
+        mul.position.x = mx;
+        mul.userData.noEdges = true;
+        wg.add(mul);
+      }
+    }
+    if (shutterFrac > 0) {
+      const shH = (h - 0.08) * shutterFrac;
+      const sh = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, shH, 0.15), shutterMat);
+      sh.position.y = (h - 0.08) / 2 - shH / 2;
+      sh.userData.noEdges = true;
+      wg.add(sh);
+    }
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.10, 0.20), sillMat);
+    sill.position.set(0, -h / 2 - 0.06, 0.04);
+    sill.userData.noEdges = true;
+    wg.add(sill);
+    g.add(wg);
+  }
+
+  // 1. Fundament-Schürze gegen Hangspalten
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.2, 1.6, D + 1.2), plinthMat);
+  skirt.position.set(0, -0.8, 0.35);
+  g.add(skirt);
+
+  // 2. Hauptkörper (EG + 1. OG)
+  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(W, eaveY, D), plasterMat);
+  mainBody.position.set(0, eaveY / 2, 0);
+  g.add(mainBody);
+
+  // 3. Vorgezogener Laden-Vorbau an der NW-Straßenfront (+Z, um +0.62 m vorgezogen)
+  const shopFrontZ = halfD + 0.62;
+  const shopDepth = 1.4;
+  const plinthBox = new THREE.Mesh(new THREE.BoxGeometry(W + 0.16, 0.68, D + 0.72), plinthMat);
+  plinthBox.position.set(0, 0.34, 0.30);
+  g.add(plinthBox);
+  const plinthSill = new THREE.Mesh(new THREE.BoxGeometry(W + 0.26, 0.10, D + 0.82), sillMat);
+  plinthSill.position.set(0, 0.71, 0.30);
+  plinthSill.userData.noEdges = true;
+  g.add(plinthSill);
+
+  // Rückwand der Ladenzone + Eingangsnische links der Mitte (x = -1.75)
+  const shopCore = new THREE.Mesh(new THREE.BoxGeometry(W, gfH - 0.68, shopDepth), glassMat);
+  shopCore.position.set(0, 0.68 + (gfH - 0.68) / 2, shopFrontZ - shopDepth / 2 - 0.04);
+  shopCore.userData.noEdges = true;
+  g.add(shopCore);
+
+  // Linkes (NO) Schaufenster (1 Feld, x = -5.85 .. -2.55)
+  const leftShop = new THREE.Mesh(new THREE.PlaneGeometry(3.25, 2.38), shopMat1);
+  leftShop.position.set(-4.22, 1.94, shopFrontZ + 0.02);
+  leftShop.userData.noEdges = true;
+  g.add(leftShop);
+
+  // Zurückgesetzte Eingangsnische (x = -2.55 .. -0.95) mit dunklem Boden & Glastür
+  const recessBack = new THREE.Mesh(new THREE.BoxGeometry(1.58, 2.85, 0.18), winFrameMat);
+  recessBack.position.set(-1.75, 1.48, halfD - 0.18);
+  recessBack.userData.noEdges = true;
+  g.add(recessBack);
+  const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.48, 0.20), glassMat);
+  doorGlass.position.set(-1.75, 1.42, halfD - 0.16);
+  doorGlass.userData.noEdges = true;
+  g.add(doorGlass);
+  const doormat = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.72), darkGarageMat);
+  doormat.position.set(-1.75, 0.04, halfD + 0.22);
+  doormat.userData.noEdges = true;
+  g.add(doormat);
+
+  // Rechtes (SW) breites 2-Feld-Schaufenster (x = -0.95 .. +5.85)
+  const rightShop = new THREE.Mesh(new THREE.PlaneGeometry(6.75, 2.38), shopMat2);
+  rightShop.position.set(2.45, 1.94, shopFrontZ + 0.02);
+  rightShop.userData.noEdges = true;
+  g.add(rightShop);
+
+  // Schaufenster-Umlauf um beide vorderen Ecken (NO -X und SW +X)
+  [-1, 1].forEach((sideX) => {
+    const cornerShop = new THREE.Mesh(new THREE.PlaneGeometry(2.65, 2.38), shopMat1);
+    cornerShop.position.set(sideX * (halfW + 0.06), 1.94, shopFrontZ - 1.32);
+    cornerShop.rotation.y = sideX * (Math.PI / 2);
+    cornerShop.userData.noEdges = true;
+    g.add(cornerShop);
+  });
+
+  // 4. Durchgehendes auskragendes Flach-Vordach über der gesamten Ladenfront (+ SW-Balkonplatte)
+  const canopyW = W + 1.15;
+  const canopyD = 2.45;
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(canopyW, 0.36, canopyD), canopyMat);
+  canopy.position.set(0.08, gfH + 0.18, shopFrontZ - 0.32);
+  g.add(canopy);
+  const canopyTrim = new THREE.Mesh(new THREE.BoxGeometry(canopyW + 0.08, 0.12, canopyD + 0.08), canopyEdgeMat);
+  canopyTrim.position.set(0.08, gfH + 0.38, shopFrontZ - 0.32);
+  canopyTrim.userData.noEdges = true;
+  g.add(canopyTrim);
+
+  // SW-Seitenterrasse / Balkon-Geländer auf dem Vordach (+X)
+  const railH = 0.96;
+  const railX = halfW + 0.52;
+  const railTop = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 5.2), sillMat);
+  railTop.position.set(railX, gfH + 0.38 + railH, 1.1);
+  railTop.userData.noEdges = true;
+  g.add(railTop);
+  const railMid = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 5.2), sillMat);
+  railMid.position.set(railX, gfH + 0.38 + railH * 0.5, 1.1);
+  railMid.userData.noEdges = true;
+  g.add(railMid);
+  [-1.4, 0.2, 1.8, 3.6].forEach((rz) => {
+    const rp = new THREE.Mesh(new THREE.BoxGeometry(0.06, railH, 0.06), sillMat);
+    rp.position.set(railX, gfH + 0.38 + railH / 2, rz);
+    rp.userData.noEdges = true;
+    g.add(rp);
+  });
+
+  // 5. Giebeldreiecke (±X) & steiles dunkelbraunes Satteldach (First entlang X!)
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-halfD, 0);
+  gableShape.lineTo(halfD, 0);
+  gableShape.lineTo(0, roofH);
+  gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: W, bevelEnabled: false });
+  gableGeo.rotateY(Math.PI / 2);
+  const gableMesh = new THREE.Mesh(gableGeo, plasterMat);
+  gableMesh.position.set(-halfW, eaveY, 0);
+  g.add(gableMesh);
+
+  const slopeRun = halfD + ov;
+  const slopeRise = roofH * ((halfD + ov) / halfD);
+  const slopeLen = Math.hypot(slopeRun, slopeRise);
+  const slopeAng = Math.atan2(roofH, halfD);
+  const roofMidY = (eaveY + ridgeY) / 2 - (ov / halfD) * roofH * 0.46 + 0.12;
+  [-1, 1].forEach((sideZ) => {
+    const slope = new THREE.Mesh(new THREE.BoxGeometry(W + ov * 1.5, 0.24, slopeLen), roofMat);
+    slope.position.set(0, roofMidY, sideZ * (halfD + ov) * 0.5);
+    slope.rotation.x = sideZ * slopeAng;
+    g.add(slope);
+  });
+
+  // 6. Blaugraue 4-Fenster-Blech-Schleppgaube an der NW-Straßenseite (+Z)
+  const dormW = 4.65;
+  const dormH = 1.65;
+  const dormD = 2.6;
+  const dormX = -0.35;
+  const dormY = eaveY + 1.38;
+  const dormZ = 2.55;
+  const dormerBody = new THREE.Mesh(new THREE.BoxGeometry(dormW, dormH, dormD), dormerMetalMat);
+  dormerBody.position.set(dormX, dormY, dormZ);
+  g.add(dormerBody);
+  const dormerRoof = new THREE.Mesh(new THREE.BoxGeometry(dormW + 0.34, 0.16, dormD + 0.45), dormerRoofMat);
+  dormerRoof.position.set(dormX, dormY + dormH / 2 + 0.12, dormZ - 0.1);
+  dormerRoof.rotation.x = 0.16;
+  g.add(dormerRoof);
+  // 4 gleichmäßige weiße Gaubenfenster
+  for (let i = 0; i < 4; i++) {
+    const wx = dormX - dormW / 2 + 0.62 + i * 1.13;
+    addWindow(wx, dormY - 0.04, dormZ + dormD / 2 + 0.03, 0.88, 1.18, 0, { panes: 1 });
+  }
+
+  // 7. 1.-OG-Fenster (NW-Front +Z, SW-Giebel +X, NO-Giebel -X, Rückseite -Z)
+  // NW-Front: links (NO) kleineres Fenster, rechts (SW) sehr breites 2-teiliges Rollladenfenster
+  addWindow(-3.85, 5.15, halfD + 0.02, 1.65, 1.32, 0, { shutterFrac: 0.45, panes: 1 });
+  addWindow(1.55, 5.15, halfD + 0.02, 4.65, 1.48, 0, { shutterFrac: 0.92, panes: 2 });
+
+  // SW-Giebel (+X): 1. OG 2 Fenster, DG breites 3-teiliges Bandfenster + kleine Spitzboden-Luke
+  addWindow(halfW + 0.02, 5.1, 1.35, 2.35, 1.55, Math.PI / 2, { shutterFrac: 0.85, panes: 2 });
+  addWindow(halfW + 0.02, 5.15, -2.35, 1.42, 1.25, Math.PI / 2, { panes: 2 });
+  addWindow(halfW + 0.02, 8.05, 0.0, 3.65, 1.18, Math.PI / 2, { panes: 3 });
+  addWindow(halfW + 0.02, 10.15, 0.0, 0.56, 0.88, Math.PI / 2, { panes: 1 });
+
+  // NO-Giebel (-X): 1. OG 1 Fenster straßenseitig, DG 2 getrennte Hochformatfenster
+  addWindow(-halfW - 0.02, 5.15, 1.45, 1.62, 1.35, -Math.PI / 2, { panes: 2 });
+  addWindow(-halfW - 0.02, 8.15, 1.25, 0.92, 1.22, -Math.PI / 2, { panes: 1 });
+  addWindow(-halfW - 0.02, 8.15, -1.25, 0.92, 1.22, -Math.PI / 2, { panes: 1 });
+
+  // Rückseite (-Z): stimmige Wohnfenster in EG & 1. OG
+  [-3.2, 0.0, 3.2].forEach((rx) => {
+    addWindow(rx, 2.1, -halfD - 0.02, 1.45, 1.32, Math.PI, { panes: 2 });
+    addWindow(rx, 5.15, -halfD - 0.02, 1.55, 1.35, Math.PI, { panes: 2 });
+  });
+
+  // 8. Angeschlossener 1-geschossiger 2-Tor-Flachdach-Garagenanbau an der NO-Seite (-X)
+  // Teil A: Hauptgarage mit Seitentür-Nische & dunkelgrauem Sektionaltor
+  const gar1W = 4.35;
+  const gar1D = 6.2;
+  const gar1H = 3.15;
+  const gar1X = -halfW - gar1W / 2;
+  const gar1Z = 0.25;
+  const gar1Skirt = new THREE.Mesh(new THREE.BoxGeometry(gar1W + 0.1, 1.4, gar1D + 0.1), plinthMat);
+  gar1Skirt.position.set(gar1X, -0.7, gar1Z);
+  g.add(gar1Skirt);
+  const gar1Body = new THREE.Mesh(new THREE.BoxGeometry(gar1W, gar1H, gar1D), plasterMat);
+  gar1Body.position.set(gar1X, gar1H / 2, gar1Z);
+  g.add(gar1Body);
+  const gar1Trim = new THREE.Mesh(new THREE.BoxGeometry(gar1W + 0.24, 0.18, gar1D + 0.24), canopyEdgeMat);
+  gar1Trim.position.set(gar1X, gar1H + 0.08, gar1Z);
+  gar1Trim.userData.noEdges = true;
+  g.add(gar1Trim);
+  // Weiße Seitentür rechts (nah am Haupthaus) & schwarzes Sektionaltor
+  const sideDoor = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.15, 0.14), winFrameMat);
+  sideDoor.position.set(-halfW - 0.58, 1.08, gar1Z + gar1D / 2 + 0.03);
+  sideDoor.userData.noEdges = true;
+  g.add(sideDoor);
+  const garDoor1 = new THREE.Mesh(new THREE.BoxGeometry(2.65, 2.28, 0.14), darkGarageMat);
+  garDoor1.position.set(-halfW - 2.75, 1.16, gar1Z + gar1D / 2 + 0.04);
+  garDoor1.userData.noEdges = true;
+  g.add(garDoor1);
+
+  // Teil B: Leicht zurückgesetzte 2. Garage weiter NO mit weißem Schwingtor
+  const gar2W = 3.25;
+  const gar2D = 5.4;
+  const gar2H = 2.78;
+  const gar2X = -halfW - gar1W - gar2W / 2 + 0.05;
+  const gar2Z = -0.55;
+  const gar2Skirt = new THREE.Mesh(new THREE.BoxGeometry(gar2W + 0.1, 1.4, gar2D + 0.1), plinthMat);
+  gar2Skirt.position.set(gar2X, -0.7, gar2Z);
+  g.add(gar2Skirt);
+  const gar2Body = new THREE.Mesh(new THREE.BoxGeometry(gar2W, gar2H, gar2D), plasterMat);
+  gar2Body.position.set(gar2X, gar2H / 2, gar2Z);
+  g.add(gar2Body);
+  const gar2Trim = new THREE.Mesh(new THREE.BoxGeometry(gar2W + 0.2, 0.16, gar2D + 0.2), canopyEdgeMat);
+  gar2Trim.position.set(gar2X, gar2H + 0.06, gar2Z);
+  gar2Trim.userData.noEdges = true;
+  g.add(gar2Trim);
+  const garDoor2 = new THREE.Mesh(new THREE.BoxGeometry(2.45, 2.12, 0.14), whiteGarageMat);
+  garDoor2.position.set(gar2X, 1.08, gar2Z + gar2D / 2 + 0.04);
+  garDoor2.userData.noEdges = true;
+  g.add(garDoor2);
+
+  // Zink-Fallrohre an den vorderen Ecken
+  [-halfW - 0.08, halfW + 0.08].forEach((dx) => {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, eaveY, 6), zincMat);
+    pipe.position.set(dx, eaveY / 2, halfD + 0.04);
+    pipe.userData.noEdges = true;
+    g.add(pipe);
+  });
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -5492,5 +5888,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 6,
     build: buildBockturmHero
+  },
+  lod2_284: {
+    name: 'Untere Grabenstraße 28 (Kaffee- & Teehaus Harr)',
+    x: -11.2,
+    z: -231.4,
+    rotYDeg: -124,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 12,
+    build: buildUntereGrabenstr28Lod2284
   }
 };
