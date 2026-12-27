@@ -8190,10 +8190,10 @@ function buildPulverturmHero({ config, edgeMaterial }) {
 export const CUSTOM_BUILDING_OVERRIDES = {
   house_72: {
     name: 'Werdich Eckhaus',
-    x: 137.4,
-    z: 4.1,
-    rotYDeg: 83,
-    scale: [1.0, 1.0, 1.0],
+    x: 125.12,
+    z: 16.2,
+    rotYDeg: 347,
+    scale: [1.11, 1.0, 1.14],
     build: buildWerdichBuilding
   },
   house_81: {
@@ -8210,7 +8210,7 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     x: 273.3,
     z: -172.6,
     rotYDeg: 287,
-    scale: [1.0, 1.0, 1.0],
+    scale: [1.15, 1.15, 1.15],
     keepOutRadius: 18,
     build: buildGrundschuleObererGraben
   },
@@ -8225,9 +8225,9 @@ export const CUSTOM_BUILDING_OVERRIDES = {
   },
   polizeirevier: {
     name: 'Polizeirevier Leutkirch',
-    x: -175.1,
-    z: -137.5,
-    rotYDeg: 17,
+    x: -177.48,
+    z: -131.52,
+    rotYDeg: 69,
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 17,
     build: buildPolizeirevierLeutkirch
@@ -8316,7 +8316,7 @@ export const CUSTOM_BUILDING_OVERRIDES = {
   hero_kornhaus: {
     name: 'Kornhaus (Stadtbibliothek)',
     x: 109.6,
-    z: -174.8,
+    z: -174.75,
     rotYDeg: 290,
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 12,

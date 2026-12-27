@@ -4,7 +4,7 @@ import { buildRoadNetwork } from './roadNetwork.js?v=189';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { buildLod2Buildings } from './lod2Loader.js?v=194';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=197';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=199';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -205,13 +205,13 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     heroSpots: {
       ...config.heroSpots,
       gaensbuehl: { ...config.heroSpots.gaensbuehl, x: 184.0, z: -188.0, rotationY: 0.15, disabled: false },
-      rathaus: { ...config.heroSpots.rathaus, x: 171.5, z: -154.0, rotationY: -Math.PI / 2, scale: 1.0, disabled: false },
+      rathaus: { ...config.heroSpots.rathaus, x: 170.83, z: -162.52, rotationY: THREE.MathUtils.degToRad(299), scale: 1.0, disabled: false },
       bockgebaeude: { ...config.heroSpots.bockgebaeude, x: 188.2, z: -215.4, rotationY: 0.55, scale: 1.0, disabled: false },
       bockturm: { ...config.heroSpots.bockturm, x: 202.0, z: -211.4, rotationY: 0.25, scale: 1.0, disabled: true },
-      stMartin: { ...config.heroSpots.stMartin, x: 208.0, z: -46.2, rotationY: 0.35, scale: 1.05, disabled: true },
-      dreifaltigkeitskirche: { ...config.heroSpots.dreifaltigkeitskirche, x: 13.2, z: -89.1, rotationY: -1.04, scale: 1.0, disabled: true },
-      kornhaus: { ...config.heroSpots.kornhaus, x: 109.6, z: -174.8, rotationY: -1.22, scale: 1.0, disabled: true },
-      gotischesHaus: { ...config.heroSpots.gotischesHaus, x: 128.0, z: -238.0, rotationY: Math.PI / 2, scale: 1.0, disabled: false },
+      stMartin: { ...config.heroSpots.stMartin, x: 208.0, z: -46.2, rotationY: THREE.MathUtils.degToRad(288), scale: 1.05, disabled: true },
+      dreifaltigkeitskirche: { ...config.heroSpots.dreifaltigkeitskirche, x: 13.2, z: -89.1, rotationY: THREE.MathUtils.degToRad(27), scale: 1.15, disabled: true },
+      kornhaus: { ...config.heroSpots.kornhaus, x: 109.6, z: -174.75, rotationY: THREE.MathUtils.degToRad(290), scale: 1.0, disabled: true },
+      gotischesHaus: { ...config.heroSpots.gotischesHaus, x: 149.88, z: -236.92, rotationY: THREE.MathUtils.degToRad(70), scale: 1.35, disabled: false },
       pulverturm: { ...config.heroSpots.pulverturm, x: 263.5, z: -23.1, rotationY: 0, scale: 1.0, disabled: true },
       // Zusätzliche v1.3-Platzhalter & alte Rand-Spots hier aus, da echte LoD2-Umgebung steht
       altesKloster: { ...config.heroSpots.altesKloster, disabled: true },
@@ -248,9 +248,10 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     {
       id: 'house_72',
       name: 'Werdich Eckhaus – WEHR DICH! (Marktstraße 1)',
-      x: 132.0,
-      z: 19.5,
-      rotYDeg: 90, // Runder Eckturm zeigt nach SO direkt zur Kreuzung Marktstraße / Altstadt-Ring, „WEHR DICH!“ zur Marktstraße!
+      x: 125.12,
+      z: 16.2,
+      rotYDeg: 347,
+      scale: [1.11, 1.0, 1.14],
       colW: 11.0,
       colD: 13.5,
       build: CUSTOM_BUILDING_OVERRIDES.house_72.build
@@ -270,7 +271,8 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       name: 'Grundschule Oberer Graben (ehem. lod2_010)',
       x: 273.3,
       z: -172.6,
-      rotYDeg: 287, // Parallel zum Oberen Graben (-73°), Straßenseite mit Jugendstil-Schild & Eingangs-Erker nach Westen zur Straße!
+      rotYDeg: 287,
+      scale: [1.15, 1.15, 1.15],
       colW: 16.0,
       colD: 26.0,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_010.build
@@ -288,9 +290,9 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     {
       id: 'hero_polizeirevier_bahnhofstrasse',
       name: 'Polizeirevier Leutkirch (Bahnhofstraße)',
-      x: -175.1,
-      z: -137.5,
-      rotYDeg: 17,
+      x: -177.48,
+      z: -131.52,
+      rotYDeg: 69,
       colW: 21.0,
       colD: 14.0,
       maxColliderHeight: 14.0,
@@ -390,7 +392,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       id: 'hero_kornhaus',
       name: 'Kornhaus (Stadtbibliothek)',
       x: 109.6,
-      z: -174.8,
+      z: -174.75,
       rotYDeg: 290,
       colW: 14.8,
       colD: 17.5,
@@ -422,6 +424,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       x: 13.2,
       z: -89.1,
       rotYDeg: 27,
+      scale: [1.15, 1.15, 1.15],
       colW: 14.2,
       colD: 24.5,
       build: CUSTOM_BUILDING_OVERRIDES.hero_dreifaltigkeitskirche.build
@@ -432,6 +435,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       x: 208.0,
       z: -46.2,
       rotYDeg: 288,
+      scale: [1.05, 1.05, 1.05],
       colW: 19.0,
       colD: 37.0,
       build: CUSTOM_BUILDING_OVERRIDES.hero_st_martin.build
@@ -453,6 +457,11 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     const baseY = getTerrainHeight(cp.x, cp.z);
     meshGroup.position.set(cp.x, baseY, cp.z);
     meshGroup.rotation.y = THREE.MathUtils.degToRad(cp.rotYDeg);
+    if (Array.isArray(cp.scale) && cp.scale.length === 3) {
+      meshGroup.scale.set(cp.scale[0], cp.scale[1], cp.scale[2]);
+    }
+    const scaleX = Array.isArray(cp.scale) ? cp.scale[0] : 1;
+    const scaleZ = Array.isArray(cp.scale) ? cp.scale[2] : 1;
     const meta = tagBuildingMetadata(meshGroup, {
       id: cp.id,
       name: cp.name,
@@ -467,8 +476,8 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
     const cpSubs = buildTightRotatedColliders({
       centerX: cp.x,
       centerZ: cp.z,
-      width: cp.colW,
-      depth: cp.colD,
+      width: cp.colW * scaleX,
+      depth: cp.colD * scaleZ,
       rotY: meshGroup.rotation.y,
       inset: COLLIDER_WALL_INSET
     });

@@ -1,7 +1,7 @@
 {
   "version": 3,
   "map": "spielzeug-leutkirch",
-  "exportedAt": "2026-12-26T13:38:33.712Z",
+  "exportedAt": "2026-12-27T19:06:09.511Z",
   "objects": [
     {
       "type": "boost",
@@ -26,17 +26,10 @@
     },
     {
       "type": "ramp",
-      "x": 146,
-      "z": -224,
-      "rotYDeg": 180,
+      "x": 140.52,
+      "z": -223.9,
+      "rotYDeg": 345,
       "variant": 3
-    },
-    {
-      "type": "boost",
-      "x": -140,
-      "z": -174,
-      "rotYDeg": 248,
-      "variant": 4
     },
     {
       "type": "collectible",
@@ -54,8 +47,8 @@
     },
     {
       "type": "ramp",
-      "x": 255,
-      "z": 78,
+      "x": 185.71,
+      "z": 56.76,
       "rotYDeg": 112,
       "variant": 7
     },
@@ -96,9 +89,9 @@
     },
     {
       "type": "ramp",
-      "x": 348,
-      "z": -205,
-      "rotYDeg": 315,
+      "x": 341.25,
+      "z": -199.1,
+      "rotYDeg": 49,
       "variant": 13
     },
     {
@@ -113,6 +106,13 @@
       "x": 161.51,
       "z": -216.98,
       "rotYDeg": 0,
+      "variant": 0
+    },
+    {
+      "type": "ramp",
+      "x": -142.75,
+      "z": -166.87,
+      "rotYDeg": 72,
       "variant": 0
     }
   ],
@@ -185,7 +185,7 @@
     "hero_gotisches_haus": {
       "x": 149.88,
       "z": -236.92,
-      "rotYDeg": 77,
+      "rotYDeg": 70,
       "sx": 1.35,
       "sy": 1.35,
       "sz": 1.35
@@ -307,6 +307,14 @@
       "x": -177.48,
       "z": -131.52,
       "rotYDeg": 69,
+      "sx": 1,
+      "sy": 1,
+      "sz": 1
+    },
+    "hero_rathaus": {
+      "x": 170.83,
+      "z": -162.52,
+      "rotYDeg": 299,
       "sx": 1,
       "sy": 1,
       "sz": 1
@@ -1220,12 +1228,12 @@
       "isWater": false,
       "points": [
         [
-          96,
-          34
+          42.97,
+          51.39
         ],
         [
-          142,
-          37
+          62.36,
+          72.39
         ]
       ]
     },
