@@ -7957,6 +7957,232 @@ function buildStMartinHero({ config, edgeMaterial }) {
 }
 
 /**
+ * Individuelles Low-Poly-Modell für „hero_pulverturm“ (Pulverturm):
+ * - Referenzen: Street View, 360°-Panoramen & Place Gallery (step_139_shot_2, step_143_shot_1, step_245, step_289_shot_1)
+ * - Ausrichtung für rotYDeg = 0°:
+ *     local +Z -> Süd (theta = 0°)
+ *     local +X -> Ost (theta = +90°)
+ *     local -Z -> Nord (theta = 180°)
+ *     local -X -> West (theta = -90°)
+ * - Schlanker, glatt verputzter weißer Rundturm OHNE Holz-Wehrgang / Zwischengesimse,
+ *   geschwungenes weißes Traufgesims, steiles Biberschwanz-Kegeldach mit Glockenschwung,
+ *   versetzt angeordnete rote Klappladen-Fenster, SSE-Erdgeschosstür & bemooster Stadtmauer-Stumpf.
+ */
+function buildPulverturmHero({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_hero_pulverturm_Pulverturm';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const whiteMat = matte('#F4F2EC');
+  const plinthStoneMat = matte('#A8A295');
+  const mossStoneMat = matte('#7E8272');
+  const roofMat = matte('#B34C33');
+  const shutterRedMat = matte('#A4342B');
+  const frameWhiteMat = matte('#F7F6F2');
+  const glassMat = matte('#354350');
+  const woodDoorMat = matte('#3E2B20');
+  const darkMetalMat = matte('#2B3036');
+  const vaneMat = matte('#EAE6DC');
+
+  // 1. Fundament-Schürze (y = -2.2 .. 0) für die Böschung am Oberen Graben
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(3.08, 3.16, 2.2, 16), plinthStoneMat);
+  skirt.position.y = -1.1;
+  g.add(skirt);
+
+  // 2. Glatter weißer Rundturm-Schaft (y = 0 .. 10.2 m, ohne Holz-Wehrgang / Zwischengesimse)
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.95, 3.05, 10.2, 16), whiteMat);
+  shaft.position.y = 5.1;
+  g.add(shaft);
+
+  // Geschwungene weiße Putz-Hohlkehle / Traufgesims (y = 10.1 .. 10.72 m)
+  const cornicePts = [
+    new THREE.Vector2(2.94, 0.0),
+    new THREE.Vector2(3.02, 0.16),
+    new THREE.Vector2(3.14, 0.34),
+    new THREE.Vector2(3.26, 0.5),
+    new THREE.Vector2(3.30, 0.62),
+    new THREE.Vector2(2.94, 0.62)
+  ];
+  const cornice = new THREE.Mesh(new THREE.LatheGeometry(cornicePts, 16), whiteMat);
+  cornice.position.y = 10.1;
+  g.add(cornice);
+
+  // 3. Steiles Kegeldach mit leichtem Glockenschwung an der Traufe (y = 10.65 .. 16.35 m)
+  const roofPts = [
+    new THREE.Vector2(3.48, 0.0),
+    new THREE.Vector2(3.05, 0.75),
+    new THREE.Vector2(2.45, 1.9),
+    new THREE.Vector2(1.68, 3.25),
+    new THREE.Vector2(0.85, 4.65),
+    new THREE.Vector2(0.22, 5.55),
+    new THREE.Vector2(0.0, 5.7)
+  ];
+  const roof = new THREE.Mesh(new THREE.LatheGeometry(roofPts, 16), roofMat);
+  roof.position.y = 10.65;
+  g.add(roof);
+
+  // Zwei kleine dunkle Dachlüftungs-Schlitze auf der NO/Ost-Dachfläche (step_289_shot_1)
+  [
+    { thetaDeg: 115, y: 13.4, r: 1.98 },
+    { thetaDeg: 135, y: 14.3, r: 1.48 }
+  ].forEach((v) => {
+    const theta = THREE.MathUtils.degToRad(v.thetaDeg);
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.14), darkMetalMat);
+    vent.position.set(Math.sin(theta) * v.r, v.y, Math.cos(theta) * v.r);
+    vent.rotation.y = theta;
+    vent.rotation.x = -0.52;
+    vent.userData.noEdges = true;
+    g.add(vent);
+  });
+
+  // 4. Dachspitze: dunkle Metallkappe, Turmkugel, Spitze & helle Wetterfahne
+  const apexCap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.45, 12), darkMetalMat);
+  apexCap.position.y = 16.45;
+  apexCap.userData.noEdges = true;
+  g.add(apexCap);
+
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), darkMetalMat);
+  orb.position.y = 16.82;
+  orb.userData.noEdges = true;
+  g.add(orb);
+
+  const spireRod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, 1.75, 8), darkMetalMat);
+  spireRod.position.y = 17.75;
+  spireRod.userData.noEdges = true;
+  g.add(spireRod);
+
+  const weathervane = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.03), vaneMat);
+  weathervane.position.set(0.34, 18.38, 0);
+  weathervane.userData.noEdges = true;
+  g.add(weathervane);
+
+  // 5. Hilfsfunktion für weiße 2x2-Sprossenfenster mit roten Klappläden
+  function addTowerWindow(thetaDeg, centerY, w, h, hasShutters = true) {
+    const theta = THREE.MathUtils.degToRad(thetaDeg);
+    const rSurf = 3.05 - (centerY / 10.2) * 0.1;
+    const wg = new THREE.Group();
+    wg.position.set(Math.sin(theta) * rSurf, centerY, Math.cos(theta) * rSurf);
+    wg.rotation.y = theta;
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), frameWhiteMat);
+    frame.position.z = 0.03;
+    frame.userData.noEdges = true;
+    wg.add(frame);
+
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.16, h - 0.16, 0.08), glassMat);
+    glass.position.z = 0.08;
+    glass.userData.noEdges = true;
+    wg.add(glass);
+
+    // 2x2-Sprossenkreuz
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.05, h - 0.14, 0.04), frameWhiteMat);
+    vBar.position.z = 0.125;
+    vBar.userData.noEdges = true;
+    wg.add(vBar);
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, 0.05, 0.04), frameWhiteMat);
+    hBar.position.z = 0.125;
+    hBar.userData.noEdges = true;
+    wg.add(hBar);
+
+    if (hasShutters) {
+      const shW = w * 0.46;
+      const shH = h - 0.04;
+      [-1, 1].forEach((side) => {
+        const sh = new THREE.Mesh(new THREE.BoxGeometry(shW, shH, 0.06), shutterRedMat);
+        sh.position.set(side * (w / 2 + shW / 2 + 0.02), 0, 0.08);
+        sh.rotation.y = -side * 0.18;
+        sh.userData.noEdges = true;
+        wg.add(sh);
+
+        // Zwei dezente dunkle Winkelbänder / Beschläge
+        [-shH * 0.28, shH * 0.28].forEach((hy) => {
+          const strap = new THREE.Mesh(new THREE.BoxGeometry(shW * 0.72, 0.04, 0.02), darkMetalMat);
+          strap.position.set(side * (w / 2 + shW / 2 + 0.02), hy, 0.115);
+          strap.rotation.y = -side * 0.18;
+          strap.userData.noEdges = true;
+          wg.add(strap);
+        });
+      });
+    }
+
+    g.add(wg);
+  }
+
+  // Versetzte Fenster über 3 Ebenen (West/NW zur Kapelle bleibt fensterlos!)
+  // Oberste Ebene (y = 8.45 m): 3 große 2x2-Fenster mit roten Klappläden (SSW, OSO, NO)
+  addTowerWindow(-22, 8.45, 1.05, 1.15, true);
+  addTowerWindow(72, 8.45, 1.05, 1.15, true);
+  addTowerWindow(145, 8.45, 1.05, 1.15, true);
+
+  // Obere Mittelebene (y = 5.65 m): 2 kleinere versetzte Fenster (SW/SSW, SO)
+  addTowerWindow(-38, 5.65, 0.78, 0.96, true);
+  addTowerWindow(45, 5.65, 0.78, 0.96, true);
+
+  // Untere Mittelebene (y = 3.15 m): 1 kleines Fenster (Süd/SSO) + 1 Schießscharte (NO/Ost)
+  addTowerWindow(8, 3.15, 0.72, 0.9, true);
+
+  const slitTheta = THREE.MathUtils.degToRad(125);
+  const slitR = 3.05 - (3.15 / 10.2) * 0.1;
+  const slitGroup = new THREE.Group();
+  slitGroup.position.set(Math.sin(slitTheta) * slitR, 3.15, Math.cos(slitTheta) * slitR);
+  slitGroup.rotation.y = slitTheta;
+  const slitFrame = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.28, 0.12), shutterRedMat);
+  slitFrame.position.z = 0.03;
+  slitFrame.userData.noEdges = true;
+  slitGroup.add(slitFrame);
+  const slitInner = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.08), darkMetalMat);
+  slitInner.position.z = 0.075;
+  slitInner.userData.noEdges = true;
+  slitGroup.add(slitInner);
+  g.add(slitGroup);
+
+  // 6. Ebenerdige, dunkel zurückgesetzte Rechtecktür auf der SSO-Seite (theta = +22°)
+  const doorTheta = THREE.MathUtils.degToRad(22);
+  const doorGroup = new THREE.Group();
+  doorGroup.position.set(Math.sin(doorTheta) * 3.02, 0, Math.cos(doorTheta) * 3.02);
+  doorGroup.rotation.y = doorTheta;
+  const doorSurround = new THREE.Mesh(new THREE.BoxGeometry(1.36, 2.28, 0.18), plinthStoneMat);
+  doorSurround.position.set(0, 1.14, 0.02);
+  doorSurround.userData.noEdges = true;
+  doorGroup.add(doorSurround);
+  const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(1.12, 2.15, 0.14), woodDoorMat);
+  doorPanel.position.set(0, 1.075, 0.09);
+  doorPanel.userData.noEdges = true;
+  doorGroup.add(doorPanel);
+  g.add(doorGroup);
+
+  // 7. Mittelalterlicher Stadtmauer-Rest / Böschungsstumpf an der O/NO-Seite (bis y = -1.8)
+  const wallStub = new THREE.Mesh(new THREE.BoxGeometry(2.2, 4.0, 0.95), plinthStoneMat);
+  wallStub.position.set(3.4, 0.2, -1.15);
+  wallStub.rotation.y = 0.35;
+  g.add(wallStub);
+
+  const wallCoping = new THREE.Mesh(new THREE.BoxGeometry(2.28, 0.24, 1.02), mossStoneMat);
+  wallCoping.position.set(3.4, 2.28, -1.15);
+  wallCoping.rotation.y = 0.35;
+  g.add(wallCoping);
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -8131,5 +8357,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.05, 1.05, 1.05],
     keepOutRadius: 20,
     build: buildStMartinHero
+  },
+  hero_pulverturm: {
+    name: 'Pulverturm',
+    x: 263.5,
+    z: -23.1,
+    rotYDeg: 0,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 7,
+    build: buildPulverturmHero
   }
 };

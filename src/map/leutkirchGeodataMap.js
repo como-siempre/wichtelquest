@@ -4,7 +4,7 @@ import { buildRoadNetwork } from './roadNetwork.js?v=189';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { buildLod2Buildings } from './lod2Loader.js?v=194';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=196';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=197';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -212,7 +212,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       dreifaltigkeitskirche: { ...config.heroSpots.dreifaltigkeitskirche, x: 13.2, z: -89.1, rotationY: -1.04, scale: 1.0, disabled: true },
       kornhaus: { ...config.heroSpots.kornhaus, x: 109.6, z: -174.8, rotationY: -1.22, scale: 1.0, disabled: true },
       gotischesHaus: { ...config.heroSpots.gotischesHaus, x: 128.0, z: -238.0, rotationY: Math.PI / 2, scale: 1.0, disabled: false },
-      pulverturm: { ...config.heroSpots.pulverturm, x: 263.5, z: -23.1, rotationY: 0, scale: 1.0, disabled: false },
+      pulverturm: { ...config.heroSpots.pulverturm, x: 263.5, z: -23.1, rotationY: 0, scale: 1.0, disabled: true },
       // Zusätzliche v1.3-Platzhalter & alte Rand-Spots hier aus, da echte LoD2-Umgebung steht
       altesKloster: { ...config.heroSpots.altesKloster, disabled: true },
       gedaechtniskirche: { ...config.heroSpots.gedaechtniskirche, disabled: true },
@@ -435,6 +435,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 19.0,
       colD: 37.0,
       build: CUSTOM_BUILDING_OVERRIDES.hero_st_martin.build
+    },
+    {
+      id: 'hero_pulverturm',
+      name: 'Pulverturm',
+      x: 263.5,
+      z: -23.1,
+      rotYDeg: 0,
+      colW: 7.0,
+      colD: 7.0,
+      build: CUSTOM_BUILDING_OVERRIDES.hero_pulverturm.build
     }
   ];
 
