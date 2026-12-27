@@ -6537,6 +6537,284 @@ function buildBachstrasse6Lod2119({ config, edgeMaterial }) {
 }
 
 /**
+ * Individuelles Low-Poly-Modell für „lod2_234“ (Bachstraße 7 – König Keramik Fachwerkhaus):
+ * - Referenzen: Google Street View (Juni/Juli 2022 & Apr. 2022) + LoD2 (11.28 × 12.13 m, First 15.9 m)
+ * - Position X=101.9, Z=-112.3, rotYDeg=112.0°:
+ *   local +Z = ENE-Hauptgiebelfront (Bachstraße: 3 Segmentbögen, waldgrüne Läden, rotbraunes Fachwerk!)
+ *   local +X = NNW-Nordseite (3×2 olivgrüne Paarfenster im Fachwerk, 2 Dachgauben, roter Ziegelkamin)
+ *   local -X = SSE-Südseite (Lammgasse)
+ *   local -Z = WSW-Rückseite
+ */
+function buildBachstrasse7Lod2234({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_lod2_234_Bachstrasse_7';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plasterMat = matte('#F1ECE0');
+  const plinthMat = matte('#8A9683');
+  const archTrimMat = matte('#B79E97');
+  const timberMat = matte('#8A372B');
+  const woodPorchMat = matte('#8A5C38');
+  const frameWhiteMat = matte('#F1EFE8');
+  const glassMat = matte('#2C3640');
+  const shutterForestMat = matte('#256E4B');
+  const shutterOliveMat = matte('#7E8E5A');
+  const roofMat = matte('#5E3B33', { side: THREE.DoubleSide });
+  const brickChimneyMat = matte('#8F4D3F');
+  const ironMat = matte('#2E3236', { roughness: 0.55, metalness: 0.4 });
+
+  const W = 11.3;
+  const D = 12.1;
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const og1Top = 6.10;
+  const eaveY = 8.85;
+  const ridgeY = 15.9;
+  const roofH = ridgeY - eaveY;
+  const ov = 0.46;
+
+  // Hilfsfunktion: Fenster mit weißem Rahmen & optionalen Klappläden
+  function addWindow(x, y, z, rotY, w, h, { shutterMat = null, panes = 2 } = {}) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, h + 0.14, 0.10), frameWhiteMat);
+    frame.userData.noEdges = true;
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.10, h - 0.10, 0.12), glassMat);
+    glass.userData.noEdges = true;
+    wg.add(glass);
+    if (panes > 1) {
+      const mv = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, 0.14), frameWhiteMat);
+      mv.userData.noEdges = true;
+      wg.add(mv);
+      const mh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, 0.14), frameWhiteMat);
+      mh.position.y = h * 0.14;
+      mh.userData.noEdges = true;
+      wg.add(mh);
+    }
+    if (shutterMat) {
+      const shW = w * 0.46;
+      [-1, 1].forEach((side) => {
+        const sh = new THREE.Mesh(new THREE.BoxGeometry(shW, h, 0.08), shutterMat);
+        sh.position.set(side * (w / 2 + shW / 2 + 0.06), 0, 0.06);
+        sh.userData.noEdges = true;
+        wg.add(sh);
+      });
+    }
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.10, 0.20), plinthMat);
+    sill.position.set(0, -h / 2 - 0.08, 0.04);
+    sill.userData.noEdges = true;
+    wg.add(sill);
+    g.add(wg);
+  }
+
+  // Hilfsfunktion: Fachwerk-Balken (ohne Kantenlinien für sauberen Low-Poly-Look)
+  function addBeam(x, y, z, sx, sy, sz, rz = 0, rx = 0) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), timberMat);
+    m.position.set(x, y, z);
+    if (rz) m.rotation.z = rz;
+    if (rx) m.rotation.x = rx;
+    m.userData.noEdges = true;
+    g.add(m);
+  }
+
+  // 1. Fundament-Schürze, Sockel & EG + 1. OG (verputzt)
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.2, 1.6, D + 0.2), plinthMat);
+  skirt.position.y = -0.8;
+  g.add(skirt);
+
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, 0.48, D + 0.14), plinthMat);
+  plinth.position.y = 0.24;
+  plinth.userData.noEdges = true;
+  g.add(plinth);
+
+  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(W, og1Top, D), plasterMat);
+  lowerBody.position.y = og1Top / 2;
+  g.add(lowerBody);
+
+  // 2. Leicht vorkragendes 2. OG in rotbraunem Sichtfachwerk (y: 6.10 .. 8.85)
+  const uW = W + 0.30;
+  const uD = D + 0.30;
+  const uhW = uW / 2;
+  const uhD = uD / 2;
+  const upperH = eaveY - og1Top;
+  const upperBody = new THREE.Mesh(new THREE.BoxGeometry(uW, upperH, uD), plasterMat);
+  upperBody.position.y = og1Top + upperH / 2;
+  g.add(upperBody);
+
+  // Knaggen-Balkenköpfe entlang der Vorkragung an ENE-Front (+Z)
+  for (let i = -4; i <= 4; i++) {
+    addBeam(i * 1.25, og1Top - 0.12, halfD + 0.14, 0.18, 0.34, 0.32);
+  }
+  // Rotbraunes Fachwerk am 2. OG (+Z Ostfront)
+  addBeam(0, og1Top + 0.12, uhD + 0.04, uW + 0.08, 0.22, 0.14);
+  addBeam(0, eaveY - 0.12, uhD + 0.04, uW + 0.08, 0.22, 0.14);
+  addBeam(0, og1Top + 0.96, uhD + 0.03, uW + 0.06, 0.16, 0.10);
+  [-uhW + 0.12, -2.85, 0, 2.85, uhW - 0.12].forEach((bx) => {
+    addBeam(bx, og1Top + upperH / 2, uhD + 0.04, 0.20, upperH, 0.14);
+  });
+  // Schräge Fachwerk-Streben (K-Streben / Eckstreben)
+  addBeam(-4.95, og1Top + 0.55, uhD + 0.03, 0.16, 1.35, 0.10, -0.58);
+  addBeam(4.95, og1Top + 0.55, uhD + 0.03, 0.16, 1.35, 0.10, 0.58);
+  addBeam(-0.85, og1Top + 0.55, uhD + 0.03, 0.14, 1.25, 0.10, 0.58);
+  addBeam(0.85, og1Top + 0.55, uhD + 0.03, 0.14, 1.25, 0.10, -0.58);
+
+  // Fachwerk am 2. OG auf Nord- (+X) und Süd-Längsseite (-X)
+  [-1, 1].forEach((sideX) => {
+    const fx = sideX * (uhW + 0.04);
+    addBeam(fx, og1Top + 0.12, 0, 0.14, 0.22, uD + 0.08);
+    addBeam(fx, eaveY - 0.12, 0, 0.14, 0.22, uD + 0.08);
+    addBeam(fx, og1Top + 0.96, 0, 0.10, 0.16, uD + 0.06);
+    [-uhD + 0.12, -2.0, 2.0, uhD - 0.12].forEach((bz) => {
+      addBeam(fx, og1Top + upperH / 2, bz, 0.14, upperH, 0.20);
+    });
+    addBeam(fx, og1Top + 0.55, 5.2, 0.10, 1.35, 0.16, 0, 0.55);
+    addBeam(fx, og1Top + 0.55, -5.2, 0.10, 1.35, 0.16, 0, -0.55);
+  });
+
+  // 3. Steiles Satteldach (First entlang Z) + leicht vorkragendes Ost-Giebel-Fachwerk (+Z)
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-uhW, 0);
+  gableShape.lineTo(uhW, 0);
+  gableShape.lineTo(0, roofH);
+  gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: uD, bevelEnabled: false });
+  const gableMesh = new THREE.Mesh(gableGeo, plasterMat);
+  gableMesh.position.set(0, eaveY, -uhD);
+  g.add(gableMesh);
+
+  // Knaggen unter der Ost-Giebel-Vorkragung (+Z)
+  for (let i = -4; i <= 4; i++) {
+    addBeam(i * 1.25, eaveY - 0.08, uhD + 0.14, 0.18, 0.34, 0.34);
+  }
+  // Plastisches rotbraunes Fachwerk im Ost-Giebeldreieck (+Z)
+  const gF = uhD + 0.04;
+  addBeam(0, eaveY + 0.14, gF, uW, 0.22, 0.14);
+  addBeam(0, eaveY + 2.35, gF, uW * 0.68, 0.20, 0.14);
+  addBeam(0, eaveY + 4.45, gF, uW * 0.38, 0.18, 0.14);
+  [-1.95, 0, 1.95].forEach((gx) => {
+    const colH = gx === 0 ? roofH - 0.2 : roofH * (1 - Math.abs(gx) / uhW);
+    addBeam(gx, eaveY + colH / 2, gF, 0.18, colH, 0.14);
+  });
+  addBeam(-3.2, eaveY + 1.2, gF, 0.16, 2.5, 0.10, -0.56);
+  addBeam(3.2, eaveY + 1.2, gF, 0.16, 2.5, 0.10, 0.56);
+  addBeam(-1.1, eaveY + 3.4, gF, 0.14, 2.1, 0.10, -0.56);
+  addBeam(1.1, eaveY + 3.4, gF, 0.14, 2.1, 0.10, 0.56);
+
+  // Dachflächen (dunkles gealtertes Rotbraun)
+  const slopeRun = uhW + ov;
+  const slopeRise = roofH * ((uhW + ov) / uhW);
+  const slopeLen = Math.hypot(slopeRun, slopeRise);
+  const slopeAng = Math.atan2(roofH, uhW);
+  const roofMidY = (eaveY + ridgeY) / 2 - (ov / uhW) * roofH * 0.45 + 0.12;
+  [-1, 1].forEach((sideX) => {
+    const slope = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.26, uD + ov * 1.4), roofMat);
+    slope.position.set(sideX * (uhW + ov) * 0.5, roofMidY, 0);
+    slope.rotation.z = -sideX * slopeAng;
+    g.add(slope);
+  });
+
+  // 2 kleine Dachgauben & 1 hoher schmaler Ziegelkamin auf der Nord-Dachfläche (+X)
+  [-2.85, 2.45].forEach((dz) => {
+    const dBody = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.25, 1.38), roofMat);
+    dBody.position.set(2.95, 11.45, dz);
+    g.add(dBody);
+    const dWin = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.85, 0.92), glassMat);
+    dWin.position.set(3.68, 11.42, dz);
+    dWin.userData.noEdges = true;
+    g.add(dWin);
+  });
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.76, 3.1, 0.82), brickChimneyMat);
+  chimney.position.set(2.1, 14.35, -0.35);
+  g.add(chimney);
+
+  // 4. ENE-HAUPTFASSADE (+Z, Bachstraße): 3 Segmentbögen im EG + waldgrüne/olivgrüne Fensterläden
+  // Links & rechts Schaufenster mit zart taupe-rosa Fasche
+  [-3.45, 3.45].forEach((sx) => {
+    const sur = new THREE.Mesh(new THREE.BoxGeometry(3.05, 2.25, 0.10), archTrimMat);
+    sur.position.set(sx, 1.55, halfD + 0.04);
+    sur.userData.noEdges = true;
+    g.add(sur);
+    const gl = new THREE.Mesh(new THREE.BoxGeometry(2.68, 1.92, 0.12), glassMat);
+    gl.position.set(sx, 1.52, halfD + 0.06);
+    gl.userData.noEdges = true;
+    g.add(gl);
+  });
+  // Mittige holzverkleidete Eingangsnische
+  const porchSur = new THREE.Mesh(new THREE.BoxGeometry(2.25, 2.68, 0.12), archTrimMat);
+  porchSur.position.set(0, 1.34, halfD + 0.04);
+  porchSur.userData.noEdges = true;
+  g.add(porchSur);
+  const porchWood = new THREE.Mesh(new THREE.BoxGeometry(1.92, 2.52, 0.14), woodPorchMat);
+  porchWood.position.set(0, 1.26, halfD + 0.05);
+  porchWood.userData.noEdges = true;
+  g.add(porchWood);
+  const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.92, 0.16), glassMat);
+  doorGlass.position.set(0, 1.58, halfD + 0.06);
+  doorGlass.userData.noEdges = true;
+  g.add(doorGlass);
+
+  // 1. OG: 3 Fenster mit waldgrünen Klappläden + schmiedeeiserner Ausleger
+  addWindow(-3.45, 4.48, halfD + 0.03, 0, 1.48, 1.38, { shutterMat: shutterForestMat });
+  addWindow(0.0, 4.48, halfD + 0.03, 0, 1.18, 1.32, { shutterMat: shutterForestMat });
+  addWindow(3.45, 4.48, halfD + 0.03, 0, 1.28, 1.32, { shutterMat: shutterForestMat });
+  const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 1.25), ironMat);
+  bracket.position.set(1.75, 5.15, halfD + 0.62);
+  bracket.userData.noEdges = true;
+  g.add(bracket);
+
+  // 2. OG (Fachwerk): 2×2 Paarfenster mit salbei-/olivgrünen Läden
+  [-3.85, -1.65, 1.65, 3.85].forEach((wx) => {
+    addWindow(wx, 7.65, uhD + 0.04, 0, 1.05, 1.22, { shutterMat: shutterOliveMat, panes: 1 });
+  });
+  // Giebel 1. DG: 2 kleine Fenster ohne Läden
+  addWindow(-1.15, 10.65, uhD + 0.04, 0, 0.88, 1.02, { panes: 1 });
+  addWindow(1.15, 10.65, uhD + 0.04, 0, 0.88, 1.02, { panes: 1 });
+
+  // 5. NNW-NORDSEITE (+X): 1 waldgrünes Fenster im 1. OG, 3×2 olivgrüne Paarfenster im 2. OG Fachwerk
+  addWindow(halfW + 0.03, 4.48, 3.25, Math.PI / 2, 1.28, 1.32, { shutterMat: shutterForestMat });
+  [-4.2, -2.5, -0.3, 1.4, 3.4, 4.9].forEach((wz) => {
+    addWindow(uhW + 0.04, 7.65, wz, Math.PI / 2, 0.92, 1.18, { shutterMat: shutterOliveMat, panes: 1 });
+  });
+
+  // 6. SSE-SÜDSEITE (-X, Lammgasse) & WSW-RÜCKSEITE (-Z)
+  [-3.2, 0.5, 3.8].forEach((wz) => {
+    addWindow(-halfW - 0.03, 4.48, wz, -Math.PI / 2, 1.22, 1.32);
+    addWindow(-uhW - 0.04, 7.65, wz, -Math.PI / 2, 1.15, 1.22);
+  });
+  [-2.6, 2.6].forEach((rx) => {
+    addWindow(rx, 4.48, -halfD - 0.03, Math.PI, 1.28, 1.32);
+    addWindow(rx, 7.65, -uhD - 0.04, Math.PI, 1.18, 1.22);
+  });
+
+  // Rotbraunes Fallrohr an der SO-Ecke
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, eaveY, 6), timberMat);
+  pipe.position.set(-halfW - 0.06, eaveY / 2, halfD + 0.06);
+  pipe.userData.noEdges = true;
+  g.add(pipe);
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -6684,5 +6962,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 11,
     build: buildBachstrasse6Lod2119
+  },
+  lod2_234: {
+    name: 'Bachstraße 7 (König Keramik)',
+    x: 101.9,
+    z: -112.3,
+    rotYDeg: 112.0,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 10,
+    build: buildBachstrasse7Lod2234
   }
 };

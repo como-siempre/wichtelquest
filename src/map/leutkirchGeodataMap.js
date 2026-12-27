@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GEODATA_TERRAIN } from './geodataTerrain.js?v=169';
 import { buildRoadNetwork } from './roadNetwork.js?v=189';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
-import { buildLod2Buildings } from './lod2Loader.js?v=193';
+import { buildLod2Buildings } from './lod2Loader.js?v=194';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=193';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=194';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -405,6 +405,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 16.0,
       colD: 13.8,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_119.build
+    },
+    {
+      id: 'lod2_234',
+      name: 'Bachstraße 7 (König Keramik)',
+      x: 101.9,
+      z: -112.3,
+      rotYDeg: 112.0,
+      colW: 11.6,
+      colD: 12.4,
+      build: CUSTOM_BUILDING_OVERRIDES.lod2_234.build
     }
   ];
 
