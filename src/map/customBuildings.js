@@ -7258,6 +7258,705 @@ function buildDreifaltigkeitskircheHero({ config, edgeMaterial }) {
 }
 
 /**
+ * Turmuhr-Zifferblatt für den oktogonalen Glockenturm von St. Martin:
+ * Dunkelgrün-anthrazitfarbenes Quadrat mit Goldrahmen, Rundzifferblatt & Goldzeigern.
+ */
+function createStMartinClockTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#22302B';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#C8A24A';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(5, 5, 118, 118);
+
+  ctx.beginPath();
+  ctx.arc(64, 64, 46, 0, Math.PI * 2);
+  ctx.fillStyle = '#1B2521';
+  ctx.fill();
+  ctx.strokeStyle = '#C8A24A';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // 12 goldene Stundenpunkte/-striche
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+    const isMain = i % 3 === 0;
+    const r0 = isMain ? 33 : 37;
+    const r1 = 42;
+    ctx.strokeStyle = '#DFBC63';
+    ctx.lineWidth = isMain ? 4 : 2;
+    ctx.beginPath();
+    ctx.moveTo(64 + Math.cos(a) * r0, 64 + Math.sin(a) * r0);
+    ctx.lineTo(64 + Math.cos(a) * r1, 64 + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+
+  // Goldene Zeiger (~10:10)
+  ctx.strokeStyle = '#E6C66F';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(64, 64);
+  ctx.lineTo(44, 48);
+  ctx.stroke();
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(64, 64);
+  ctx.lineTo(90, 44);
+  ctx.stroke();
+
+  ctx.fillStyle = '#E6C66F';
+  ctx.beginPath();
+  ctx.arc(64, 64, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „hero_st_martin“ (Kath. Pfarrkirche St. Martin):
+ * - Referenzen: Street View & Place Gallery (step_26, step_28, step_32, step_39, step_86, step_90)
+ * - Ausrichtung für rotYDeg = 288°:
+ *     local +Z -> WSW (West-Giebelfront mit klassizistischem Säulen-Portikus, Rosette & St.-Martin-Statue)
+ *     local -Z -> ENE (schmalerer, niedrigerer Ostchor mit polygonaler 5/8-Apsis & Maßwerkfenstern)
+ *     local -X -> NNW (hoher quadratisch-oktogonaler Zwiebelturm + 1,5-geschossige Sakristei)
+ *     local +X -> SSE (Südwand des Hallenschiffs mit kleinem kupfergrünem Seitenportal)
+ * - Weiß verputzte glatte Hallenkirche OHNE Außen-Strebepfeiler!
+ */
+function buildStMartinHero({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_hero_st_martin_Pfarrkirche';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const whiteMat = matte('#F4F2EC');
+  const plinthMat = matte('#E4E0D6');
+  const stoneTrimMat = matte('#CFC9BC');
+  const roofMat = matte('#A84E35');
+  const ridgeMat = matte('#6E3526');
+  const copperMat = matte('#3F5D52');
+  const glassMat = matte('#364452');
+  const traceryMat = matte('#B8B2A5');
+  const louverMat = matte('#24292E');
+  const woodMat = matte('#4D3526');
+  const metalDarkMat = matte('#2B3036');
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: '#D9B24C',
+    roughness: 0.48,
+    metalness: 0.25
+  });
+  const clockMat = new THREE.MeshStandardMaterial({
+    map: createStMartinClockTexture(),
+    roughness: 0.55,
+    metalness: 0.1
+  });
+
+  // Hilfsfunktion: schlankes gotisches Spitzbogen-Lanzettfenster (optional mit Maßwerk-Mittelpfosten)
+  function addPointedLancet(x, baseY, z, rotY, w, bodyH, options = {}) {
+    const {
+      withTracery = false,
+      withSill = true,
+      archH = w * 0.92,
+      mat = glassMat,
+      frameInset = 0.08
+    } = options;
+    const wg = new THREE.Group();
+    wg.position.set(x, baseY, z);
+    wg.rotation.y = rotY;
+
+    const frameGeo = new THREE.BoxGeometry(w + frameInset * 2, bodyH + 0.08, 0.14);
+    const frame = new THREE.Mesh(frameGeo, stoneTrimMat);
+    frame.position.set(0, bodyH / 2, 0.03);
+    frame.userData.noEdges = true;
+    wg.add(frame);
+
+    const glassShape = new THREE.Shape();
+    glassShape.moveTo(-w / 2, 0);
+    glassShape.lineTo(w / 2, 0);
+    glassShape.lineTo(w / 2, bodyH);
+    glassShape.quadraticCurveTo(w * 0.34, bodyH + archH * 0.62, 0, bodyH + archH);
+    glassShape.quadraticCurveTo(-w * 0.34, bodyH + archH * 0.62, -w / 2, bodyH);
+    glassShape.closePath();
+
+    const glassGeo = new THREE.ExtrudeGeometry(glassShape, { depth: 0.06, bevelEnabled: false });
+    const glass = new THREE.Mesh(glassGeo, mat);
+    glass.position.z = 0.075;
+    glass.userData.noEdges = true;
+    wg.add(glass);
+
+    if (withTracery) {
+      [-w * 0.18, w * 0.18].forEach((mx) => {
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.08, bodyH + archH * 0.45, 0.05), traceryMat);
+        mullion.position.set(mx, (bodyH + archH * 0.45) / 2, 0.13);
+        mullion.userData.noEdges = true;
+        wg.add(mullion);
+      });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(w * 0.19, 0.038, 6, 12), traceryMat);
+      ring.position.set(0, bodyH + archH * 0.34, 0.135);
+      ring.userData.noEdges = true;
+      wg.add(ring);
+    }
+
+    if (withSill) {
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.32, 0.14, 0.42), copperMat);
+      sill.position.set(0, -0.02, 0.16);
+      sill.rotation.x = 0.32;
+      sill.userData.noEdges = true;
+      wg.add(sill);
+    }
+
+    g.add(wg);
+  }
+
+  // Hilfsfunktion: niedriges Spitzbogen-Holzportal
+  function addPointedDoor(x, baseY, z, rotY, w, bodyH, archH = w * 0.52) {
+    const dg = new THREE.Group();
+    dg.position.set(x, baseY, z);
+    dg.rotation.y = rotY;
+
+    const frameShape = new THREE.Shape();
+    const fw = w + 0.28;
+    frameShape.moveTo(-fw / 2, 0);
+    frameShape.lineTo(fw / 2, 0);
+    frameShape.lineTo(fw / 2, bodyH);
+    frameShape.quadraticCurveTo(fw * 0.3, bodyH + archH * 0.72, 0, bodyH + archH + 0.16);
+    frameShape.quadraticCurveTo(-fw * 0.3, bodyH + archH * 0.72, -fw / 2, bodyH);
+    frameShape.closePath();
+    const frameGeo = new THREE.ExtrudeGeometry(frameShape, { depth: 0.14, bevelEnabled: false });
+    const frame = new THREE.Mesh(frameGeo, stoneTrimMat);
+    frame.position.z = 0.0;
+    frame.userData.noEdges = true;
+    dg.add(frame);
+
+    const doorShape = new THREE.Shape();
+    doorShape.moveTo(-w / 2, 0);
+    doorShape.lineTo(w / 2, 0);
+    doorShape.lineTo(w / 2, bodyH - 0.04);
+    doorShape.quadraticCurveTo(w * 0.3, bodyH + archH * 0.62, 0, bodyH + archH);
+    doorShape.quadraticCurveTo(-w * 0.3, bodyH + archH * 0.62, -w / 2, bodyH - 0.04);
+    doorShape.closePath();
+    const doorGeo = new THREE.ExtrudeGeometry(doorShape, { depth: 0.08, bevelEnabled: false });
+    const door = new THREE.Mesh(doorGeo, woodMat);
+    door.position.z = 0.1;
+    door.userData.noEdges = true;
+    dg.add(door);
+
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.05, bodyH + archH * 0.6, 0.03), metalDarkMat);
+    seam.position.set(0, (bodyH + archH * 0.6) / 2, 0.185);
+    seam.userData.noEdges = true;
+    dg.add(seam);
+
+    g.add(dg);
+  }
+
+  // Hilfsfunktion: rundes Okulus-Fenster
+  function addOculus(x, y, z, rotY, r, withSpokes = false) {
+    const og = new THREE.Group();
+    og.position.set(x, y, z);
+    og.rotation.y = rotY;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(r, Math.max(0.08, r * 0.12), 8, 18), stoneTrimMat);
+    rim.position.z = 0.07;
+    rim.userData.noEdges = true;
+    og.add(rim);
+    const pane = new THREE.Mesh(new THREE.CircleGeometry(r * 0.94, 18), glassMat);
+    pane.position.z = 0.06;
+    pane.userData.noEdges = true;
+    og.add(pane);
+    if (withSpokes) {
+      const innerRing = new THREE.Mesh(new THREE.TorusGeometry(r * 0.38, 0.055, 6, 12), traceryMat);
+      innerRing.position.z = 0.095;
+      innerRing.userData.noEdges = true;
+      og.add(innerRing);
+      for (let i = 0; i < 8; i++) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.07, r * 1.82, 0.04), traceryMat);
+        spoke.rotation.z = (i / 8) * Math.PI;
+        spoke.position.z = 0.09;
+        spoke.userData.noEdges = true;
+        og.add(spoke);
+      }
+    }
+    g.add(og);
+  }
+
+  // -------------------------------------------------------------------------
+  // 1. FUNDAMENT-SCHÜRZE (y = -1.8 .. 0) gegen Hangspalten
+  // -------------------------------------------------------------------------
+  const naveSkirt = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.8, 25.2), plinthMat);
+  naveSkirt.position.set(0, -0.9, 0);
+  g.add(naveSkirt);
+  const choirSkirt = new THREE.Mesh(new THREE.BoxGeometry(10.8, 1.8, 10.2), plinthMat);
+  choirSkirt.position.set(0, -0.9, -17.3);
+  g.add(choirSkirt);
+  const towerSkirt = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.8, 6.2), plinthMat);
+  towerSkirt.position.set(-8.6, -0.9, -11.8);
+  g.add(towerSkirt);
+  const sacristySkirt = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.8, 7.4), plinthMat);
+  sacristySkirt.position.set(-8.2, -0.9, -17.8);
+  g.add(sacristySkirt);
+  const porticoSkirt = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.8, 5.2), stoneTrimMat);
+  porticoSkirt.position.set(0, -0.9, 14.9);
+  g.add(porticoSkirt);
+
+  // -------------------------------------------------------------------------
+  // 2. HALLEN-KIRCHENSCHIFF (zentriert auf 0,0 — OHNE Außen-Strebepfeiler!)
+  // -------------------------------------------------------------------------
+  const naveW = 16.0;
+  const naveH = 11.4;
+  const naveL = 25.0;
+  const roofH = 8.6;
+  const halfNaveW = naveW / 2;
+  const halfNaveL = naveL / 2;
+
+  const naveBody = new THREE.Mesh(new THREE.BoxGeometry(naveW, naveH, naveL), whiteMat);
+  naveBody.position.set(0, naveH / 2, 0);
+  g.add(naveBody);
+
+  const navePlinth = new THREE.Mesh(new THREE.BoxGeometry(naveW + 0.36, 1.1, naveL + 0.36), plinthMat);
+  navePlinth.position.set(0, 0.55, 0);
+  g.add(navePlinth);
+
+  // Giebel-Prisma (weiße Giebeldreiecke an +Z und -Z)
+  const naveGableShape = new THREE.Shape();
+  naveGableShape.moveTo(-halfNaveW, 0);
+  naveGableShape.lineTo(0, roofH - 0.08);
+  naveGableShape.lineTo(halfNaveW, 0);
+  naveGableShape.closePath();
+  const naveGableGeo = new THREE.ExtrudeGeometry(naveGableShape, { depth: naveL, bevelEnabled: false });
+  naveGableGeo.translate(0, 0, -halfNaveL);
+  naveGableGeo.computeVertexNormals();
+  const naveGables = new THREE.Mesh(naveGableGeo, whiteMat);
+  naveGables.position.y = naveH;
+  g.add(naveGables);
+
+  // Steiles Terrakotta-Satteldach mit Überstand
+  const eavesOverhang = 0.55;
+  const rHalfW = halfNaveW + eavesOverhang;
+  const rLen = naveL + eavesOverhang * 1.6;
+  const slopeLen = Math.hypot(rHalfW, roofH);
+  const slopeAng = Math.atan2(roofH, rHalfW);
+  [-1, 1].forEach((side) => {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.2, 0.32, rLen), roofMat);
+    slab.position.set(side * (rHalfW / 2), naveH + roofH / 2 - 0.1, 0);
+    slab.rotation.z = -side * slopeAng;
+    g.add(slab);
+  });
+  const naveRidge = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.26, rLen + 0.08), ridgeMat);
+  naveRidge.position.set(0, naveH + roofH - 0.04, 0);
+  naveRidge.userData.noEdges = true;
+  g.add(naveRidge);
+
+  // -------------------------------------------------------------------------
+  // 3. OSTCHOR & POLYGONALE 5/8-APSIS (-Z, z = -12.5 .. -22.5)
+  // -------------------------------------------------------------------------
+  const choirW = 10.6;
+  const choirH = 10.2;
+  const choirBayL = 5.1;
+  const choirRoofH = 6.4;
+  const apseCenterZ = -halfNaveL - choirBayL; // -17.6
+  const apseRadius = 5.3;
+  const apseApothem = apseRadius * Math.cos(Math.PI / 8); // ~4.896
+
+  const choirBody = new THREE.Mesh(new THREE.BoxGeometry(choirW, choirH, choirBayL), whiteMat);
+  choirBody.position.set(0, choirH / 2, -halfNaveL - choirBayL / 2);
+  g.add(choirBody);
+
+  const choirPlinth = new THREE.Mesh(new THREE.BoxGeometry(choirW + 0.34, 1.05, choirBayL + 0.2), plinthMat);
+  choirPlinth.position.set(0, 0.525, -halfNaveL - choirBayL / 2);
+  g.add(choirPlinth);
+
+  const apseBody = new THREE.Mesh(new THREE.CylinderGeometry(apseRadius, apseRadius, choirH, 8), whiteMat);
+  apseBody.rotation.y = Math.PI / 8;
+  apseBody.position.set(0, choirH / 2, apseCenterZ);
+  g.add(apseBody);
+
+  const apsePlinth = new THREE.Mesh(new THREE.CylinderGeometry(apseRadius + 0.17, apseRadius + 0.17, 1.05, 8), plinthMat);
+  apsePlinth.rotation.y = Math.PI / 8;
+  apsePlinth.position.set(0, 0.525, apseCenterZ);
+  g.add(apsePlinth);
+
+  // Chor-Satteldach + polygonales Walmdach über der Apsis
+  const cOverhang = 0.45;
+  const crHalfW = choirW / 2 + cOverhang;
+  const cSlopeLen = Math.hypot(crHalfW, choirRoofH);
+  const cSlopeAng = Math.atan2(choirRoofH, crHalfW);
+  [-1, 1].forEach((side) => {
+    const cSlab = new THREE.Mesh(new THREE.BoxGeometry(cSlopeLen + 0.16, 0.28, choirBayL + 0.6), roofMat);
+    cSlab.position.set(side * (crHalfW / 2), choirH + choirRoofH / 2 - 0.08, -halfNaveL - choirBayL / 2 + 0.2);
+    cSlab.rotation.z = -side * cSlopeAng;
+    g.add(cSlab);
+  });
+  const choirRidge = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.22, choirBayL + 0.5), ridgeMat);
+  choirRidge.position.set(0, choirH + choirRoofH - 0.04, -halfNaveL - choirBayL / 2 + 0.2);
+  choirRidge.userData.noEdges = true;
+  g.add(choirRidge);
+
+  const apseRoof = new THREE.Mesh(new THREE.ConeGeometry(5.85, choirRoofH + 0.1, 8), roofMat);
+  apseRoof.rotation.y = Math.PI / 8;
+  apseRoof.position.set(0, choirH + (choirRoofH + 0.1) / 2 - 0.06, apseCenterZ);
+  g.add(apseRoof);
+
+  // Maßwerkfenster am Chor (Südwand + 3 Ost/SO/NO-Apsisfacetten)
+  addPointedLancet(choirW / 2 + 0.01, 2.7, -halfNaveL - 2.55, Math.PI / 2, 1.38, 5.2, { withTracery: true });
+  [Math.PI * 0.75, Math.PI, Math.PI * 1.25].forEach((theta) => {
+    const fx = Math.sin(theta) * apseApothem;
+    const fz = apseCenterZ + Math.cos(theta) * apseApothem;
+    addPointedLancet(fx, 2.7, fz, theta, 1.38, 5.2, { withTracery: true });
+  });
+
+  // -------------------------------------------------------------------------
+  // 4. WEST-GIEBELFRONT (+Z = +12.5, Blickrichtung Marktstraße/Marienplatz)
+  // -------------------------------------------------------------------------
+  // Klassizistischer Eingangs-Portikus (z = +12.5 .. +15.8)
+  const portW = 6.2;
+  const portD = 3.2;
+  const portFloorY = 1.35;
+  const portBase = new THREE.Mesh(new THREE.BoxGeometry(portW, portFloorY, portD), stoneTrimMat);
+  portBase.position.set(0, portFloorY / 2, halfNaveL + portD / 2);
+  g.add(portBase);
+
+  // 7 Steinstufen nach vorne (+Z = +15.8 .. +17.55)
+  for (let i = 0; i < 7; i++) {
+    const stepH = portFloorY / 7;
+    const sh = (i + 1) * stepH;
+    const sz = halfNaveL + portD + (6 - i) * 0.25 + 0.125;
+    const step = new THREE.Mesh(new THREE.BoxGeometry(portW - 0.15, sh, 0.28), stoneTrimMat);
+    step.position.set(0, sh / 2, sz);
+    step.userData.noEdges = true;
+    g.add(step);
+  }
+  // Dunkle Metall-Handläufe an den Treppenseiten
+  [-2.15, 2.15].forEach((hx) => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 2.15), metalDarkMat);
+    rail.position.set(hx, portFloorY * 0.5 + 0.82, halfNaveL + portD + 0.86);
+    rail.rotation.x = Math.atan2(portFloorY, 1.75);
+    rail.userData.noEdges = true;
+    g.add(rail);
+    const postLow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, 0.06), metalDarkMat);
+    postLow.position.set(hx, 0.55, halfNaveL + portD + 1.65);
+    postLow.userData.noEdges = true;
+    g.add(postLow);
+  });
+
+  // 4 schlanke Frontsäulen + 2 Wandpilaster
+  [-2.6, -1.0, 1.0, 2.6].forEach((cx) => {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.5, 10), stoneTrimMat);
+    col.position.set(cx, portFloorY + 1.75, halfNaveL + 2.85);
+    col.userData.noEdges = true;
+    g.add(col);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, 0.56), stoneTrimMat);
+    cap.position.set(cx, portFloorY + 3.45, halfNaveL + 2.85);
+    cap.userData.noEdges = true;
+    g.add(cap);
+  });
+  [-2.6, 2.6].forEach((px) => {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.38, 3.5, 0.3), stoneTrimMat);
+    pil.position.set(px, portFloorY + 1.75, halfNaveL + 0.15);
+    pil.userData.noEdges = true;
+    g.add(pil);
+  });
+
+  // Architrav, weißer Dreiecksgiebel mit Okulus & kupfergrünes Stehfalzdach
+  const portArch = new THREE.Mesh(new THREE.BoxGeometry(portW + 0.24, 0.42, portD + 0.2), stoneTrimMat);
+  portArch.position.set(0, portFloorY + 3.7, halfNaveL + portD / 2);
+  g.add(portArch);
+
+  const portPedShape = new THREE.Shape();
+  portPedShape.moveTo(-portW / 2 - 0.1, 0);
+  portPedShape.lineTo(0, 1.85);
+  portPedShape.lineTo(portW / 2 + 0.1, 0);
+  portPedShape.closePath();
+  const portPedGeo = new THREE.ExtrudeGeometry(portPedShape, { depth: portD + 0.05, bevelEnabled: false });
+  const portPed = new THREE.Mesh(portPedGeo, whiteMat);
+  portPed.position.set(0, portFloorY + 3.88, halfNaveL);
+  g.add(portPed);
+
+  const portRoofHalfW = portW / 2 + 0.32;
+  const portSlopeLen = Math.hypot(portRoofHalfW, 1.98);
+  const portSlopeAng = Math.atan2(1.98, portRoofHalfW);
+  [-1, 1].forEach((side) => {
+    const pRoof = new THREE.Mesh(new THREE.BoxGeometry(portSlopeLen + 0.14, 0.18, portD + 0.42), copperMat);
+    pRoof.position.set(side * (portRoofHalfW / 2), portFloorY + 3.88 + 0.96, halfNaveL + portD / 2 + 0.12);
+    pRoof.rotation.z = -side * portSlopeAng;
+    g.add(pRoof);
+  });
+  addOculus(0, portFloorY + 4.58, halfNaveL + portD + 0.04, 0, 0.52, false);
+
+  // Hauptportal (Spitzbogen-Doppeltür) unter dem Portikus
+  addPointedDoor(0, portFloorY, halfNaveL + 0.01, 0, 2.2, 2.55, 1.05);
+
+  // Hohes mittleres West-Lanzettfenster + 2 seitliche kürzere Lanzetten + große Rosette
+  addPointedLancet(0, 7.1, halfNaveL + 0.01, 0, 1.24, 4.1, { withSill: true, archH: 1.08 });
+  [-4.7, 4.7].forEach((fx) => {
+    addPointedLancet(fx, 4.6, halfNaveL + 0.01, 0, 1.08, 3.45, { withSill: true, archH: 0.95 });
+  });
+  addOculus(0, 14.3, halfNaveL + 0.02, 0, 1.45, true);
+
+  // Heiligenfigur (St. Martin) auf Konsole & 2 kleine Giebel-Fialen an der West-Giebelspitze
+  const corbel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.48, 0.65), stoneTrimMat);
+  corbel.position.set(0, 17.55, halfNaveL + 0.25);
+  corbel.userData.noEdges = true;
+  g.add(corbel);
+  const statueBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 1.48, 8), stoneTrimMat);
+  statueBody.position.set(0, 18.55, halfNaveL + 0.26);
+  statueBody.userData.noEdges = true;
+  g.add(statueBody);
+  const statueHead = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), stoneTrimMat);
+  statueHead.position.set(0, 19.48, halfNaveL + 0.26);
+  statueHead.userData.noEdges = true;
+  g.add(statueHead);
+  [-0.55, 0.55].forEach((fx) => {
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.95, 4), stoneTrimMat);
+    fin.position.set(fx, 19.75, halfNaveL + 0.14);
+    fin.userData.noEdges = true;
+    g.add(fin);
+  });
+
+  // -------------------------------------------------------------------------
+  // 5. LANGHAUS-SEITENWÄNDE (+X Süd, -X Nord): Je 5 schlanke Spitzbogenfenster
+  // -------------------------------------------------------------------------
+  const bayZs = [-9.2, -4.6, 0.0, 4.6, 9.2];
+  bayZs.forEach((lz) => {
+    // Südwand (+X)
+    addPointedLancet(halfNaveW + 0.01, 4.2, lz, Math.PI / 2, 1.15, 4.35, { withSill: true, archH: 1.05 });
+    // Nordwand (-X) — beim östlichsten Joch (-9.2) liegt der Turm davor
+    if (lz > -8.5) {
+      addPointedLancet(-halfNaveW - 0.01, 4.2, lz, -Math.PI / 2, 1.15, 4.35, { withSill: true, archH: 1.05 });
+    }
+  });
+
+  // Nord-Seitentür (zwischen Turm und erstem Nord-Joch, vgl. step_32.png)
+  addPointedDoor(-halfNaveW - 0.01, 0.0, -6.9, -Math.PI / 2, 1.25, 1.85, 0.68);
+  // Süd-Seitentür nahe Ostende
+  addPointedDoor(halfNaveW + 0.01, 0.0, -6.9, Math.PI / 2, 1.25, 1.85, 0.68);
+
+  // Kleiner kupfergrüner Süd-Vorbau (step_94.png) an +X, z = +2.3
+  const southPorchW = 2.6;
+  const southPorchD = 1.3;
+  const southPorchH = 3.1;
+  const southPorch = new THREE.Mesh(new THREE.BoxGeometry(southPorchD, southPorchH, southPorchW), whiteMat);
+  southPorch.position.set(halfNaveW + southPorchD / 2, southPorchH / 2, 2.3);
+  g.add(southPorch);
+  const spRoofShape = new THREE.Shape();
+  spRoofShape.moveTo(-southPorchW / 2 - 0.2, 0);
+  spRoofShape.lineTo(0, 1.35);
+  spRoofShape.lineTo(southPorchW / 2 + 0.2, 0);
+  spRoofShape.closePath();
+  const spRoofGeo = new THREE.ExtrudeGeometry(spRoofShape, { depth: southPorchD + 0.25, bevelEnabled: false });
+  spRoofGeo.rotateY(Math.PI / 2);
+  const spRoof = new THREE.Mesh(spRoofGeo, copperMat);
+  spRoof.position.set(halfNaveW - 0.05, southPorchH - 0.04, 2.3);
+  g.add(spRoof);
+  addPointedDoor(halfNaveW + southPorchD + 0.01, 0.0, 2.3, Math.PI / 2, 1.18, 1.85, 0.58);
+
+  // -------------------------------------------------------------------------
+  // 6. KIRCHTURM (NNW-Seite an Chor/Schiff-Übergang: x = -8.6, z = -11.8)
+  // -------------------------------------------------------------------------
+  const tx = -8.6;
+  const tz = -11.8;
+  const tSize = 6.0;
+  const tShaftH = 26.2;
+
+  const towerShaft = new THREE.Mesh(new THREE.BoxGeometry(tSize, tShaftH, tSize), whiteMat);
+  towerShaft.position.set(tx, tShaftH / 2, tz);
+  g.add(towerShaft);
+
+  const towerPlinth = new THREE.Mesh(new THREE.BoxGeometry(tSize + 0.34, 1.1, tSize + 0.34), plinthMat);
+  towerPlinth.position.set(tx, 0.55, tz);
+  g.add(towerPlinth);
+
+  // Kleine vertikale Lichtschlitze am Turmschaft
+  [14.0, 18.5].forEach((sy) => {
+    const slitN = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.1, 0.14), louverMat);
+    slitN.position.set(tx, sy, tz + tSize / 2 + 0.03);
+    slitN.userData.noEdges = true;
+    g.add(slitN);
+    const slitW = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.1, 0.28), louverMat);
+    slitW.position.set(tx - tSize / 2 - 0.03, sy, tz);
+    slitW.userData.noEdges = true;
+    g.add(slitW);
+  });
+
+  // Große dunkle Schallarkaden-Rundbogenfenster im oberen Quadratschaft (alle 4 Seiten)
+  const bellFaces = [
+    { dx: 0, dz: tSize / 2 + 0.01, ry: 0 },
+    { dx: 0, dz: -tSize / 2 - 0.01, ry: Math.PI },
+    { dx: -tSize / 2 - 0.01, dz: 0, ry: -Math.PI / 2 },
+    { dx: tSize / 2 + 0.01, dz: 0, ry: Math.PI / 2 }
+  ];
+  bellFaces.forEach((f) => {
+    addPointedLancet(tx + f.dx, 21.4, tz + f.dz, f.ry, 1.5, 2.0, {
+      withSill: true,
+      archH: 0.72,
+      mat: louverMat,
+      frameInset: 0.07
+    });
+  });
+
+  // Auskragendes Quadratgesims bei y = 26.2 m
+  const tCornice = new THREE.Mesh(new THREE.BoxGeometry(6.55, 0.48, 6.55), stoneTrimMat);
+  tCornice.position.set(tx, tShaftH, tz);
+  g.add(tCornice);
+
+  // Oktogonales weißes Glockengeschoss / Uhrgeschoss (y = 26.4 .. 30.8 m)
+  const octH = 4.4;
+  const octDrum = new THREE.Mesh(new THREE.CylinderGeometry(2.75, 2.85, octH, 8), whiteMat);
+  octDrum.rotation.y = Math.PI / 8;
+  octDrum.position.set(tx, tShaftH + 0.2 + octH / 2, tz);
+  g.add(octDrum);
+
+  const octTopCornice = new THREE.Mesh(new THREE.CylinderGeometry(3.05, 2.9, 0.36, 8), stoneTrimMat);
+  octTopCornice.rotation.y = Math.PI / 8;
+  octTopCornice.position.set(tx, tShaftH + 0.2 + octH + 0.08, tz);
+  g.add(octTopCornice);
+
+  // 4 quadratische Turmuhren auf den Hauptseiten (±X, ±Z) + kleine Öffnungen auf den Diagonalen
+  const octApothem = 2.8 * Math.cos(Math.PI / 8); // ~2.587
+  [0, Math.PI / 2, Math.PI, -Math.PI / 2].forEach((theta) => {
+    const dial = new THREE.Mesh(new THREE.PlaneGeometry(1.68, 1.68), clockMat);
+    dial.position.set(
+      tx + Math.sin(theta) * (octApothem + 0.05),
+      28.7,
+      tz + Math.cos(theta) * (octApothem + 0.05)
+    );
+    dial.rotation.y = theta;
+    dial.userData.noEdges = true;
+    g.add(dial);
+  });
+  [Math.PI / 4, Math.PI * 0.75, -Math.PI * 0.75, -Math.PI / 4].forEach((theta) => {
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.15, 0.14), louverMat);
+    slit.position.set(
+      tx + Math.sin(theta) * (octApothem + 0.01),
+      28.7,
+      tz + Math.cos(theta) * (octApothem + 0.01)
+    );
+    slit.rotation.y = theta;
+    slit.userData.noEdges = true;
+    g.add(slit);
+  });
+
+  // Einzelne bauchige oktogonale Zwiebelhaube (OHNE offene Laterne!) in patiniertem Kupfergrün
+  const domePts = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(2.68, 0.0),
+    new THREE.Vector2(3.15, 0.85),
+    new THREE.Vector2(3.26, 1.85),
+    new THREE.Vector2(2.82, 2.85),
+    new THREE.Vector2(1.85, 3.85),
+    new THREE.Vector2(1.0, 4.7),
+    new THREE.Vector2(0.56, 5.45),
+    new THREE.Vector2(0.32, 6.45),
+    new THREE.Vector2(0.14, 7.4),
+    new THREE.Vector2(0.0, 7.55)
+  ];
+  const domeGeo = new THREE.LatheGeometry(domePts, 8);
+  const onionDome = new THREE.Mesh(domeGeo, copperMat);
+  onionDome.rotation.y = Math.PI / 8;
+  onionDome.position.set(tx, 30.9, tz);
+  g.add(onionDome);
+
+  // Goldene Turmkugel + Kreuz
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), goldMat);
+  orb.position.set(tx, 38.65, tz);
+  orb.userData.noEdges = true;
+  g.add(orb);
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.25, 0.14), goldMat);
+  crossV.position.set(tx, 40.05, tz);
+  crossV.userData.noEdges = true;
+  g.add(crossV);
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.14, 0.14), goldMat);
+  crossH.position.set(tx, 40.42, tz);
+  crossH.userData.noEdges = true;
+  g.add(crossH);
+
+  // -------------------------------------------------------------------------
+  // 7. NORD-SAKRISTEI (direkt östlich des Turms an der Nordseite des Chors)
+  // -------------------------------------------------------------------------
+  const sacW = 5.6; // X
+  const sacH = 6.0;
+  const sacD = 7.2; // Z
+  const sacX = -8.2;
+  const sacZ = -17.8;
+
+  const sacBody = new THREE.Mesh(new THREE.BoxGeometry(sacW, sacH, sacD), whiteMat);
+  sacBody.position.set(sacX, sacH / 2, sacZ);
+  g.add(sacBody);
+
+  const sacPlinth = new THREE.Mesh(new THREE.BoxGeometry(sacW + 0.28, 0.9, sacD + 0.28), plinthMat);
+  sacPlinth.position.set(sacX, 0.45, sacZ);
+  g.add(sacPlinth);
+
+  // Pultdach / Walmdach (fällt von y=8.4 am Chor auf y=5.9 nach NNW)
+  const sacSlopeDX = 6.05;
+  const sacSlopeDY = 2.5;
+  const sacSlopeLen = Math.hypot(sacSlopeDX, sacSlopeDY);
+  const sacSlopeAng = Math.atan2(sacSlopeDY, sacSlopeDX);
+  const sacRoof = new THREE.Mesh(new THREE.BoxGeometry(sacSlopeLen, 0.24, sacD + 0.7), roofMat);
+  sacRoof.position.set(-8.32, 7.18, sacZ);
+  sacRoof.rotation.z = sacSlopeAng;
+  g.add(sacRoof);
+
+  // Dreieckige Dachzwickel-Seitenwand an der Ostseite (-Z) der Sakristei
+  const sacGableShape = new THREE.Shape();
+  sacGableShape.moveTo(sacX - sacW / 2, 0);
+  sacGableShape.lineTo(sacX + sacW / 2, 0);
+  sacGableShape.lineTo(sacX + sacW / 2, 2.3);
+  sacGableShape.closePath();
+  const sacGableGeo = new THREE.ExtrudeGeometry(sacGableShape, { depth: sacD, bevelEnabled: false });
+  sacGableGeo.translate(0, 0, -sacD / 2);
+  const sacGable = new THREE.Mesh(sacGableGeo, whiteMat);
+  sacGable.position.set(0, sacH - 0.05, sacZ);
+  g.add(sacGable);
+
+  // Nord-Sakristeifassade (-X = -11.0): 4 Okuli oben, 2 Spitzbogenfenster + 1 kleines + Seitentür mit 3 Stufen
+  const sacNorthX = sacX - sacW / 2 - 0.01;
+  [-20.3, -18.7, -17.1, -15.5].forEach((oz) => {
+    addOculus(sacNorthX, 4.65, oz, -Math.PI / 2, 0.36, false);
+  });
+  addPointedLancet(sacNorthX, 1.55, -19.8, -Math.PI / 2, 0.85, 1.65, { withSill: true, archH: 0.48 });
+  addPointedLancet(sacNorthX, 1.55, -17.8, -Math.PI / 2, 0.85, 1.65, { withSill: true, archH: 0.48 });
+  addPointedLancet(sacNorthX, 2.65, -15.6, -Math.PI / 2, 0.48, 0.72, { withSill: false, archH: 0.28 });
+  addPointedDoor(sacNorthX, 0.55, -15.6, -Math.PI / 2, 0.9, 1.45, 0.32);
+  for (let i = 0; i < 3; i++) {
+    const sh = (i + 1) * (0.55 / 3);
+    const st = new THREE.Mesh(new THREE.BoxGeometry(0.28, sh, 1.2), stoneTrimMat);
+    st.position.set(sacNorthX - 0.14 - (2 - i) * 0.24, sh / 2, -15.6);
+    st.userData.noEdges = true;
+    g.add(st);
+  }
+
+  // Ost-Sakristeiwand (-Z): Rundbogen-Blindnische & kleiner Okulus (step_86.png)
+  const niche = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.65, 0.12), plinthMat);
+  niche.position.set(sacX, 3.05, sacZ - sacD / 2 - 0.02);
+  niche.userData.noEdges = true;
+  g.add(niche);
+  addOculus(sacX, 4.75, sacZ - sacD / 2 - 0.02, Math.PI, 0.3, false);
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -7423,5 +8122,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.15, 1.15, 1.15],
     keepOutRadius: 15,
     build: buildDreifaltigkeitskircheHero
+  },
+  hero_st_martin: {
+    name: 'Kath. Pfarrkirche St. Martin',
+    x: 208.0,
+    z: -46.2,
+    rotYDeg: 288,
+    scale: [1.05, 1.05, 1.05],
+    keepOutRadius: 20,
+    build: buildStMartinHero
   }
 };

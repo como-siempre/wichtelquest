@@ -4,7 +4,7 @@ import { buildRoadNetwork } from './roadNetwork.js?v=189';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { buildLod2Buildings } from './lod2Loader.js?v=194';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=195';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=196';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -208,7 +208,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       rathaus: { ...config.heroSpots.rathaus, x: 171.5, z: -154.0, rotationY: -Math.PI / 2, scale: 1.0, disabled: false },
       bockgebaeude: { ...config.heroSpots.bockgebaeude, x: 188.2, z: -215.4, rotationY: 0.55, scale: 1.0, disabled: false },
       bockturm: { ...config.heroSpots.bockturm, x: 202.0, z: -211.4, rotationY: 0.25, scale: 1.0, disabled: true },
-      stMartin: { ...config.heroSpots.stMartin, x: 208.0, z: -46.2, rotationY: 0.35, scale: 1.05, disabled: false },
+      stMartin: { ...config.heroSpots.stMartin, x: 208.0, z: -46.2, rotationY: 0.35, scale: 1.05, disabled: true },
       dreifaltigkeitskirche: { ...config.heroSpots.dreifaltigkeitskirche, x: 13.2, z: -89.1, rotationY: -1.04, scale: 1.0, disabled: true },
       kornhaus: { ...config.heroSpots.kornhaus, x: 109.6, z: -174.8, rotationY: -1.22, scale: 1.0, disabled: true },
       gotischesHaus: { ...config.heroSpots.gotischesHaus, x: 128.0, z: -238.0, rotationY: Math.PI / 2, scale: 1.0, disabled: false },
@@ -425,6 +425,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 14.2,
       colD: 24.5,
       build: CUSTOM_BUILDING_OVERRIDES.hero_dreifaltigkeitskirche.build
+    },
+    {
+      id: 'hero_st_martin',
+      name: 'Kath. Pfarrkirche St. Martin',
+      x: 208.0,
+      z: -46.2,
+      rotYDeg: 288,
+      colW: 19.0,
+      colD: 37.0,
+      build: CUSTOM_BUILDING_OVERRIDES.hero_st_martin.build
     }
   ];
 
