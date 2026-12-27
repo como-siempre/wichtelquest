@@ -4,7 +4,7 @@ import { buildRoadNetwork } from './roadNetwork.js?v=189';
 import { createTerrainSystem } from './terrainSystem.js?v=130';
 import { buildLod2Buildings } from './lod2Loader.js?v=191';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from './heroSpots.js?v=172';
-import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=191';
+import { CUSTOM_BUILDING_OVERRIDES } from './customBuildings.js?v=192';
 import { createCameraOcclusionController } from './cameraRig.js?v=170';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from './colliderUtils.js?v=172';
 
@@ -210,7 +210,7 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       bockturm: { ...config.heroSpots.bockturm, x: 202.0, z: -211.4, rotationY: 0.25, scale: 1.0, disabled: true },
       stMartin: { ...config.heroSpots.stMartin, x: 208.0, z: -46.2, rotationY: 0.35, scale: 1.05, disabled: false },
       dreifaltigkeitskirche: { ...config.heroSpots.dreifaltigkeitskirche, x: 13.2, z: -89.1, rotationY: -1.04, scale: 1.0, disabled: false },
-      kornhaus: { ...config.heroSpots.kornhaus, x: 124.5, z: -209.9, rotationY: -1.22, scale: 1.0, disabled: false },
+      kornhaus: { ...config.heroSpots.kornhaus, x: 109.6, z: -174.8, rotationY: -1.22, scale: 1.0, disabled: true },
       gotischesHaus: { ...config.heroSpots.gotischesHaus, x: 128.0, z: -238.0, rotationY: Math.PI / 2, scale: 1.0, disabled: false },
       pulverturm: { ...config.heroSpots.pulverturm, x: 263.5, z: -23.1, rotationY: 0, scale: 1.0, disabled: false },
       // Zusätzliche v1.3-Platzhalter & alte Rand-Spots hier aus, da echte LoD2-Umgebung steht
@@ -385,6 +385,16 @@ export function buildGeodataLeutkirchMap({ config, scene, hemiLight, dirLight, g
       colW: 12.2,
       colD: 10.2,
       build: CUSTOM_BUILDING_OVERRIDES.lod2_284.build
+    },
+    {
+      id: 'hero_kornhaus',
+      name: 'Kornhaus (Stadtbibliothek)',
+      x: 109.6,
+      z: -174.8,
+      rotYDeg: 290,
+      colW: 14.8,
+      colD: 17.5,
+      build: CUSTOM_BUILDING_OVERRIDES.hero_kornhaus.build
     }
   ];
 

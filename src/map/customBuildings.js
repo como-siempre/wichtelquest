@@ -5768,6 +5768,442 @@ function buildUntereGrabenstr28Lod2284({ config, edgeMaterial }) {
 }
 
 /**
+ * Charakteristische graubraune Andreaskreuz-Holzbrüstung für den Ost-Erker,
+ * den West-Vorbau und die Außentreppe des Kornhauses.
+ */
+function createKornhausErkerXPanelTexture(bays = 4) {
+  const c = document.createElement('canvas');
+  c.width = bays * 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#D6D0C4';
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  const timber = '#63594D';
+  ctx.strokeStyle = timber;
+  ctx.fillStyle = timber;
+  // Rahmen oben/unten
+  ctx.fillRect(0, 0, c.width, 14);
+  ctx.fillRect(0, c.height - 14, c.width, 14);
+
+  const bw = c.width / bays;
+  for (let i = 0; i < bays; i++) {
+    const x0 = i * bw;
+    ctx.fillRect(x0, 0, 12, c.height);
+    if (i === bays - 1) ctx.fillRect(c.width - 12, 0, 12, c.height);
+    // Gebogenes Andreaskreuz
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 12, 14);
+    ctx.quadraticCurveTo(x0 + bw * 0.5, c.height * 0.5, x0 + bw - 12, c.height - 14);
+    ctx.moveTo(x0 + bw - 12, 14);
+    ctx.quadraticCurveTo(x0 + bw * 0.5, c.height * 0.5, x0 + 12, c.height - 14);
+    ctx.stroke();
+    // Horizontale Zierleiste in der Mitte
+    ctx.fillRect(x0 + 10, c.height / 2 - 4, bw - 20, 8);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Transparenter Fassaden-Schriftzug „STADTBIBLIOTHEK“ über dem mittleren Ost-Rundbogen.
+ */
+function createKornhausPlaqueTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#33363A';
+  ctx.font = '700 44px "Inter", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('STADTBIBLIOTHEK', c.width / 2, c.height / 2);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „hero_kornhaus“ (Kornhaus / Lilo-Gollowitsch-Stadtbibliothek):
+ * - Referenzen: Google Street View & Place-Fotos (Ost-Giebel, West-Giebel, Nord- & Süd-Längsseite)
+ * - Position X=109.6, Z=-174.8, rotYDeg=290°:
+ *   local -Z = Ost-Hauptgiebel (Kornhausplatz / Marktstraße, 2-gesch. Fachwerk-Erker + STADTBIBLIOTHEK)
+ *   local +Z = West-Rückgiebel (Bachstraße, 1-gesch. Vorbau auf Steinpfeilern + eingehauste Außentreppe)
+ *   local -X = Nord-Längsseite (Kornhausstraße, 3 Bögen, 2×5 Fenster, Solarband & weißer Kamin)
+ *   local +X = Süd-Längsseite (3 Bögen, 2×4 Fenster mit Blumenkästen)
+ */
+function buildKornhausHero({ config, edgeMaterial }) {
+  const g = new THREE.Group();
+  g.name = 'Custom_hero_kornhaus';
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const wallMat = matte('#D8D3C6');
+  const plinthMat = matte('#8E8B83');
+  const roofMat = matte('#57443B', { side: THREE.DoubleSide });
+  const friezeMat = matte('#ECE9E0');
+  const surroundMat = matte('#F1EFE8');
+  const frameBlueGreyMat = matte('#586977');
+  const glassMat = matte('#2C3640');
+  const timberMat = matte('#685F54');
+  const shutterTaupeMat = matte('#8A7C6E');
+  const stonePierMat = matte('#9E9A92');
+  const metalRailMat = matte('#2B2F34', { roughness: 0.55, metalness: 0.4 });
+  const solarMat = matte('#222B38', { roughness: 0.28, metalness: 0.35 });
+  const flowerBoxMat = matte('#654F3E');
+  const foliageMat = matte('#4B7A42');
+  const bloomPurpleMat = matte('#5D4B9E');
+  const bloomRedMat = matte('#C7586A');
+
+  const xPanel4Tex = createKornhausErkerXPanelTexture(4);
+  const xPanel4Mat = matte('#FFFFFF', { map: xPanel4Tex });
+  const xPanel2Tex = createKornhausErkerXPanelTexture(2);
+  const xPanel2Mat = matte('#FFFFFF', { map: xPanel2Tex });
+  const plaqueTex = createKornhausPlaqueTexture();
+  const plaqueMat = new THREE.MeshStandardMaterial({
+    map: plaqueTex,
+    transparent: true,
+    alphaTest: 0.05,
+    roughness: 0.72,
+    metalness: 0.1
+  });
+
+  const W = 14.2;
+  const D = 16.5;
+  const halfW = W / 2;
+  const halfD = D / 2;
+  const eaveY = 9.6;
+  const ridgeY = 17.6;
+  const roofH = ridgeY - eaveY;
+  const ov = 0.52;
+
+  // Hilfsfunktion: Breiter EG-Rundbogen (Fenster oder verglaster Eingang)
+  function addGroundArch(x, z, rotY, width = 2.75, totalH = 3.05, isDoor = false) {
+    const r = width * 0.5;
+    const rectH = Math.max(0.45, totalH - r);
+    const ag = new THREE.Group();
+    ag.position.set(x, 0, z);
+    ag.rotation.y = rotY;
+
+    const frameRect = new THREE.Mesh(new THREE.BoxGeometry(width + 0.18, rectH, 0.12), frameBlueGreyMat);
+    frameRect.position.y = rectH / 2 + 0.05;
+    frameRect.userData.noEdges = true;
+    ag.add(frameRect);
+    const frameCap = new THREE.Mesh(new THREE.CircleGeometry(r + 0.09, 14, 0, Math.PI), frameBlueGreyMat);
+    frameCap.position.set(0, rectH + 0.05, 0.065);
+    frameCap.userData.noEdges = true;
+    ag.add(frameCap);
+
+    const fillMat = isDoor ? matte('#3C454E') : glassMat;
+    const paneRect = new THREE.Mesh(new THREE.BoxGeometry(width - 0.14, rectH - 0.06, 0.14), fillMat);
+    paneRect.position.y = rectH / 2 + 0.07;
+    paneRect.userData.noEdges = true;
+    ag.add(paneRect);
+    const paneCap = new THREE.Mesh(new THREE.CircleGeometry(r - 0.08, 12, 0, Math.PI), fillMat);
+    paneCap.position.set(0, rectH + 0.05, 0.078);
+    paneCap.userData.noEdges = true;
+    ag.add(paneCap);
+
+    // Sprossenkreuz
+    const mv = new THREE.Mesh(new THREE.BoxGeometry(0.10, totalH - 0.12, 0.16), frameBlueGreyMat);
+    mv.position.y = totalH / 2;
+    mv.userData.noEdges = true;
+    ag.add(mv);
+    const mh = new THREE.Mesh(new THREE.BoxGeometry(width, 0.10, 0.16), frameBlueGreyMat);
+    mh.position.y = rectH + 0.05;
+    mh.userData.noEdges = true;
+    ag.add(mh);
+
+    g.add(ag);
+  }
+
+  // Hilfsfunktion: Blaugraues Sprossenfenster in weißer Fasche (+ optional Klappladen / Blumenkasten)
+  function addKornhausWin(x, y, z, rotY, w, h, { shutterSide = 0, flower = false, twoSideShutters = false } = {}) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+
+    const sur = new THREE.Mesh(new THREE.BoxGeometry(w + 0.30, h + 0.30, 0.08), surroundMat);
+    sur.userData.noEdges = true;
+    wg.add(sur);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, h + 0.04, 0.11), frameBlueGreyMat);
+    frame.userData.noEdges = true;
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, h - 0.14, 0.13), glassMat);
+    glass.userData.noEdges = true;
+    wg.add(glass);
+    const mv = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, 0.15), frameBlueGreyMat);
+    mv.userData.noEdges = true;
+    wg.add(mv);
+    const mh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.07, 0.15), frameBlueGreyMat);
+    mh.position.y = h * 0.12;
+    mh.userData.noEdges = true;
+    wg.add(mh);
+
+    if (shutterSide !== 0) {
+      const shW = Math.min(0.62, w * 0.72);
+      const sh = new THREE.Mesh(new THREE.BoxGeometry(shW, h, 0.08), shutterTaupeMat);
+      sh.position.set(shutterSide * (w / 2 + shW / 2 + 0.08), 0, 0.06);
+      sh.userData.noEdges = true;
+      wg.add(sh);
+    }
+    if (twoSideShutters) {
+      [-1, 1].forEach((side) => {
+        const shW = Math.min(0.55, w * 0.65);
+        const sh = new THREE.Mesh(new THREE.BoxGeometry(shW, h, 0.08), shutterTaupeMat);
+        sh.position.set(side * (w / 2 + shW / 2 + 0.08), 0, 0.06);
+        sh.userData.noEdges = true;
+        wg.add(sh);
+      });
+    }
+
+    if (flower) {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.24, 0.34), flowerBoxMat);
+      fb.position.set(0, -h / 2 - 0.12, 0.18);
+      fb.userData.noEdges = true;
+      wg.add(fb);
+      const gr = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.22, 0.30), foliageMat);
+      gr.position.set(0, -h / 2 + 0.06, 0.18);
+      gr.userData.noEdges = true;
+      wg.add(gr);
+      [-0.36, 0.02, 0.38].forEach((fx) => {
+        const bl = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), bloomRedMat);
+        bl.position.set(fx, -h / 2 + 0.14, 0.28);
+        bl.userData.noEdges = true;
+        wg.add(bl);
+      });
+    }
+
+    g.add(wg);
+  }
+
+  // 1. Fundament-Schürze & Sockel
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.2, 1.6, D + 0.2), plinthMat);
+  skirt.position.y = -0.8;
+  g.add(skirt);
+
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, 0.56, D + 0.14), plinthMat);
+  plinth.position.y = 0.28;
+  plinth.userData.noEdges = true;
+  g.add(plinth);
+
+  // 2. Hauptkörper (3 Vollgeschosse)
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, eaveY, D), wallMat);
+  body.position.y = eaveY / 2;
+  g.add(body);
+
+  // 3. Steile Giebeldreiecke (-Z Ost, +Z West) & dunkelbraunes Satteldach (First entlang Z!)
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-halfW, 0);
+  gableShape.lineTo(halfW, 0);
+  gableShape.lineTo(0, roofH);
+  gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: D, bevelEnabled: false });
+  const gableMesh = new THREE.Mesh(gableGeo, wallMat);
+  gableMesh.position.set(0, eaveY, -halfD);
+  g.add(gableMesh);
+
+  const slopeRun = halfW + ov;
+  const slopeRise = roofH * ((halfW + ov) / halfW);
+  const slopeLen = Math.hypot(slopeRun, slopeRise);
+  const slopeAng = Math.atan2(roofH, halfW);
+  const roofMidY = (eaveY + ridgeY) / 2 - (ov / halfW) * roofH * 0.45 + 0.12;
+  [-1, 1].forEach((sideX) => {
+    const slope = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.28, D + ov * 1.4), roofMat);
+    slope.position.set(sideX * (halfW + ov) * 0.5, roofMidY, 0);
+    slope.rotation.z = -sideX * slopeAng;
+    g.add(slope);
+
+    // Weißes Trauf-Fries entlang der Längsseiten (-X Nord, +X Süd)
+    const fr = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.46, D + 0.1), friezeMat);
+    fr.position.set(sideX * (halfW + 0.06), eaveY - 0.26, 0);
+    fr.userData.noEdges = true;
+    g.add(fr);
+  });
+
+  // Dunkles Solarpanel-Band auf oberer Nord-Dachfläche (-X) & hoher weißer Kamin nahe West-Ende
+  const solarPanel = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.10, 8.6), solarMat);
+  solarPanel.position.set(-2.35, ridgeY - 2.45, 0.6);
+  solarPanel.rotation.z = slopeAng;
+  solarPanel.userData.noEdges = true;
+  g.add(solarPanel);
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.88, 2.9, 0.92), friezeMat);
+  chimney.position.set(-1.35, ridgeY - 0.55, 5.15);
+  g.add(chimney);
+
+  // 4. OST-HAUPTGIEBEL (-Z, Kornhausplatz / Marktstraße): 3 Bögen, 2-gesch. Erker, STADTBIBLIOTHEK
+  addGroundArch(-4.35, -halfD - 0.04, Math.PI, 2.65, 2.95, false);
+  addGroundArch(0, -halfD - 0.04, Math.PI, 2.85, 3.05, true);
+  addGroundArch(4.35, -halfD - 0.04, Math.PI, 2.65, 2.95, false);
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.58), plaqueMat);
+  plaque.position.set(0, 3.38, -halfD - 0.08);
+  plaque.rotation.y = Math.PI;
+  plaque.userData.noEdges = true;
+  g.add(plaque);
+
+  // 2-geschossiger vorkragender Fachwerk-Erker (1. & 2. OG) mit Andreaskreuz-Brüstungen
+  const erkW = 4.65;
+  const erkD = 1.65;
+  const erkZ = -halfD - erkD / 2;
+  // Holzkonsolen unter dem Erker
+  [-1.95, 1.95].forEach((kx) => {
+    const corbel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.95, erkD * 0.85), timberMat);
+    corbel.position.set(kx, 3.35, erkZ + 0.12);
+    corbel.rotation.x = 0.25;
+    corbel.userData.noEdges = true;
+    g.add(corbel);
+  });
+  const erkBody = new THREE.Mesh(new THREE.BoxGeometry(erkW, 5.75, erkD), timberMat);
+  erkBody.position.set(0, 3.68 + 5.75 / 2, erkZ);
+  g.add(erkBody);
+  // Zwei Brüstungsbänder mit Andreaskreuzen & 4-teilige Fensterreihen
+  [4.18, 7.05].forEach((by) => {
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(erkW - 0.08, 0.96), xPanel4Mat);
+    band.position.set(0, by, -halfD - erkD - 0.03);
+    band.rotation.y = Math.PI;
+    band.userData.noEdges = true;
+    g.add(band);
+  });
+  [5.48, 8.32].forEach((wy) => {
+    for (let i = 0; i < 4; i++) {
+      const wx = -erkW / 2 + 0.62 + i * 1.13;
+      const wg = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 1.48), glassMat);
+      wg.position.set(wx, wy, -halfD - erkD - 0.03);
+      wg.rotation.y = Math.PI;
+      wg.userData.noEdges = true;
+      g.add(wg);
+    }
+  });
+  // Schwarzes Metall-Balkongeländer & üppige lila Blumenkaskade auf dem Erker
+  const bRail = new THREE.Mesh(new THREE.BoxGeometry(erkW + 0.08, 0.08, 0.08), metalRailMat);
+  bRail.position.set(0, 10.38, -halfD - erkD + 0.04);
+  bRail.userData.noEdges = true;
+  g.add(bRail);
+  [-erkW / 2 + 0.08, -erkW / 6, erkW / 6, erkW / 2 - 0.08].forEach((px) => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.95, 0.06), metalRailMat);
+    post.position.set(px, 9.9, -halfD - erkD + 0.04);
+    post.userData.noEdges = true;
+    g.add(post);
+  });
+  for (let i = 0; i < 6; i++) {
+    const bx = -erkW / 2 + 0.45 + i * 0.75;
+    const bloom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), i % 3 === 0 ? foliageMat : bloomPurpleMat);
+    bloom.position.set(bx, 9.48, -halfD - erkD - 0.12);
+    bloom.userData.noEdges = true;
+    g.add(bloom);
+  }
+  // Flankierende Fenster im 1. & 2. OG mit Blumenkästen
+  [-4.6, 4.6].forEach((fx) => {
+    addKornhausWin(fx, 5.15, -halfD - 0.03, Math.PI, 1.38, 1.48, { flower: true });
+    addKornhausWin(fx, 8.05, -halfD - 0.03, Math.PI, 1.38, 1.48, { flower: true });
+  });
+  // Ost-Giebel DG-Reihen: DG1 (2 Balkontüren + 1 Ladenfenster links), DG2 (2 Ladenfenster), DG3 (1 Spitze)
+  [-1.0, 1.0].forEach((bx) => addKornhausWin(bx, 10.65, -halfD - 0.03, Math.PI, 0.95, 1.65));
+  addKornhausWin(-4.15, 11.15, -halfD - 0.03, Math.PI, 0.85, 1.05, { shutterSide: 1 });
+  addKornhausWin(-1.1, 13.4, -halfD - 0.03, Math.PI, 0.82, 0.98, { shutterSide: -1 });
+  addKornhausWin(1.1, 13.4, -halfD - 0.03, Math.PI, 0.82, 0.98, { shutterSide: 1 });
+  addKornhausWin(0, 15.6, -halfD - 0.03, Math.PI, 0.72, 0.82);
+
+  // 5. WEST-RÜCKGIEBEL (+Z, Bachstraße): 1-gesch. Vorbau, Steinpfeiler, Außentreppe & WC-Tür
+  addGroundArch(0, halfD + 0.04, 0, 2.55, 2.85, true);
+  // Doppelte WC-Holztür links (Nord -X)
+  const wcDoor = new THREE.Mesh(new THREE.BoxGeometry(2.15, 2.45, 0.14), timberMat);
+  wcDoor.position.set(-4.3, 1.24, halfD + 0.04);
+  wcDoor.userData.noEdges = true;
+  g.add(wcDoor);
+  // 2 Steinpfeiler unter dem West-Vorbau
+  [-1.95, 1.95].forEach((px) => {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.55, 0.55), stonePierMat);
+    pier.position.set(px, 1.775, halfD + 1.82);
+    g.add(pier);
+  });
+  const wPorchW = 4.6;
+  const wPorchD = 2.05;
+  const wPorch = new THREE.Mesh(new THREE.BoxGeometry(wPorchW, 2.85, wPorchD), timberMat);
+  wPorch.position.set(0, 3.55 + 2.85 / 2, halfD + wPorchD / 2);
+  g.add(wPorch);
+  const wPorchBand = new THREE.Mesh(new THREE.PlaneGeometry(wPorchW - 0.1, 0.96), xPanel4Mat);
+  wPorchBand.position.set(0, 4.08, halfD + wPorchD + 0.03);
+  wPorchBand.userData.noEdges = true;
+  g.add(wPorchBand);
+  for (let i = 0; i < 4; i++) {
+    const wx = -wPorchW / 2 + 0.62 + i * 1.12;
+    const wg = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 1.42), glassMat);
+    wg.position.set(wx, 5.45, halfD + wPorchD + 0.03);
+    wg.userData.noEdges = true;
+    g.add(wg);
+  }
+  const wPorchRoof = new THREE.Mesh(new THREE.BoxGeometry(wPorchW + 0.4, 0.18, wPorchD + 0.5), roofMat);
+  wPorchRoof.position.set(0, 6.52, halfD + wPorchD / 2 + 0.1);
+  wPorchRoof.rotation.x = 0.18;
+  g.add(wPorchRoof);
+
+  // Eingehauste schräge Holz-Außentreppe an der Süd-Hälfte (+X) absteigend
+  const stair = new THREE.Mesh(new THREE.BoxGeometry(4.65, 2.35, 1.55), timberMat);
+  stair.position.set(3.95, 2.95, halfD + 0.78);
+  stair.rotation.z = -0.56;
+  g.add(stair);
+  const stairBase = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.55, 1.62), timberMat);
+  stairBase.position.set(5.95, 1.28, halfD + 0.8);
+  g.add(stairBase);
+  const stairSideX = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.86), xPanel2Mat);
+  stairSideX.position.set(3.95, 2.65, halfD + 1.58);
+  stairSideX.rotation.z = -0.56;
+  stairSideX.userData.noEdges = true;
+  g.add(stairSideX);
+
+  // West-Fassade Fenster (2 links im 1.&2. OG, DG1=4, DG2=2, DG3=1)
+  addKornhausWin(-4.25, 5.15, halfD + 0.03, 0, 1.38, 1.48);
+  addKornhausWin(-4.25, 8.05, halfD + 0.03, 0, 1.38, 1.48);
+  addKornhausWin(4.15, 8.05, halfD + 0.03, 0, 1.25, 1.38);
+  [-3.2, -1.1, 1.1, 3.2].forEach((wx, idx) => {
+    addKornhausWin(wx, 11.15, halfD + 0.03, 0, 0.84, 1.02, {
+      shutterSide: idx < 2 ? -1 : 1
+    });
+  });
+  addKornhausWin(-1.15, 13.45, halfD + 0.03, 0, 0.82, 0.96, { shutterSide: -1 });
+  addKornhausWin(1.15, 13.45, halfD + 0.03, 0, 0.82, 0.96, { shutterSide: 1 });
+  addKornhausWin(0, 15.65, halfD + 0.03, 0, 0.72, 0.82);
+
+  // 6. NORD-LÄNGSSEITE (-X, Kornhausstraße): 3 Rundbögen + 2×5 Fenster
+  [-4.6, 0, 4.6].forEach((az, i) => addGroundArch(-halfW - 0.04, az, -Math.PI / 2, 2.75, 2.95, i === 2));
+  [-5.8, -2.9, 0, 2.9, 5.8].forEach((wz) => {
+    addKornhausWin(-halfW - 0.03, 5.05, wz, -Math.PI / 2, 1.35, 1.48);
+    addKornhausWin(-halfW - 0.03, 7.95, wz, -Math.PI / 2, 1.35, 1.48);
+  });
+
+  // 7. SÜD-LÄNGSSEITE (+X): 3 Rundbögen + 2×4 Fenster mit Blumenkästen
+  [-4.6, 0, 4.6].forEach((az) => addGroundArch(halfW + 0.04, az, Math.PI / 2, 2.75, 2.95, false));
+  [-5.0, -1.65, 1.65, 5.0].forEach((wz) => {
+    addKornhausWin(halfW + 0.03, 5.05, wz, Math.PI / 2, 1.35, 1.48, { flower: true });
+    addKornhausWin(halfW + 0.03, 7.95, wz, Math.PI / 2, 1.35, 1.48, { flower: true });
+  });
+
+  g.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!child.userData.noEdges) {
+        addArchitecturalEdges(child, edgeMaterial, config.colors.edgeThresholdDeg);
+      }
+    }
+  });
+
+  return g;
+}
+
+/**
  * Zentrale Registry für individuell nach Fotos ausgearbeitete Altstadt-Gebäude.
  * Beim Laden ersetzt leutkirchMap.js die jeweilige ID dauerhaft durch dieses Modell
  * inklusive exakter Position, Rotation, Skalierung und aktualisierter AABB-Kollision.
@@ -5897,5 +6333,14 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 12,
     build: buildUntereGrabenstr28Lod2284
+  },
+  hero_kornhaus: {
+    name: 'Kornhaus (Stadtbibliothek)',
+    x: 109.6,
+    z: -174.8,
+    rotYDeg: 290,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 12,
+    build: buildKornhausHero
   }
 };
