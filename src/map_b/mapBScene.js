@@ -794,9 +794,9 @@ const heroConfigB = {
   heroSpots: {
     ...MAP_CONFIG.heroSpots,
     gaensbuehl: { ...MAP_CONFIG.heroSpots.gaensbuehl, x: 184.0, z: -188.0, rotationY: 0.15, disabled: false },
-    rathaus: { ...MAP_CONFIG.heroSpots.rathaus, x: rathausFit.x, z: rathausFit.z, rotationY: THREE.MathUtils.degToRad(299), scale: rathausFit.scale[0], disabled: false },
+    rathaus: { ...MAP_CONFIG.heroSpots.rathaus, x: 171.03, z: -165.54, rotationY: THREE.MathUtils.degToRad(300.5), scale: 1.0, disabled: false },
     bockgebaeude: { ...MAP_CONFIG.heroSpots.bockgebaeude, x: bockFit.x, z: bockFit.z, rotationY: 0.55, scale: bockFit.scale[0], disabled: false },
-    gotischesHaus: { ...MAP_CONFIG.heroSpots.gotischesHaus, x: gotFit.x, z: gotFit.z, rotationY: THREE.MathUtils.degToRad(70), scale: gotFit.scale[0], disabled: false },
+    gotischesHaus: { ...MAP_CONFIG.heroSpots.gotischesHaus, x: 146.26, z: -241.60, rotationY: THREE.MathUtils.degToRad(284.0), scale: 1.0, disabled: false },
     bockturm: { ...MAP_CONFIG.heroSpots.bockturm, disabled: true },
     stMartin: { ...MAP_CONFIG.heroSpots.stMartin, disabled: true },
     dreifaltigkeitskirche: { ...MAP_CONFIG.heroSpots.dreifaltigkeitskirche, disabled: true },
@@ -828,6 +828,55 @@ const heroResult = buildHeroSpots({
   registerBuilding: (entry) => allBuildingEntries.push(entry)
 });
 groups.hero.add(heroResult.group);
+
+// Exakte 3D-Kubatur- & Collider-Anpassung für Rathaus (Marktstraße 26) und Gotisches Haus (Marktstraße 32)
+[
+  {
+    id: 'hero_rathaus',
+    x: 171.03,
+    z: -165.54,
+    rotY: THREE.MathUtils.degToRad(300.5),
+    scale: [1.234, 1.188, 1.268],
+    colW: 21.60,
+    colD: 14.20
+  },
+  {
+    id: 'hero_gotisches_haus',
+    x: 146.26,
+    z: -241.60,
+    rotY: THREE.MathUtils.degToRad(284.0),
+    scale: [1.315, 1.269, 1.294],
+    colW: 15.85,
+    colD: 15.33
+  }
+].forEach((fit) => {
+  const entry = allBuildingEntries.find((b) => (b.buildingId || b.id) === fit.id);
+  if (!entry || !entry.object) return;
+  entry.object.position.set(fit.x, getTerrainHeight(fit.x, fit.z), fit.z);
+  entry.object.rotation.y = fit.rotY;
+  entry.object.scale.set(fit.scale[0], fit.scale[1], fit.scale[2]);
+  entry.object.updateMatrixWorld(true);
+  const maxY = new THREE.Box3().setFromObject(entry.object).max.y;
+
+  // Alte gleichmäßige Collider entfernen und exakte gedrehte LoD2-Collider eintragen
+  for (let i = colliders.length - 1; i >= 0; i--) {
+    if (colliders[i].__buildingId === fit.id) colliders.splice(i, 1);
+  }
+  const subs = buildTightRotatedColliders({
+    centerX: fit.x,
+    centerZ: fit.z,
+    width: fit.colW,
+    depth: fit.colD,
+    rotY: fit.rotY,
+    inset: COLLIDER_WALL_INSET
+  });
+  let firstCol = null;
+  subs.forEach((s) => {
+    const c = addBoxCollider(s.cx, s.cz, s.w, s.d, fit.id, maxY);
+    if (!firstCol) firstCol = c;
+  });
+  entry.collider = firstCol;
+});
 
 const customPlacements = [
   { id: 'house_72', name: 'Werdich Eckhaus – WEHR DICH! (Marktstraße 1)', x: 125.12, z: 16.2, rotYDeg: 347, scale: [1.11, 1.0, 1.14], colW: 11.0, colD: 13.5, build: CUSTOM_BUILDING_OVERRIDES.house_72.build },
@@ -930,7 +979,45 @@ for (const flat of bldgPolys) {
     if (z > maxZ) maxZ = z;
   }
   if (pts.length < 3) continue;
-  const entry = { maxY, pts, minX, maxX, minZ, maxZ };
+  const cxP = pts.reduce((acc, p) => acc + p[0], 0) / pts.length;
+  const czP = pts.reduce((acc, p) => acc + p[1], 0) / pts.length;
+  let ignoreCollision = false;
+  for (let bi = 0; bi < bridges.length; bi++) {
+    const b = bridges[bi];
+    const maxAlong = b.halfLen + b.rampLen + 1.5;
+    const maxAcross = b.halfW + 1.5;
+    if (maxY < b.deckY + 6.5) {
+      const dxC = cxP - b.cx, dzC = czP - b.cz;
+      const alongC = Math.abs(dxC * b.tx + dzC * b.tz);
+      const acrossC = Math.abs(-dxC * b.tz + dzC * b.tx);
+      if ((alongC <= maxAlong && acrossC <= maxAcross) || pointInPoly2D(b.cx, b.cz, pts)) {
+        ignoreCollision = true;
+        break;
+      }
+      for (let t = -maxAlong; t <= maxAlong; t += 2.0) {
+        const px = b.cx + b.tx * t;
+        const pz = b.cz + b.tz * t;
+        if (pointInPoly2D(px, pz, pts)) {
+          ignoreCollision = true;
+          break;
+        }
+        let nearEdge = false;
+        for (let pi = 0; pi < pts.length; pi++) {
+          const a = pts[pi], c = pts[(pi + 1) % pts.length];
+          if (pointToSegDist(px, pz, a[0], a[1], c[0], c[1]) < b.halfW * 0.75) {
+            nearEdge = true;
+            break;
+          }
+        }
+        if (nearEdge) {
+          ignoreCollision = true;
+          break;
+        }
+      }
+      if (ignoreCollision) break;
+    }
+  }
+  const entry = { maxY, pts, minX, maxX, minZ, maxZ, ignoreCollision };
   const idx = parsedPolys.length;
   parsedPolys.push(entry);
 
@@ -1336,12 +1423,15 @@ function resolveBuildingCollisions() {
   const rSq = r * r;
   let hitAny = false;
 
-  // 1. Exakte 2D-Grundrisse aller LoD2-Gebäude
+  // 1. Exakte 2D-Grundrisse aller LoD2-Gebäude (ohne Brücken-/Durchlass-Polygone unter Brücken!)
+  const onBridgeNow = getBridgeAt(carPhysics.x, carPhysics.z) !== null;
   const pk = `${Math.floor(carPhysics.x / POLY_BUCKET)},${Math.floor(carPhysics.z / POLY_BUCKET)}`;
   const plist = polyHash.get(pk);
   if (plist) {
     for (let pi = 0; pi < plist.length; pi++) {
       const e = parsedPolys[plist[pi]];
+      if (e.ignoreCollision) continue;
+      if (onBridgeNow && e.maxY < carPhysics.y + 6.5) continue;
       if (carPhysics.y > e.maxY - 0.35) continue;
       if (carPhysics.x < e.minX - r || carPhysics.x > e.maxX + r || carPhysics.z < e.minZ - r || carPhysics.z > e.maxZ + r) continue;
 
@@ -1501,6 +1591,24 @@ const mapBAdapter = {
     lakeWaterMat: matWater,
     getTerrainHeight
   }
+};
+
+// Verhindern, dass Map-A-Gebäude-Overrides aus ./data/map-objects.json die Map-B-Kubaturen überschreiben!
+const origFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const res = await origFetch(input, init);
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  if (url.includes('map-objects.json') && res.ok) {
+    const json = await res.clone().json().catch(() => null);
+    if (json && typeof json === 'object') {
+      const stripped = { ...json, buildingOverrides: {}, roadOverrides: [], terrainDeltas: [] };
+      return new Response(JSON.stringify(stripped), {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+  }
+  return res;
 };
 
 const keys = new Set();
