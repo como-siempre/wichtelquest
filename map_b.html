@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Leutkirch Map B – OSM + LoD2 + DGM1 (1,5× Wilhelmshöhe)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0f172a; }
+    canvas { display: block; }
+  </style>
+</head>
+<body class="text-slate-100 font-sans">
+  <div id="viewport" class="w-full h-full"></div>
+
+  <!-- Top-Left Panel -->
+  <div class="fixed top-3 left-3 max-w-xs bg-slate-900/85 backdrop-blur border border-slate-700/80 rounded-xl p-3 text-xs space-y-2.5 shadow-xl">
+    <div>
+      <div class="flex items-center justify-between gap-2">
+        <div class="font-bold text-sm text-white">Leutkirch · Map B</div>
+        <span id="modeLabel" class="px-1.5 py-0.5 rounded bg-emerald-600/30 border border-emerald-400/50 text-emerald-200 text-[10px] font-semibold uppercase tracking-wide">Fahrmodus</span>
+      </div>
+      <div id="statsText" class="text-slate-300 mt-0.5 leading-snug">Lade Geodaten…</div>
+    </div>
+
+    <div class="flex gap-1.5 pt-1 border-t border-slate-700/70">
+      <button id="btnModeToggle" class="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/60 font-semibold text-white transition-colors">
+        🎥 Freie Kamera (C)
+      </button>
+      <button id="btnResetCar" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 font-semibold text-slate-100 transition-colors">
+        ↺ Reset (R)
+      </button>
+    </div>
+
+    <div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-700/70">
+      <button data-preset="altstadt" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600">Altstadt</button>
+      <button data-preset="marktstrasse" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600">Marktstraße</button>
+      <button data-preset="bahnhof" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600">Bahnhof</button>
+      <button data-preset="wilhelmshoehe" class="px-2 py-1 rounded bg-amber-600/80 hover:bg-amber-500 border border-amber-400/60">Wilhelmshöhe 1,5×</button>
+      <button data-preset="gesamt" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600">Gesamt</button>
+    </div>
+
+    <div class="grid grid-cols-2 gap-x-3 gap-y-1 pt-1 border-t border-slate-700/70 text-slate-200">
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkBuildings" type="checkbox" checked class="accent-amber-500" /> Gebäude (LoD2)</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkMain" type="checkbox" checked class="accent-sky-400" /> Hauptstraßen</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkMinor" type="checkbox" checked class="accent-sky-400" /> Nebenstraßen</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkPath" type="checkbox" checked class="accent-sky-400" /> Wege/Pfade</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkAreas" type="checkbox" checked class="accent-stone-400" /> Plätze/Parkpl.</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkWater" type="checkbox" checked class="accent-blue-400" /> Gewässer</label>
+      <label class="flex items-center gap-1.5 cursor-pointer col-span-2"><input id="chkWire" type="checkbox" class="accent-emerald-400" /> Terrain-Wireframe</label>
+    </div>
+
+    <div id="controlsHint" class="text-[11px] text-slate-400 pt-1 border-t border-slate-700/70">
+      WASD/Pfeile = Fahren · Shift = Turbo · Space = Drift · C = Kamera · R = Reset
+    </div>
+  </div>
+
+  <!-- Speedometer HUD (Bottom-Right) -->
+  <div id="speedHud" class="fixed bottom-3 right-3 bg-slate-900/85 backdrop-blur border border-slate-700/80 rounded-xl px-4 py-2.5 shadow-xl min-w-[140px] text-right">
+    <div class="flex items-baseline justify-end gap-1.5">
+      <span id="speedValue" class="text-3xl font-black tabular-nums text-white leading-none">0</span>
+      <span class="text-xs font-semibold text-slate-400">km/h</span>
+    </div>
+    <div class="mt-1 flex items-center justify-end gap-2 text-[11px]">
+      <span id="turboBadge" class="hidden px-1.5 py-0.5 rounded bg-amber-500/30 border border-amber-400/70 text-amber-300 font-bold tracking-wider">TURBO</span>
+      <span id="altValue" class="font-mono text-slate-300 tabular-nums">0.0 m ü.A.</span>
+    </div>
+    <div id="carStatus" class="text-[10px] text-slate-400 mt-0.5">Lade VW Caddy…</div>
+  </div>
+
+  <!-- Inspector (erscheint bei Klick auf Straße/Platz in Freier Kamera) -->
+  <div id="inspector" class="hidden fixed bottom-3 left-3 bg-slate-900/90 backdrop-blur border border-slate-700 rounded-lg px-3 py-2 text-xs shadow-xl space-y-0.5"></div>
+
+  <script type="module" src="./src/map_b/mapBScene.js"></script>
+</body>
+</html>
