@@ -449,7 +449,7 @@ def build_terrain(roads):
         heights[i] = h
 
     exag_max = max(heights)
-    print(f"   Höhenbereich: min {min(heights):.2f} m | orig max {orig_max:.2f} m -> überhöht (1.8×) max {exag_max:.2f} m")
+    print(f"   Höhenbereich: min {min(heights):.2f} m | orig max {orig_max:.2f} m -> überhöht ({HILL_EXAG_FACTOR}×) max {exag_max:.2f} m")
 
     # Sanfte Straßenbett-Glättung nur direkt unter Haupt-/Wohnstraßen
     road_cells = set()
@@ -661,12 +661,92 @@ def triangulate_3d_polygon(pts, force_up_y=False):
     return tris
 
 
+# Alle 24 Hero- & Street-View-Custom-Gebäude aus Map A (für LoD2-Abgleich & Ausschluss)
+HERO_CUSTOM_SPECS = [
+    {"id": "house_72", "name": "Werdich Eckhaus (Marktstr. 1)", "x": 125.12, "z": 16.2, "rotYDeg": 347.0, "colW": 11.0, "colD": 13.5, "scale": [1.11, 1.0, 1.14]},
+    {"id": "house_81", "name": "Eck-Erkerhaus (Untere Grabenstr. 39)", "x": 82.4, "z": -323.9, "rotYDeg": 17.0, "colW": 19.0, "colD": 10.5, "scale": [1.0, 1.0, 1.0]},
+    {"id": "hero_grundschule_oberer_graben", "name": "Grundschule Oberer Graben", "x": 273.3, "z": -172.6, "rotYDeg": 287.0, "colW": 16.0, "colD": 26.0, "scale": [1.15, 1.15, 1.15]},
+    {"id": "lod2_011", "name": "Amtsgericht Leutkirch", "x": -127.7, "z": -78.3, "rotYDeg": 30.0, "colW": 26.0, "colD": 14.8, "scale": [1.0, 1.0, 1.0]},
+    {"id": "hero_polizeirevier_bahnhofstrasse", "name": "Polizeirevier Leutkirch", "x": -177.48, "z": -131.52, "rotYDeg": 69.0, "colW": 21.0, "colD": 14.0, "scale": [1.0, 1.0, 1.0]},
+    {"id": "lod2_288", "name": "Stadtvilla 1908 (Bahnhofstr. 5)", "x": -137.0, "z": -143.8, "rotYDeg": 17.3, "colW": 14.6, "colD": 9.6, "scale": [1.0, 1.0, 1.0]},
+    {"id": "lod2_814", "name": "Gasthof zum Mohren (Wangener Str. 1)", "x": 154.5, "z": 80.2, "rotYDeg": -26.7, "colW": 30.8, "colD": 12.0, "scale": [1.0, 1.0, 1.0]},
+    {"id": "lod2_542", "name": "Marktstraße 5 (Notz)", "x": 126.2, "z": -25.4, "rotYDeg": 15.6, "colW": 6.4, "colD": 7.3, "scale": [1.0, 1.0, 1.0]},
+    {"id": "lod2_478", "name": "Pfefferbergweg 3", "x": 173.0, "z": -331.2, "rotYDeg": 14.5, "colW": 6.5, "colD": 9.8, "scale": [1.0, 1.0, 1.0]},
+    {"id": "lod2_810", "name": "Poststraße 8 (Jugendhaus)", "x": 3.7, "z": 34.0, "rotYDeg": -40.3, "colW": 16.6, "colD": 12.6, "scale": [1.0, 1.0, 1.0]},
+    {"id": "lod2_626", "name": "Künkelinstraße 9 (ALDI SÜD)", "x": 224.8, "z": 432.9, "rotYDeg": -21.8, "colW": 25.0, "colD": 56.0, "scale": [1.0, 1.0, 1.0]},
+    {"id": "lod2_014", "name": "Bahnhof Leutkirch", "x": -447.8, "z": -81.6, "rotYDeg": 113.0, "colW": 37.0, "colD": 14.8, "scale": [1.0, 1.0, 1.0]},
+    {"id": "hero_bockturm", "name": "Bockturm", "x": 202.0, "z": -211.4, "rotYDeg": 14.0, "colW": 5.4, "colD": 5.4, "scale": [1.0, 1.0, 1.0]},
+    {"id": "lod2_284", "name": "Untere Grabenstr. 28 (Harr)", "x": -11.2, "z": -231.4, "rotYDeg": -124.0, "colW": 12.2, "colD": 10.2, "scale": [1.0, 1.0, 1.0]},
+    {"id": "hero_kornhaus", "name": "Kornhaus (Stadtbibliothek)", "x": 109.6, "z": -174.75, "rotYDeg": 290.0, "colW": 14.8, "colD": 17.5, "scale": [1.0, 1.0, 1.0]},
+    {"id": "lod2_119", "name": "Bachstraße 6 (Kunstschule)", "x": 110.4, "z": -151.0, "rotYDeg": 290.5, "colW": 16.0, "colD": 13.8, "scale": [1.0, 1.0, 1.0]},
+    {"id": "lod2_234", "name": "Bachstraße 7 (König Keramik)", "x": 101.9, "z": -112.3, "rotYDeg": 112.0, "colW": 11.6, "colD": 12.4, "scale": [1.0, 1.0, 1.0]},
+    {"id": "hero_dreifaltigkeitskirche", "name": "Dreifaltigkeitskirche", "x": 13.2, "z": -89.1, "rotYDeg": 27.0, "colW": 14.2, "colD": 24.5, "scale": [1.15, 1.15, 1.15]},
+    {"id": "hero_st_martin", "name": "St. Martin Kirche", "x": 208.0, "z": -46.2, "rotYDeg": 288.0, "colW": 19.0, "colD": 37.0, "scale": [1.05, 1.05, 1.05]},
+    {"id": "hero_pulverturm", "name": "Pulverturm", "x": 263.5, "z": -23.1, "rotYDeg": 0.0, "colW": 7.0, "colD": 7.0, "scale": [1.0, 1.0, 1.0]},
+    {"id": "hero_rathaus", "name": "Historisches Rathaus", "x": 170.83, "z": -162.52, "rotYDeg": 299.0, "colW": 14.0, "colD": 20.0, "scale": [1.0, 1.0, 1.0]},
+    {"id": "hero_bockgebaeude", "name": "Bockgebäude", "x": 188.2, "z": -215.4, "rotYDeg": 31.5, "colW": 14.0, "colD": 11.0, "scale": [1.0, 1.0, 1.0]},
+    {"id": "hero_gotisches_haus", "name": "Gotisches Haus", "x": 149.88, "z": -236.92, "rotYDeg": 70.0, "colW": 11.0, "colD": 15.0, "scale": [1.35, 1.35, 1.35]},
+    {"id": "hero_wilhelmshoehe_pavillon", "name": "Wilhelmshöhe Pavillon", "x": 398.1, "z": -90.3, "rotYDeg": 0.0, "colW": 8.0, "colD": 8.0, "scale": [1.0, 1.0, 1.0]},
+]
+
+STATIONS_FROM_MAP_A = [
+    {"id": "gaensbuehl", "title": "Gänsbühl & Historisches Rathaus", "shortLabel": "Gänsbühl", "desc": "Das echte Herz der Leutkircher Altstadt – direkt zwischen Marktstraße, Rathaus, Bockgebäude und dem 33 m hohen Bockturm.", "x": 184.0, "z": -182.0, "radius": 8.5, "color": 0xf97316},
+    {"id": "rewe_bahnhof", "title": "Bahnhofsarkaden (REWE) & Bahnhof", "shortLabel": "Bahnhof / REWE", "desc": "Der westliche Treffpunkt zwischen Bahnhof Leutkirch und den Bahnhofsarkaden.", "x": -180.0, "z": -42.0, "radius": 9.0, "color": 0x38bdf8},
+    {"id": "festhalle", "title": "Festhalle & Friedhof-Park", "shortLabel": "Festhalle", "desc": "Am Seelhausweg direkt vor der Festhalle Leutkirch.", "x": 75.0, "z": 295.0, "radius": 9.0, "color": 0xa855f7},
+    {"id": "wilhelmshoehe", "title": "Wilhelmshöhe Gipfelblick", "shortLabel": "Wilhelmshöhe", "desc": "Hoch oben über der Altstadt auf dem echten DGM1-Berg (1,5× überhöht).", "x": 395.0, "z": -135.0, "radius": 9.5, "color": 0x22c55e},
+    {"id": "steinkuh_hammer", "title": "Steinkuh-Hammer (Viehmarktplatz)", "shortLabel": "🐄 Steinkuh-Hammer", "desc": "Am Bogen der Memminger Straße beim Viehmarktplatz – schwing den Hammer auf die Leutkircher Steinkuh!", "x": 127.4, "z": -299.2, "radius": 10.5, "color": 0xf59e0b, "minigameUrl": "./src/minigames/steinkuh-hammer/simulator.html", "minigameBadge": "Minigame • Steinkuh-Hammer"},
+    {"id": "biber_stadtbach", "title": "Biber am Stadtbach", "shortLabel": "🦫 Biber-Station", "desc": "Direkt am Eschach-Uferweg am Stadtbach – schnapp dir Gegenstände und bewirf den Biber!", "x": 442.7, "z": 135.4, "radius": 10.5, "color": 0x06b6d4, "minigameUrl": "./src/minigames/biber-stadtbach/biber_station.html", "minigameBadge": "Minigame • Biber-Wurfstation"},
+    {"id": "doenerladen_soeder", "title": "Dönerladen Söder", "shortLabel": "🥙 Dönerladen Söder", "desc": "Bestell dir beim Söder-Dönermann einen frischen Döner!", "x": -2.3, "z": 93.8, "radius": 9.5, "color": 0xef4444, "minigameUrl": "./src/minigames/doenerladen-soeder/doener_laden.html", "minigameBadge": "Minigame • Dönerladen Söder"},
+    {"id": "autokino", "title": "Autokino", "shortLabel": "🎬 Autokino", "desc": "Das Leutkircher Autokino – hier entsteht die neue Station!", "x": 200.0, "z": -147.0, "radius": 10.5, "color": 0xec4899},
+]
+
+
+def point_in_poly_xz(px, pz, poly2d):
+    inside = False
+    n = len(poly2d)
+    j = n - 1
+    for i in range(n):
+        xi, zi = poly2d[i]
+        xj, zj = poly2d[j]
+        if ((zi > pz) != (zj > pz)) and (px < (xj - xi) * (pz - zi) / ((zj - zi) or 1e-9) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def min_dist_to_poly_xz(px, pz, poly2d):
+    if point_in_poly_xz(px, pz, poly2d):
+        return -1.0
+    best = 1e9
+    n = len(poly2d)
+    for i in range(n):
+        ax, az = poly2d[i]
+        bx, bz = poly2d[(i + 1) % n]
+        dx = bx - ax
+        dz = bz - az
+        l2 = dx * dx + dz * dz
+        t = 0.0 if l2 < 1e-6 else max(0.0, min(1.0, ((px - ax) * dx + (pz - az) * dz) / l2))
+        d = math.hypot(px - (ax + dx * t), pz - (az + dz * t))
+        if d < best:
+            best = d
+    return best
+
+
+def compute_footprint_fit(poly2d, target_rot_deg):
+    rad = math.radians(target_rot_deg)
+    # Three.js rotation.y: local X -> (cos, -sin), local Z -> (sin, cos)
+    ux, uz = math.cos(rad), -math.sin(rad)
+    vx, vz = math.sin(rad), math.cos(rad)
+    cx = sum(p[0] for p in poly2d) / len(poly2d)
+    cz = sum(p[1] for p in poly2d) / len(poly2d)
+    us = [(p[0] - cx) * ux + (p[1] - cz) * uz for p in poly2d]
+    vs = [(p[0] - cx) * vx + (p[1] - cz) * vz for p in poly2d]
+    return cx, cz, (max(us) - min(us)), (max(vs) - min(vs))
+
+
 def build_buildings(get_height):
-    print(f"3) Extrahiere echte 3D-LoD2-Gebäude im Map-B-Ausschnitt...")
-    wall_coords = []
-    roof_coords = []
-    bldg_bboxes = []
-    count = 0
+    print("3) Extrahiere echte 3D-LoD2-Gebäude im Map-B-Ausschnitt & gleiche Hero-/Custom-Kubaturen ab...")
+    candidates = []
 
     for lod2_zip_path in LOD2_ZIPS:
         with zipfile.ZipFile(lod2_zip_path) as zf:
@@ -706,9 +786,9 @@ def build_buildings(get_height):
                         new_gy = get_height(cx, cz)
                         dy = new_gy - orig_gy
 
-                        # Wände (untere Vertices um 2.5 m absenken, damit am steilen Hang kein Spalt entsteht)
                         b_walls = []
                         min_y_b = min(p[1] for p in best_gpoly)
+                        max_y_world = new_gy + 4.0
                         for ws in elem.findall(".//" + NS_BLDG + "WallSurface"):
                             for pl in ws.findall(".//" + NS_GML + "posList"):
                                 if pl.text:
@@ -716,6 +796,8 @@ def build_buildings(get_height):
                                     shifted = []
                                     for x, y, z in pts:
                                         sy = y + dy
+                                        if sy > max_y_world:
+                                            max_y_world = sy
                                         if y <= min_y_b + 0.35:
                                             sy -= 2.5
                                         shifted.append((x, sy, z))
@@ -726,49 +808,185 @@ def build_buildings(get_height):
                             for pl in rs.findall(".//" + NS_GML + "posList"):
                                 if pl.text:
                                     pts = parse_poslist_3d(pl.text)
-                                    shifted = [(x, y + dy, z) for x, y, z in pts]
+                                    shifted = []
+                                    for x, y, z in pts:
+                                        sy = y + dy
+                                        if sy > max_y_world:
+                                            max_y_world = sy
+                                        shifted.append((x, sy, z))
                                     b_roofs.extend(triangulate_3d_polygon(shifted, force_up_y=True))
 
                         if not b_walls and not b_roofs:
                             elem.clear()
                             continue
 
-                        for tri in b_walls:
-                            for x, y, z in tri:
-                                wall_coords.extend((x, y, z))
-                        for tri in b_roofs:
-                            for x, y, z in tri:
-                                roof_coords.extend((x, y, z))
-
-                        xs = [p[0] for p in best_gpoly]
-                        zs = [p[2] for p in best_gpoly]
-                        bldg_bboxes.append((min(xs), min(zs), max(xs), max(zs)))
-                        count += 1
+                        poly2d = [(p[0], p[2]) for p in best_gpoly]
+                        candidates.append({
+                            "cx": cx,
+                            "cz": cz,
+                            "area": best_area,
+                            "poly2d": poly2d,
+                            "baseY": new_gy,
+                            "maxY": max_y_world,
+                            "walls": b_walls,
+                            "roofs": b_roofs,
+                        })
                         elem.clear()
 
+    # Hero- & Street-View-Custom-Gebäude gegen LoD2-Kandidaten abgleichen & ausschließen
+    excluded_idx = set()
+    hero_fits = {}
+    uncertain = []
+
+    for spec in HERO_CUSTOM_SPECS:
+        sx, sz = spec["x"], spec["z"]
+        match_r = max(8.0, max(spec["colW"] * spec["scale"][0], spec["colD"] * spec["scale"][2]) * 0.52)
+        best_i = None
+        best_d = 1e9
+        containing = []
+
+        for i, cand in enumerate(candidates):
+            if i in excluded_idx:
+                continue
+            d = math.hypot(cand["cx"] - sx, cand["cz"] - sz)
+            if point_in_poly_xz(sx, sz, cand["poly2d"]):
+                containing.append((d, i))
+            elif d <= match_r and d < best_d:
+                best_d = d
+                best_i = i
+
+        if containing:
+            containing.sort()
+            chosen_i = containing[0][1]
+            excluded_idx.add(chosen_i)
+            for _, other_i in containing[1:]:
+                if math.hypot(candidates[other_i]["cx"] - sx, candidates[other_i]["cz"] - sz) <= 6.5:
+                    excluded_idx.add(other_i)
+        elif best_i is not None:
+            chosen_i = best_i
+            excluded_idx.add(chosen_i)
+            if best_d > 7.5:
+                uncertain.append(f"{spec['id']} ({spec['name']}): nächstes LoD2 {best_d:.1f} m entfernt")
+        else:
+            chosen_i = None
+            uncertain.append(f"{spec['id']} ({spec['name']}): kein passendes LoD2 gefunden – nutze Map-A-Position")
+
+        if chosen_i is not None:
+            cand = candidates[chosen_i]
+            fcx, fcz, lod_w, lod_d = compute_footprint_fit(cand["poly2d"], spec["rotYDeg"])
+            hero_fits[spec["id"]] = {
+                "cx": round(fcx, 2),
+                "cz": round(fcz, 2),
+                "lodW": round(lod_w, 2),
+                "lodD": round(lod_d, 2),
+                "lodH": round(cand["maxY"] - cand["baseY"], 2),
+                "matched": True,
+            }
+        else:
+            hero_fits[spec["id"]] = {
+                "cx": round(sx, 2),
+                "cz": round(sz, 2),
+                "lodW": round(spec["colW"] * spec["scale"][0], 2),
+                "lodD": round(spec["colD"] * spec["scale"][2], 2),
+                "lodH": 10.0,
+                "matched": False,
+            }
+
+    if uncertain:
+        print("   ⚠️ Unsichere Hero-/Custom-Zuordnungen:")
+        for u in uncertain:
+            print("     -", u)
+
+    wall_coords = []
+    roof_coords = []
+    bldg_polys = []
+    kept_polys_for_check = []
+    count = 0
+
+    for i, cand in enumerate(candidates):
+        if i in excluded_idx:
+            continue
+        for tri in cand["walls"]:
+            for x, y, z in tri:
+                wall_coords.extend((x, y, z))
+        for tri in cand["roofs"]:
+            for x, y, z in tri:
+                roof_coords.extend((x, y, z))
+        flat = [round(cand["maxY"], 1)]
+        for x, z in cand["poly2d"]:
+            flat.append(round(x, 1))
+            flat.append(round(z, 1))
+        bldg_polys.append(flat)
+        kept_polys_for_check.append(cand["poly2d"])
+        count += 1
+
+    # Minigame-Stationen gegen alle Gebäude (LoD2 + Hero-Boxen) freiprüfen
+    verified_stations = []
+    for st in STATIONS_FROM_MAP_A:
+        sx, sz = st["x"], st["z"]
+
+        def is_clear(px, pz):
+            for poly in kept_polys_for_check:
+                if min_dist_to_poly_xz(px, pz, poly) < 3.5:
+                    return False
+            for sp in HERO_CUSTOM_SPECS:
+                hf = hero_fits[sp["id"]]
+                hx, hz = hf["cx"], hf["cz"]
+                hr = min(hf["lodW"], hf["lodD"]) * 0.48 + 3.2
+                if math.hypot(px - hx, pz - hz) < hr:
+                    return False
+            return True
+
+        found_x, found_z = sx, sz
+        nudged = False
+        if not is_clear(sx, sz):
+            for r in (4, 7, 10, 14, 18, 24, 30):
+                hit = False
+                for k in range(24):
+                    ang = (k / 24.0) * math.tau
+                    tx = sx + math.cos(ang) * r
+                    tz = sz + math.sin(ang) * r
+                    if MIN_X + 20 <= tx <= MAX_X - 20 and MIN_Z + 20 <= tz <= MAX_Z - 20 and is_clear(tx, tz):
+                        found_x, found_z = tx, tz
+                        nudged = True
+                        hit = True
+                        break
+                if hit:
+                    break
+        if nudged:
+            print(f"   📍 Station '{st['id']}' freigerückt: ({sx:.1f}, {sz:.1f}) -> ({found_x:.1f}, {found_z:.1f})")
+        verified_stations.append({**st, "x": round(found_x, 2), "z": round(found_z, 2)})
+
     quant_scale = 20.0
+
     def pack_coords(coords):
         q = [max(-32767, min(32767, int(round(v * quant_scale)))) for v in coords]
         return base64.b64encode(struct.pack(f"<{len(q)}h", *q)).decode("ascii")
 
     wall_b64 = pack_coords(wall_coords)
     roof_b64 = pack_coords(roof_coords)
-    print(f"   Gebäude extrahiert: {count} ({len(wall_coords)//9} Wand-Tris, {len(roof_coords)//9} Dach-Tris)")
-    return count, quant_scale, wall_b64, roof_b64, bldg_bboxes
+    print(
+        f"   Gebäude: {count} generische LoD2 behalten ({len(excluded_idx)} durch Hero/Custom ersetzt), "
+        f"{len(wall_coords)//9} Wand-Tris, {len(roof_coords)//9} Dach-Tris"
+    )
+    return count, quant_scale, wall_b64, roof_b64, bldg_polys, hero_fits, verified_stations
 
 
 def main():
     roads, junctions, areas, waters_line, waters_poly = load_osm_features()
     _, heights_b64, get_height, orig_max, exag_max = build_terrain(roads)
-    bldg_count, quant_scale, wall_b64, roof_b64, _ = build_buildings(get_height)
+    bldg_count, quant_scale, wall_b64, roof_b64, bldg_polys, hero_fits, stations = build_buildings(get_height)
 
     os.makedirs(os.path.dirname(OUT_JS), exist_ok=True)
     with open(OUT_JS, "w", encoding="utf-8") as f:
-        f.write("// Automatisch generiert durch tools/map_b/build_map_b.py (isolierter Map-B-Prototyp)\n")
+        f.write("// Automatisch generiert durch tools/map_b/build_map_b.py (isolierter Map-B-Prototyp, B-1.2)\n")
         f.write("export const MAP_B_DATA = {\n")
         f.write(f"  bounds: {{ minX: {MIN_X}, maxX: {MAX_X}, minZ: {MIN_Z}, maxZ: {MAX_Z}, sizeX: {SIZE_X}, sizeZ: {SIZE_Z} }},\n")
         f.write(f"  terrain: {{ segX: {SEG_X}, segZ: {SEG_Z}, refElevM: {REF_ELEV_M}, hillExagFactor: {HILL_EXAG_FACTOR}, origMaxH: {orig_max:.2f}, maxH: {exag_max:.2f}, heightsCmB64: {json.dumps(heights_b64)} }},\n")
         f.write(f"  buildings: {{ count: {bldg_count}, quantScale: {quant_scale}, wallTrisB64: {json.dumps(wall_b64)}, roofTrisB64: {json.dumps(roof_b64)} }},\n")
+        f.write(f"  bldgPolys: {json.dumps(bldg_polys, ensure_ascii=False, separators=(',', ':'))},\n")
+        f.write(f"  heroFits: {json.dumps(hero_fits, ensure_ascii=False, separators=(',', ':'))},\n")
+        f.write(f"  stations: {json.dumps(stations, ensure_ascii=False, separators=(',', ':'))},\n")
         f.write(f"  roads: {json.dumps(roads, ensure_ascii=False, separators=(',', ':'))},\n")
         f.write(f"  junctions: {json.dumps(junctions, ensure_ascii=False, separators=(',', ':'))},\n")
         f.write(f"  areas: {json.dumps(areas, ensure_ascii=False, separators=(',', ':'))},\n")
