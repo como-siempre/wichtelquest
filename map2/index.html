@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <base href="../" />
+  <title>Leutkirch · Map 2 (OSM + LoD2 + Hero + Editor + Wetter)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #0f172a;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    canvas { display: block; }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(100, 116, 139, 0.45);
+      box-shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
+    }
+    .vehicle-card { transition: all 0.2s ease; }
+    .vehicle-card.selected {
+      border-color: #ef4444;
+      background: rgba(239, 68, 68, 0.16);
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.45);
+    }
+  </style>
+</head>
+<body class="text-slate-100 font-sans">
+  <div id="viewport" class="w-full h-full"></div>
+
+  <!-- Globales Drag-and-Drop Overlay für eigene 3D-Fahrzeuge (.glb) -->
+  <div id="glb-drop-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md border-4 border-dashed border-red-500 flex flex-col items-center justify-center pointer-events-none">
+    <div class="text-5xl mb-3">🚗</div>
+    <div class="text-2xl sm:text-3xl font-extrabold text-white">3D-Fahrzeug (.glb) hier loslassen</div>
+    <div class="text-sm text-red-200 mt-1">Ersetzt das aktuelle Fahrzeug (Auto-Skalierung auf 4,5 m &amp; Glas-Fix)</div>
+  </div>
+
+  <!-- Lade-Indikator für GLB-Fahrzeuge -->
+  <div id="glb-loading-overlay" class="hidden fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center">
+    <div class="glass-panel rounded-2xl px-6 py-5 flex items-center gap-4 border-red-500/40">
+      <div class="w-8 h-8 rounded-full border-4 border-slate-700 border-t-red-500 animate-spin shrink-0"></div>
+      <div>
+        <div id="glb-loading-title" class="text-sm font-bold text-white">Lade 3D-Fahrzeug…</div>
+        <div id="glb-loading-sub" class="text-xs text-slate-400">Bitte kurz warten (Mesh &amp; Texturen werden verarbeitet)</div>
+      </div>
+    </div>
+  </div>
+
+  <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" />
+
+  <!-- Vorgeschaltetes Spiel- & Fahrzeugauswahl-Menü -->
+  <div id="login-overlay" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/72 backdrop-blur-sm overflow-y-auto">
+    <div class="glass-panel w-full max-w-2xl rounded-2xl p-5 sm:p-7 my-auto border-slate-600/50">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-700/60 pb-4 mb-5">
+        <div>
+          <span class="inline-block px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase rounded-full bg-red-500/20 text-red-300 border border-red-500/35 mb-1">
+            Map 2 &middot; OSM-Straßen + LoD2 + DGM1
+          </span>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Wichtel-Quest</h1>
+        </div>
+        <p class="text-xs text-slate-300 max-w-xs leading-relaxed">
+          Leutkirch im Allgäu mit exakten OSM-Straßenbreiten, Wilhelmshöhe (1,5×), Kreisverkehren, Brücken, 24 Hero-Gebäuden &amp; Alpen-Panorama.
+        </p>
+      </div>
+
+      <!-- Fahrzeugauswahl -->
+      <div class="mb-4">
+        <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2.5">
+          1. Fahrzeug wählen
+        </label>
+        <div id="vehicle-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+
+        <div class="mt-3 p-3 rounded-xl bg-slate-900/75 border border-red-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-white">Eigenes 3D-Fahrzeug (.glb)</div>
+            <p id="login-glb-status" class="text-[11px] text-slate-400 mt-0.5 truncate">
+              Ziehe eine .glb-Datei ins Fenster oder wähle sie aus
+            </p>
+          </div>
+          <button
+            id="login-glb-upload-btn"
+            type="button"
+            class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition shrink-0 cursor-pointer"
+          >
+            📂 GLB laden
+          </button>
+        </div>
+      </div>
+
+      <!-- Fahrername -->
+      <div class="mb-5">
+        <label for="player-name-input" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+          2. Spielername (optional)
+        </label>
+        <input
+          id="player-name-input"
+          type="text"
+          maxlength="24"
+          placeholder="z. B. Paul, Papa, Wichtel…"
+          class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 text-sm"
+        />
+      </div>
+
+      <!-- Start -->
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-700/60 pt-4">
+        <div class="text-[11px] text-slate-400">
+          <span class="text-slate-200 font-semibold">WASD / Pfeile</span> · <span class="text-amber-300 font-semibold">Shift = Turbo</span> · <span class="text-slate-200 font-semibold">Space = Drift</span> · <span class="text-slate-200 font-semibold">Enter / X</span> = Start
+        </div>
+        <button
+          id="start-drive-btn"
+          type="button"
+          class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-extrabold text-sm tracking-wide shadow-lg shadow-red-600/30 transition cursor-pointer"
+        >
+          Fahrt starten →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Left Panel -->
+  <div class="fixed top-3 left-3 max-w-xs glass-panel rounded-xl p-3 text-xs space-y-2 z-20">
+    <div>
+      <div class="flex items-center justify-between gap-2">
+        <div class="font-bold text-sm text-white">Leutkirch · Map 2</div>
+        <span id="modeLabel" class="px-1.5 py-0.5 rounded bg-emerald-600/30 border border-emerald-400/50 text-emerald-200 text-[10px] font-semibold uppercase tracking-wide">Fahrmodus</span>
+      </div>
+      <div id="hudVehicleName" class="text-[11px] font-semibold text-amber-300 mt-0.5 truncate">VW Caddy (Rot)</div>
+      <div id="statsText" class="text-slate-300 mt-0.5 leading-snug">Lade Geodaten…</div>
+    </div>
+
+    <div class="flex gap-1.5 pt-1 border-t border-slate-700/70">
+      <button id="btnModeToggle" class="flex-1 px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/60 font-semibold text-white transition-colors">
+        🎥 Freie Kamera (C)
+      </button>
+      <button id="btnResetCar" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 font-semibold text-slate-100 transition-colors">
+        ↺ (R)
+      </button>
+    </div>
+
+    <div class="flex gap-1.5">
+      <button id="btnOpenMenu" class="flex-1 px-2 py-1.5 rounded-lg bg-red-600/80 hover:bg-red-500 border border-red-400/60 font-semibold text-white transition-colors">
+        🚗 Fahrzeug / Menü
+      </button>
+      <button id="editor-toggle-btn" class="px-2 py-1.5 rounded-lg bg-amber-600/80 hover:bg-amber-500 border border-amber-400/60 font-semibold text-white transition-colors">
+        🛠️ [E]
+      </button>
+      <button id="weather-toggle-btn" class="px-2 py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-500 border border-sky-400/60 font-semibold text-white transition-colors">
+        🌤️ [V]
+      </button>
+    </div>
+
+    <!-- Wetter- & Tageszeiten-Panel -->
+    <div id="weather-panel" class="hidden rounded-lg bg-slate-950/70 border border-sky-400/30 p-2.5 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="font-bold text-sky-200 text-[11px] uppercase tracking-wider">Wetter &amp; Tageszeit</span>
+        <button id="weather-panel-close" type="button" class="text-slate-400 hover:text-white text-sm leading-none px-1">×</button>
+      </div>
+      <div class="grid grid-cols-4 gap-1">
+        <button type="button" data-weather-mode="clear" class="weather-mode-btn px-1 py-1 rounded border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold">☀️ Klar</button>
+        <button type="button" data-weather-mode="snow" class="weather-mode-btn px-1 py-1 rounded border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold">❄️ Schnee</button>
+        <button type="button" data-weather-mode="rain" class="weather-mode-btn px-1 py-1 rounded border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold">🌧️ Regen</button>
+        <button type="button" data-weather-mode="fog" class="weather-mode-btn px-1 py-1 rounded border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold">🌫️ Nebel</button>
+      </div>
+      <div class="grid grid-cols-4 gap-1">
+        <button type="button" data-time-mode="morning" class="time-mode-btn px-1 py-1 rounded border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold">🌅 Morgen</button>
+        <button type="button" data-time-mode="noon" class="time-mode-btn px-1 py-1 rounded border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold">☀️ Mittag</button>
+        <button type="button" data-time-mode="sunset" class="time-mode-btn px-1 py-1 rounded border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold">🌇 Abend</button>
+        <button type="button" data-time-mode="night" class="time-mode-btn px-1 py-1 rounded border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-semibold">🌙 Nacht</button>
+      </div>
+      <div class="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800">
+        <button type="button" data-preset-weather="clear" data-preset-time="noon" class="px-1.5 py-1 rounded border border-slate-700 bg-slate-800/70 hover:bg-slate-700 text-[11px] text-amber-200">☀️ Sommertag</button>
+        <button type="button" data-preset-weather="snow" data-preset-time="night" class="px-1.5 py-1 rounded border border-slate-700 bg-slate-800/70 hover:bg-slate-700 text-[11px] text-cyan-200">✨ Winter-Nacht</button>
+        <button type="button" data-preset-weather="fog" data-preset-time="morning" class="px-1.5 py-1 rounded border border-slate-700 bg-slate-800/70 hover:bg-slate-700 text-[11px] text-slate-200">🌅 Nebel-Morgen</button>
+        <button type="button" data-preset-weather="rain" data-preset-time="sunset" class="px-1.5 py-1 rounded border border-slate-700 bg-slate-800/70 hover:bg-slate-700 text-[11px] text-orange-200">🌧️ Regen-Abend</button>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap gap-1 pt-1 border-t border-slate-700/70">
+      <button data-preset="altstadt" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600">Altstadt</button>
+      <button data-preset="marktstrasse" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600">Marktstraße</button>
+      <button data-preset="bahnhof" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600">Bahnhof</button>
+      <button data-preset="wilhelmshoehe" class="px-2 py-1 rounded bg-amber-600/80 hover:bg-amber-500 border border-amber-400/60">Wilhelmshöhe 1,5×</button>
+      <button data-preset="gesamt" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600">Gesamt</button>
+    </div>
+
+    <!-- Minigame Quick-Jumps -->
+    <div class="flex flex-wrap gap-1 pt-1 border-t border-slate-700/70">
+      <button id="teleport-steinkuh-btn" class="px-2 py-1 rounded bg-amber-700/60 hover:bg-amber-600/80 border border-amber-400/50 text-[11px] font-semibold">🐄 Steinkuh</button>
+      <button id="teleport-biber-btn" class="px-2 py-1 rounded bg-cyan-700/60 hover:bg-cyan-600/80 border border-cyan-400/50 text-[11px] font-semibold">🦫 Biber</button>
+      <button id="teleport-doener-btn" class="px-2 py-1 rounded bg-red-700/60 hover:bg-red-600/80 border border-red-400/50 text-[11px] font-semibold">🥙 Döner</button>
+    </div>
+
+    <div class="grid grid-cols-2 gap-x-2 gap-y-1 pt-1 border-t border-slate-700/70 text-slate-200 text-[11px]">
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkBuildings" type="checkbox" checked class="accent-amber-500" /> Gebäude (LoD2)</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkHero" type="checkbox" checked class="accent-orange-400" /> Hero / Custom</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkMain" type="checkbox" checked class="accent-sky-400" /> Hauptstraßen</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkMinor" type="checkbox" checked class="accent-sky-400" /> Nebenstraßen</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkPath" type="checkbox" checked class="accent-sky-400" /> Wege/Pfade</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkAreas" type="checkbox" checked class="accent-stone-400" /> Plätze/Altstadt</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkTrees" type="checkbox" checked class="accent-emerald-400" /> Wald / Bäume</label>
+      <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkWater" type="checkbox" checked class="accent-blue-400" /> Gewässer/Brücken</label>
+      <label class="flex items-center gap-1.5 cursor-pointer col-span-2"><input id="chkWire" type="checkbox" class="accent-emerald-400" /> Terrain-Wireframe</label>
+    </div>
+
+    <div id="controlsHint" class="text-[11px] text-slate-400 pt-1 border-t border-slate-700/70">
+      WASD/Pfeile = Fahren · Shift = Turbo · Space = Drift · C = Kamera · E = Editor · V = Wetter · R = Reset
+    </div>
+  </div>
+
+  <!-- Toast Box -->
+  <div id="toast-box" class="hidden fixed top-3 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900/92 border border-sky-400/50 text-xs font-semibold text-white shadow-2xl"></div>
+
+  <!-- Speedometer HUD (Bottom-Right) -->
+  <div id="speedHud" class="fixed bottom-3 right-3 glass-panel rounded-xl px-4 py-2.5 min-w-[164px] text-right z-20">
+    <div class="flex items-baseline justify-end gap-2">
+      <span id="gearValue" class="text-lg font-black text-emerald-400 leading-none">D</span>
+      <span id="speedValue" class="text-3xl font-black tabular-nums text-white leading-none">0</span>
+      <span class="text-xs font-semibold text-slate-400">km/h</span>
+    </div>
+    <div class="mt-1 flex items-center justify-end gap-2 text-[11px]">
+      <span id="turboBadge" class="hidden px-1.5 py-0.5 rounded bg-amber-500/30 border border-amber-400/70 text-amber-300 font-bold tracking-wider">TURBO</span>
+      <span id="surfaceValue" class="text-slate-400">Asphalt</span>
+      <span id="altValue" class="font-mono text-slate-300 tabular-nums">0.0 m</span>
+    </div>
+    <div id="carStatus" class="text-[10px] text-slate-400 mt-0.5">Lade VW Caddy…</div>
+  </div>
+
+  <!-- Station Proximity Banner -->
+  <div id="stationPrompt" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-xl px-4 py-2.5 flex items-center gap-3 text-xs border-amber-400/50">
+    <div>
+      <div id="stationPromptTitle" class="font-bold text-white">Station</div>
+      <div id="stationPromptDesc" class="text-slate-300 text-[11px]"></div>
+    </div>
+    <button id="stationLaunchBtn" class="hidden px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-white shrink-0">
+      ▶ Starten [Enter/F]
+    </button>
+  </div>
+
+  <!-- Inspector (erscheint bei Klick auf Straße/Platz in Freier Kamera) -->
+  <div id="inspector" class="hidden fixed bottom-3 left-3 glass-panel rounded-lg px-3 py-2 text-xs space-y-0.5 z-20"></div>
+
+  <!-- Vollbild-Minigame-Overlay -->
+  <div id="minigame-overlay" class="hidden fixed inset-0 z-[70] bg-slate-950 flex flex-col">
+    <div class="h-12 px-4 bg-slate-900 border-b border-slate-700 flex items-center justify-between gap-3 shrink-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="minigame-overlay-badge" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold uppercase text-emerald-300">Minigame</span>
+        <span id="minigame-overlay-title" class="text-sm font-bold text-white truncate">Station</span>
+      </div>
+      <button id="minigame-close-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white">
+        ✕ Zurück zur Map [Esc]
+      </button>
+    </div>
+    <iframe id="minigame-iframe" class="flex-1 w-full border-0 bg-slate-950" title="Wichtelquest Minigame"></iframe>
+  </div>
+
+  <script type="module" src="./src/map_b/mapBScene.js?v=1.4"></script>
+</body>
+</html>

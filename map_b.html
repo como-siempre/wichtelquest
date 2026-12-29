@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Leutkirch Map B – Version B-1.2 (OSM + LoD2 + Hero + Editor + Wetter)</title>
+  <title>Leutkirch · Map 2 (OSM + LoD2 + Hero + Editor + Wetter)</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
   <script type="importmap">
     {
       "imports": {
@@ -14,26 +15,128 @@
     }
   </script>
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0f172a; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #0f172a;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
     canvas { display: block; }
     .glass-panel {
       background: rgba(15, 23, 42, 0.86);
       backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(100, 116, 139, 0.45);
       box-shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
+    }
+    .vehicle-card { transition: all 0.2s ease; }
+    .vehicle-card.selected {
+      border-color: #ef4444;
+      background: rgba(239, 68, 68, 0.16);
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.45);
     }
   </style>
 </head>
 <body class="text-slate-100 font-sans">
   <div id="viewport" class="w-full h-full"></div>
 
+  <!-- Globales Drag-and-Drop Overlay für eigene 3D-Fahrzeuge (.glb) -->
+  <div id="glb-drop-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md border-4 border-dashed border-red-500 flex flex-col items-center justify-center pointer-events-none">
+    <div class="text-5xl mb-3">🚗</div>
+    <div class="text-2xl sm:text-3xl font-extrabold text-white">3D-Fahrzeug (.glb) hier loslassen</div>
+    <div class="text-sm text-red-200 mt-1">Ersetzt das aktuelle Fahrzeug (Auto-Skalierung auf 4,5 m &amp; Glas-Fix)</div>
+  </div>
+
+  <!-- Lade-Indikator für GLB-Fahrzeuge -->
+  <div id="glb-loading-overlay" class="hidden fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center">
+    <div class="glass-panel rounded-2xl px-6 py-5 flex items-center gap-4 border-red-500/40">
+      <div class="w-8 h-8 rounded-full border-4 border-slate-700 border-t-red-500 animate-spin shrink-0"></div>
+      <div>
+        <div id="glb-loading-title" class="text-sm font-bold text-white">Lade 3D-Fahrzeug…</div>
+        <div id="glb-loading-sub" class="text-xs text-slate-400">Bitte kurz warten (Mesh &amp; Texturen werden verarbeitet)</div>
+      </div>
+    </div>
+  </div>
+
+  <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" />
+
+  <!-- Vorgeschaltetes Spiel- & Fahrzeugauswahl-Menü -->
+  <div id="login-overlay" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/72 backdrop-blur-sm overflow-y-auto">
+    <div class="glass-panel w-full max-w-2xl rounded-2xl p-5 sm:p-7 my-auto border-slate-600/50">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-700/60 pb-4 mb-5">
+        <div>
+          <span class="inline-block px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase rounded-full bg-red-500/20 text-red-300 border border-red-500/35 mb-1">
+            Map 2 &middot; OSM-Straßen + LoD2 + DGM1
+          </span>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Wichtel-Quest</h1>
+        </div>
+        <p class="text-xs text-slate-300 max-w-xs leading-relaxed">
+          Leutkirch im Allgäu mit exakten OSM-Straßenbreiten, Wilhelmshöhe (1,5×), Kreisverkehren, Brücken, 24 Hero-Gebäuden &amp; Alpen-Panorama.
+        </p>
+      </div>
+
+      <!-- Fahrzeugauswahl -->
+      <div class="mb-4">
+        <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2.5">
+          1. Fahrzeug wählen
+        </label>
+        <div id="vehicle-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+
+        <div class="mt-3 p-3 rounded-xl bg-slate-900/75 border border-red-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-white">Eigenes 3D-Fahrzeug (.glb)</div>
+            <p id="login-glb-status" class="text-[11px] text-slate-400 mt-0.5 truncate">
+              Ziehe eine .glb-Datei ins Fenster oder wähle sie aus
+            </p>
+          </div>
+          <button
+            id="login-glb-upload-btn"
+            type="button"
+            class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition shrink-0 cursor-pointer"
+          >
+            📂 GLB laden
+          </button>
+        </div>
+      </div>
+
+      <!-- Fahrername -->
+      <div class="mb-5">
+        <label for="player-name-input" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+          2. Spielername (optional)
+        </label>
+        <input
+          id="player-name-input"
+          type="text"
+          maxlength="24"
+          placeholder="z. B. Paul, Papa, Wichtel…"
+          class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 text-sm"
+        />
+      </div>
+
+      <!-- Start -->
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-700/60 pt-4">
+        <div class="text-[11px] text-slate-400">
+          <span class="text-slate-200 font-semibold">WASD / Pfeile</span> · <span class="text-amber-300 font-semibold">Shift = Turbo</span> · <span class="text-slate-200 font-semibold">Space = Drift</span> · <span class="text-slate-200 font-semibold">Enter / X</span> = Start
+        </div>
+        <button
+          id="start-drive-btn"
+          type="button"
+          class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-extrabold text-sm tracking-wide shadow-lg shadow-red-600/30 transition cursor-pointer"
+        >
+          Fahrt starten →
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Top-Left Panel -->
   <div class="fixed top-3 left-3 max-w-xs glass-panel rounded-xl p-3 text-xs space-y-2 z-20">
     <div>
       <div class="flex items-center justify-between gap-2">
-        <div class="font-bold text-sm text-white">Leutkirch · Map B-1.2</div>
+        <div class="font-bold text-sm text-white">Leutkirch · Map 2</div>
         <span id="modeLabel" class="px-1.5 py-0.5 rounded bg-emerald-600/30 border border-emerald-400/50 text-emerald-200 text-[10px] font-semibold uppercase tracking-wide">Fahrmodus</span>
       </div>
+      <div id="hudVehicleName" class="text-[11px] font-semibold text-amber-300 mt-0.5 truncate">VW Caddy (Rot)</div>
       <div id="statsText" class="text-slate-300 mt-0.5 leading-snug">Lade Geodaten…</div>
     </div>
 
@@ -47,11 +150,14 @@
     </div>
 
     <div class="flex gap-1.5">
-      <button id="editor-toggle-btn" class="flex-1 px-2 py-1.5 rounded-lg bg-amber-600/80 hover:bg-amber-500 border border-amber-400/60 font-semibold text-white transition-colors">
-        🛠️ Editor [E]
+      <button id="btnOpenMenu" class="flex-1 px-2 py-1.5 rounded-lg bg-red-600/80 hover:bg-red-500 border border-red-400/60 font-semibold text-white transition-colors">
+        🚗 Fahrzeug / Menü
       </button>
-      <button id="weather-toggle-btn" class="flex-1 px-2 py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-500 border border-sky-400/60 font-semibold text-white transition-colors">
-        🌤️ Wetter [V]
+      <button id="editor-toggle-btn" class="px-2 py-1.5 rounded-lg bg-amber-600/80 hover:bg-amber-500 border border-amber-400/60 font-semibold text-white transition-colors">
+        🛠️ [E]
+      </button>
+      <button id="weather-toggle-btn" class="px-2 py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-500 border border-sky-400/60 font-semibold text-white transition-colors">
+        🌤️ [V]
       </button>
     </div>
 
@@ -117,8 +223,9 @@
   <div id="toast-box" class="hidden fixed top-3 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900/92 border border-sky-400/50 text-xs font-semibold text-white shadow-2xl"></div>
 
   <!-- Speedometer HUD (Bottom-Right) -->
-  <div id="speedHud" class="fixed bottom-3 right-3 glass-panel rounded-xl px-4 py-2.5 min-w-[150px] text-right z-20">
-    <div class="flex items-baseline justify-end gap-1.5">
+  <div id="speedHud" class="fixed bottom-3 right-3 glass-panel rounded-xl px-4 py-2.5 min-w-[164px] text-right z-20">
+    <div class="flex items-baseline justify-end gap-2">
+      <span id="gearValue" class="text-lg font-black text-emerald-400 leading-none">D</span>
       <span id="speedValue" class="text-3xl font-black tabular-nums text-white leading-none">0</span>
       <span class="text-xs font-semibold text-slate-400">km/h</span>
     </div>
@@ -158,6 +265,6 @@
     <iframe id="minigame-iframe" class="flex-1 w-full border-0 bg-slate-950" title="Wichtelquest Minigame"></iframe>
   </div>
 
-  <script type="module" src="./src/map_b/mapBScene.js"></script>
+  <script type="module" src="./src/map_b/mapBScene.js?v=1.4"></script>
 </body>
 </html>

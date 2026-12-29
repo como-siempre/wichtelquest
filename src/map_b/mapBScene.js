@@ -89,9 +89,9 @@ canvasContainer.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const skyColor = new THREE.Color(MAP_CONFIG.colors.skyAndFog);
 scene.background = skyColor;
-scene.fog = new THREE.Fog(skyColor, MAP_CONFIG.lighting.fogNear, MAP_CONFIG.lighting.fogFar);
+scene.fog = new THREE.Fog(skyColor, 950, 3200);
 
-const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 5000);
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 6500);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
@@ -319,8 +319,8 @@ const bridgeAbutmentMat = new THREE.MeshStandardMaterial({ color: '#7B8794', rou
 const bridgeCurbMat = new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.85, metalness: 0.06 });
 const bridgeRailMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.55, metalness: 0.55 });
 
-function buildRibbonMesh(pts, width, closed, yLift, mat, meta, useUv = false, tileLength = 14) {
-  const dense = densifyPolyline(pts, closed, 3.6);
+function buildRibbonMesh(pts, width, closed, yLift, mat, meta, useUv = false, tileLength = 14, maxStep = 2.4) {
+  const dense = densifyPolyline(pts, closed, maxStep);
   if (dense.length < 2) return null;
   const hw = width * 0.5;
   const n = dense.length;
@@ -513,9 +513,9 @@ buildAltstadtPaving();
 // =========================================================================
 const ROAD_BUCKET = 20.0;
 const roadSegHash = new Map();
-const roadLiftByTier = { main: 0.28, minor: 0.22, ped: 0.20, path: 0.18 };
+const roadLiftByTier = { main: 0.25, minor: 0.21, ped: 0.17, path: 0.14 };
 
-function hashRoadSeg(ax, az, bx, bz, hw, lift, kind) {
+function hashRoadSeg(ax, az, bx, bz, hw, lift, kind, hasCrown = false) {
   const pad = hw + 2.0;
   const x0 = Math.floor((Math.min(ax, bx) - pad) / ROAD_BUCKET);
   const x1 = Math.floor((max(ax, bx) + pad) / ROAD_BUCKET);
@@ -525,15 +525,252 @@ function hashRoadSeg(ax, az, bx, bz, hw, lift, kind) {
     for (let iz = z0; iz <= z1; iz++) {
       const key = `${ix},${iz}`;
       if (!roadSegHash.has(key)) roadSegHash.set(key, []);
-      roadSegHash.get(key).push({ ax, az, bx, bz, hw, lift, kind });
+      roadSegHash.get(key).push({ ax, az, bx, bz, hw, lift, kind, hasCrown });
     }
   }
 }
 const max = Math.max;
 
+// Große Boden-Schürze unterhalb des DGM1-Ausschnitts (kein leerer Spalt am Horizont)
+const skirtGeo = new THREE.PlaneGeometry(7500, 7500);
+skirtGeo.rotateX(-Math.PI / 2);
+const skirtMesh = new THREE.Mesh(
+  skirtGeo,
+  new THREE.MeshStandardMaterial({ color: '#94BA6C', roughness: 0.96, metalness: 0.0 })
+);
+skirtMesh.position.set(cxWorld, -1.5, czWorld);
+skirtMesh.receiveShadow = true;
+mapRoot.add(skirtMesh);
+
+// =========================================================================
+// MAP-A-KREISVERKEHRE AN EXAKTEN OSM-ZENTREN (TERRAIN-KONFORM)
+// =========================================================================
+const ROUNDABOUT_DEFS = [
+  {
+    id: 'hero_kreisverkehr_bahnhof',
+    name: 'Kreisverkehr Europaplatz (Bahnhofstraße / Karlstraße)',
+    groupName: 'Hero_Kreisverkehr_Europaplatz',
+    x: -56.1,
+    z: -171.8,
+    outerRadius: 15.6
+  },
+  {
+    id: 'hero_kreisverkehr_poststrasse',
+    name: 'Kreisverkehr Poststraße / Wangener Straße',
+    groupName: 'Hero_Kreisverkehr_Poststrasse_Wangener',
+    x: 23.6,
+    z: 113.2,
+    outerRadius: 17.5
+  },
+  {
+    id: 'hero_kreisverkehr_bhf',
+    name: 'Kreisverkehr Bahnhof Leutkirch',
+    groupName: 'Hero_Kreisverkehr_Bahnhof_Leutkirch',
+    x: -415.2,
+    z: -96.8,
+    outerRadius: 15.5
+  }
+];
+const ROUNDABOUT_LIFT = 0.26;
+
+function createRoundaboutTexture() {
+  const rbCanvas = document.createElement('canvas');
+  rbCanvas.width = 512;
+  rbCanvas.height = 512;
+  const rctx = rbCanvas.getContext('2d');
+  rctx.fillStyle = MAP_CONFIG.colors.roadAsphalt;
+  rctx.fillRect(0, 0, 512, 512);
+  rctx.strokeStyle = MAP_CONFIG.colors.roadCurb;
+  rctx.lineWidth = 14;
+  rctx.beginPath();
+  rctx.arc(256, 256, 246, 0, Math.PI * 2);
+  rctx.stroke();
+  rctx.strokeStyle = MAP_CONFIG.colors.roadLine;
+  rctx.lineWidth = 5;
+  rctx.setLineDash([18, 16]);
+  rctx.beginPath();
+  rctx.arc(256, 256, 178, 0, Math.PI * 2);
+  rctx.stroke();
+  rctx.setLineDash([]);
+  rctx.fillStyle = 'rgba(241, 239, 234, 0.85)';
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    rctx.save();
+    rctx.translate(256 + Math.cos(a) * 178, 256 + Math.sin(a) * 178);
+    rctx.rotate(a - Math.PI / 2);
+    rctx.beginPath();
+    rctx.moveTo(0, -18);
+    rctx.lineTo(11, 6);
+    rctx.lineTo(4, 6);
+    rctx.lineTo(4, 18);
+    rctx.lineTo(-4, 18);
+    rctx.lineTo(-4, 6);
+    rctx.lineTo(-11, 6);
+    rctx.closePath();
+    rctx.fill();
+    rctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(rbCanvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function buildTerrainConformingDisc(cx, cz, radius, lift, rings = 4, segs = 40) {
+  const pos = [];
+  const uvs = [];
+  const idx = [];
+  pos.push(cx, getTerrainHeight(cx, cz) + lift, cz);
+  uvs.push(0.5, 0.5);
+  for (let ri = 1; ri <= rings; ri++) {
+    const r = (radius * ri) / rings;
+    for (let si = 0; si < segs; si++) {
+      const a = (si / segs) * Math.PI * 2;
+      const vx = cx + Math.cos(a) * r;
+      const vz = cz + Math.sin(a) * r;
+      pos.push(vx, getTerrainHeight(vx, vz) + lift, vz);
+      uvs.push(0.5 + (Math.cos(a) * r) / (radius * 2), 0.5 - (Math.sin(a) * r) / (radius * 2));
+    }
+  }
+  for (let si = 0; si < segs; si++) {
+    const next = (si + 1) % segs;
+    idx.push(0, 1 + next, 1 + si);
+  }
+  for (let ri = 1; ri < rings; ri++) {
+    const r0 = 1 + (ri - 1) * segs;
+    const r1 = 1 + ri * segs;
+    for (let si = 0; si < segs; si++) {
+      const next = (si + 1) % segs;
+      idx.push(r0 + si, r0 + next, r1 + si);
+      idx.push(r0 + next, r1 + next, r1 + si);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const rbTex = createRoundaboutTexture();
+const rbAsphaltMat = new THREE.MeshStandardMaterial({
+  color: '#FFFFFF',
+  map: rbTex,
+  roughness: MAP_CONFIG.materials.roughness,
+  metalness: MAP_CONFIG.materials.metalness,
+  polygonOffset: true,
+  polygonOffsetFactor: -7,
+  polygonOffsetUnits: -7
+});
+const rbMatte = (color, extra = {}) =>
+  new THREE.MeshStandardMaterial({
+    color,
+    roughness: MAP_CONFIG.materials.roughness,
+    metalness: MAP_CONFIG.materials.metalness,
+    ...extra
+  });
+const rbSignPostMat = rbMatte('#8F969E');
+const rbSignBlueMat = rbMatte('#2563EB');
+const rbEdgeMat = new THREE.LineBasicMaterial({
+  color: MAP_CONFIG.colors.edgeLine,
+  transparent: true,
+  opacity: MAP_CONFIG.colors.edgeOpacity
+});
+
+function isPointInsideAnyRoundabout(x, z, pad = 1.0) {
+  for (const rb of ROUNDABOUT_DEFS) {
+    if (Math.hypot(x - rb.x, z - rb.z) < rb.outerRadius + pad) return true;
+  }
+  return false;
+}
+
+for (const rbDef of ROUNDABOUT_DEFS) {
+  const rbY = getTerrainHeight(rbDef.x, rbDef.z);
+  const outerRadius = rbDef.outerRadius;
+  const rbAsphalt = new THREE.Mesh(
+    buildTerrainConformingDisc(rbDef.x, rbDef.z, outerRadius, ROUNDABOUT_LIFT, 4, 40),
+    rbAsphaltMat
+  );
+  rbAsphalt.receiveShadow = true;
+  groups.main.add(rbAsphalt);
+
+  const rbGroup = new THREE.Group();
+  rbGroup.name = rbDef.groupName;
+  rbGroup.position.set(rbDef.x, rbY, rbDef.z);
+
+  const islandScale = Math.min(1, outerRadius / 15.5);
+  const rbApron = new THREE.Mesh(
+    new THREE.CylinderGeometry(5.1 * islandScale, 6.4 * islandScale, 0.28, 24),
+    rbMatte('#CFC8B8')
+  );
+  rbApron.position.y = 0.22;
+  rbApron.receiveShadow = true;
+  rbApron.castShadow = true;
+  addArchitecturalEdges(rbApron, rbEdgeMat, MAP_CONFIG.colors.edgeThresholdDeg);
+  rbGroup.add(rbApron);
+
+  const rbLawn = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.6 * islandScale, 5.0 * islandScale, 0.52, 20),
+    rbMatte('#7FA95A')
+  );
+  rbLawn.position.y = 0.56;
+  rbLawn.receiveShadow = true;
+  rbLawn.castShadow = true;
+  addArchitecturalEdges(rbLawn, rbEdgeMat, MAP_CONFIG.colors.edgeThresholdDeg);
+  rbGroup.add(rbLawn);
+
+  const rbTrunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28 * islandScale, 0.42 * islandScale, 2.4 * islandScale, 6),
+    rbMatte('#8A6B52')
+  );
+  rbTrunk.position.y = 0.8 + 1.1 * islandScale;
+  rbTrunk.castShadow = true;
+  addArchitecturalEdges(rbTrunk, rbEdgeMat, MAP_CONFIG.colors.edgeThresholdDeg);
+  rbGroup.add(rbTrunk);
+
+  const rbCrown = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(2.1 * islandScale, 0),
+    rbMatte('#6DA152', { flatShading: true })
+  );
+  rbCrown.position.y = 0.8 + 3.4 * islandScale;
+  rbCrown.scale.set(1.05, 0.92, 1.05);
+  rbCrown.castShadow = true;
+  addArchitecturalEdges(rbCrown, rbEdgeMat, MAP_CONFIG.colors.edgeThresholdDeg);
+  rbGroup.add(rbCrown);
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    const bush = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.75 * islandScale, 0),
+      rbMatte(i % 2 === 0 ? '#5E8F54' : '#D9824C', { flatShading: true })
+    );
+    bush.position.set(Math.cos(a) * 2.75 * islandScale, 1.05, Math.sin(a) * 2.75 * islandScale);
+    bush.castShadow = true;
+    rbGroup.add(bush);
+
+    const sa = (i / 4) * Math.PI * 2;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 2.1, 6), rbSignPostMat);
+    post.position.set(Math.cos(sa) * 4.1 * islandScale, 1.65, Math.sin(sa) * 4.1 * islandScale);
+    rbGroup.add(post);
+
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 12), rbSignBlueMat);
+    disc.rotation.x = Math.PI / 2;
+    disc.rotation.z = -sa + Math.PI / 2;
+    disc.position.set(Math.cos(sa) * 4.1 * islandScale, 2.55, Math.sin(sa) * 4.1 * islandScale);
+    rbGroup.add(disc);
+  }
+
+  groups.hero.add(rbGroup);
+  rbGroup.updateMatrixWorld(true);
+  const rbBox = new THREE.Box3().setFromObject(rbGroup);
+  const rbColSize = 7.2 * islandScale;
+  addBoxCollider(rbDef.x, rbDef.z, rbColSize, rbColSize, rbDef.id, rbBox.max.y);
+}
+
 for (const a of areas) {
   const mat = a.kind === 'plaza' ? matPlaza : matParking;
-  const lift = a.kind === 'plaza' ? 0.15 : 0.13;
+  const lift = a.kind === 'plaza' ? 0.13 : 0.11;
   const mesh = buildPolygonMesh(a.pts, lift, mat, {
     type: a.kind === 'plaza' ? 'Platz' : 'Parkplatz',
     name: a.name || '(ohne Namen)',
@@ -547,7 +784,7 @@ for (const a of areas) {
 }
 
 for (const wp of watersPoly) {
-  const mesh = buildPolygonMesh(wp.pts, 0.18, matWater, {
+  const mesh = buildPolygonMesh(wp.pts, 0.16, matWater, {
     type: 'Wasserfläche', name: wp.name || 'Gewässer', hw: 'natural=water', widthText: 'Fläche'
   });
   if (mesh) groups.water.add(mesh);
@@ -555,9 +792,9 @@ for (const wp of watersPoly) {
 
 const mainStreamSegs = [];
 for (const wl of watersLine) {
-  const mesh = buildRibbonMesh(wl.pts, wl.w, false, 0.20, matWater, {
+  const mesh = buildRibbonMesh(wl.pts, wl.w, false, 0.18, matWater, {
     type: 'Fließgewässer', name: wl.name || 'Bach', hw: 'waterway', widthText: `${wl.w.toFixed(1)} m`
-  });
+  }, false, 14, 3.0);
   if (mesh) groups.water.add(mesh);
   if (wl.w >= 2.8) {
     for (let i = 0; i < wl.pts.length - 1; i++) {
@@ -585,25 +822,38 @@ for (const rd of roads) {
     lift = roadLiftByTier.ped;
   } else if (rd.hw === 'service') {
     mat = matAsphaltPlainMinor;
-    lift = 0.21;
+    lift = 0.20;
   }
 
-  const mesh = buildRibbonMesh(rd.pts, rd.w, rd.closed, lift, mat, {
-    type: rd.tier === 'main' ? 'Hauptstraße' : rd.tier === 'minor' ? 'Nebenstraße' : 'Weg/Pfad',
-    name: rd.name || '(ohne Namen)',
-    hw: rd.hw,
-    widthText: `${rd.w.toFixed(1)} m (${wSrcLabel[rd.wSrc] || rd.wSrc})`
-  }, useUvFor(useRoadTex), 14);
-  if (mesh) {
-    groups[rd.tier].add(mesh);
-    pickables.push(mesh);
+  // Keine doppelten OSM-Bänder innerhalb der 3 Map-A-Kreisverkehre (verhindert Z-Fighting)
+  const skipRbRibbon = rd.rb && rd.pts.every(([px, pz]) => isPointInsideAnyRoundabout(px, pz, 2.5));
+  const maxStep = rd.tier === 'path' ? 3.2 : 2.4;
+
+  if (!skipRbRibbon) {
+    const mesh = buildRibbonMesh(rd.pts, rd.w, rd.closed, lift, mat, {
+      type: rd.tier === 'main' ? 'Hauptstraße' : rd.tier === 'minor' ? 'Nebenstraße' : 'Weg/Pfad',
+      name: rd.name || '(ohne Namen)',
+      hw: rd.hw,
+      widthText: `${rd.w.toFixed(1)} m (${wSrcLabel[rd.wSrc] || rd.wSrc})`
+    }, useUvFor(useRoadTex), 14, maxStep);
+    if (mesh) {
+      groups[rd.tier].add(mesh);
+      pickables.push(mesh);
+    }
   }
 
-  const segCount = rd.closed ? rd.pts.length : rd.pts.length - 1;
+  // Verdichtete Segmente hashen, damit getGroundInfo() exakt der gerenderten Straßenfläche folgt
+  const densePts = densifyPolyline(rd.pts, rd.closed, maxStep);
+  const segCount = rd.closed ? densePts.length : densePts.length - 1;
   for (let i = 0; i < segCount; i++) {
+    const a = densePts[i];
+    const b = densePts[(i + 1) % densePts.length];
+    hashRoadSeg(a[0], a[1], b[0], b[1], rd.w * 0.5, lift, rd.tier === 'path' ? 'Weg' : 'Asphalt', true);
+  }
+  const origSegCount = rd.closed ? rd.pts.length : rd.pts.length - 1;
+  for (let i = 0; i < origSegCount; i++) {
     const a = rd.pts[i];
     const b = rd.pts[(i + 1) % rd.pts.length];
-    hashRoadSeg(a[0], a[1], b[0], b[1], rd.w * 0.5, lift, rd.tier === 'path' ? 'Weg' : 'Asphalt');
     if (rd.tier === 'main' || (rd.tier === 'minor' && rd.hw !== 'pedestrian')) {
       roadSegsForBridges.push({ id: rd.id, ax: a[0], az: a[1], bx: b[0], bz: b[1], halfW: rd.w * 0.5, lift });
     }
@@ -611,19 +861,17 @@ for (const rd of roads) {
 }
 function useUvFor(b) { return b; }
 
-const discGeo = new THREE.CircleGeometry(1, 16);
-discGeo.rotateX(-Math.PI / 2);
+// Terrain-konforme Kreuzungsscheiben (nie wieder schwebende/eingesunkene Scheiben an Hängen!)
 for (const j of junctions) {
+  if (isPointInsideAnyRoundabout(j.x, j.z, 2.0)) continue;
   const mat = j.tier === 'main' ? matAsphaltPlainMain : matAsphaltPlainMinor;
-  const lift = j.tier === 'main' ? roadLiftByTier.main + 0.005 : roadLiftByTier.minor + 0.005;
-  const m = new THREE.Mesh(discGeo, mat);
-  m.position.set(j.x, getTerrainHeight(j.x, j.z) + lift, j.z);
-  m.scale.setScalar(j.r);
+  const lift = j.tier === 'main' ? roadLiftByTier.main + 0.008 : roadLiftByTier.minor + 0.008;
+  const m = new THREE.Mesh(buildTerrainConformingDisc(j.x, j.z, j.r, lift, 2, 16), mat);
   m.receiveShadow = true;
   groups[j.tier].add(m);
 }
 
-// Automatische Beton-Asphalt-Brücken an allen Eschach-Querungen (Map A Stil)
+// Automatische Beton-Asphalt-Brücken an allen Eschach-Querungen (exakt Map A Stil!)
 const bridges = [];
 const bridgeHits = [];
 for (const rs of roadSegsForBridges) {
@@ -648,85 +896,162 @@ for (const h of bridgeHits) {
     c.z = (c.z * c.count + h.z) / (c.count + 1);
     c.halfW = Math.max(c.halfW, h.halfW);
     c.waterW = Math.max(c.waterW, h.waterW);
+    c.lift = Math.max(c.lift, h.lift);
     c.count += 1;
   }
 }
 for (const cl of bridgeClusters) {
   const W = cl.halfW * 2;
-  const spanLen = Math.min(24, Math.max(cl.waterW + 8.0, (cl.waterW + 4.0) / Math.max(0.45, cl.sinAng)));
+  const baseSpanLen = Math.min(24, Math.max(cl.waterW + 8.0, (cl.waterW + 4.0) / Math.max(0.45, cl.sinAng)));
+  let halfLenPos = baseSpanLen * 0.5;
+  let halfLenNeg = baseSpanLen * 0.5;
+  let rampLenPos = 6.0;
+  let rampLenNeg = 6.0;
+
+  // Bei angrenzendem Kreisverkehr Brückenende & Rampe asymmetrisch kürzen (wie Map A!)
+  for (const rb of ROUNDABOUT_DEFS) {
+    const dx = rb.x - cl.x;
+    const dz = rb.z - cl.z;
+    const along = dx * cl.tx + dz * cl.tz;
+    const across = Math.abs(-dx * cl.tz + dz * cl.tx);
+    if (across > rb.outerRadius + cl.halfW + 4) continue;
+    const maxReach = Math.max(3.5, Math.abs(along) - rb.outerRadius - 1.2);
+    if (along > 0 && halfLenPos + rampLenPos > maxReach) {
+      if (halfLenPos > maxReach - 2.5) halfLenPos = Math.max(3.0, maxReach - 2.5);
+      rampLenPos = Math.max(1.5, Math.min(rampLenPos, maxReach - halfLenPos));
+    } else if (along < 0 && halfLenNeg + rampLenNeg > maxReach) {
+      if (halfLenNeg > maxReach - 2.5) halfLenNeg = Math.max(3.0, maxReach - 2.5);
+      rampLenNeg = Math.max(1.5, Math.min(rampLenNeg, maxReach - halfLenNeg));
+    }
+  }
+
+  const spanLen = halfLenPos + halfLenNeg;
   const halfLen = spanLen * 0.5;
-  const rampLen = 6.0;
-  const h1 = getTerrainHeight(cl.x - cl.tx * (halfLen + 3), cl.z - cl.tz * (halfLen + 3));
-  const h2 = getTerrainHeight(cl.x + cl.tx * (halfLen + 3), cl.z + cl.tz * (halfLen + 3));
-  const hc = getTerrainHeight(cl.x, cl.z);
+  const centerShift = (halfLenPos - halfLenNeg) * 0.5;
+  const deckCenterX = cl.x + cl.tx * centerShift;
+  const deckCenterZ = cl.z + cl.tz * centerShift;
+
+  const h1 = getTerrainHeight(deckCenterX - cl.tx * (halfLen + 3), deckCenterZ - cl.tz * (halfLen + 3));
+  const h2 = getTerrainHeight(deckCenterX + cl.tx * (halfLen + 3), deckCenterZ + cl.tz * (halfLen + 3));
+  const hc = getTerrainHeight(deckCenterX, deckCenterZ);
   const deckY = Math.max(Math.max(h1, h2) + cl.lift + 0.16, hc + 1.65);
 
-  bridges.push({ cx: cl.x, cz: cl.z, tx: cl.tx, tz: cl.tz, halfLen, halfW: cl.halfW, deckY, rampLen });
+  bridges.push({
+    cx: deckCenterX,
+    cz: deckCenterZ,
+    tx: cl.tx,
+    tz: cl.tz,
+    halfLen,
+    halfW: cl.halfW,
+    deckY,
+    lift: cl.lift,
+    rampLenPos,
+    rampLenNeg
+  });
 
   const bg = new THREE.Group();
-  bg.position.set(cl.x, 0, cl.z);
+  bg.position.set(deckCenterX, 0, deckCenterZ);
   bg.rotation.y = Math.atan2(cl.tx, cl.tz);
 
+  // 1. Fahrbahndecke mit Asphalt-Textur
   const deckGeo = new THREE.PlaneGeometry(W, spanLen);
   const uv = deckGeo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * (spanLen / 14));
+  const tileV = spanLen / 15.0;
+  for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * tileV);
+  uv.needsUpdate = true;
   deckGeo.rotateX(-Math.PI / 2);
   const deckMesh = new THREE.Mesh(deckGeo, bridgeDeckMat);
   deckMesh.position.y = deckY + 0.02;
   deckMesh.receiveShadow = true;
   bg.add(deckMesh);
 
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(W + 1.0, 0.45, spanLen), bridgeConcreteMat);
-  slab.position.y = deckY - 0.22;
-  slab.castShadow = true; slab.receiveShadow = true;
+  // 2. Massiver hellgrauer Beton-Überbau & markante Seitenträger (Map A)
+  const slabThickness = 0.68;
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(W + 0.9, slabThickness, spanLen), bridgeConcreteMat);
+  slab.position.y = deckY - slabThickness * 0.5;
+  slab.castShadow = true;
+  slab.receiveShadow = true;
   bg.add(slab);
 
-  for (const s of [-1, 1]) {
-    const girder = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.65, spanLen), bridgeGirderMat);
-    girder.position.set(s * (cl.halfW + 0.28), deckY - 0.45, 0);
+  const girderX = W * 0.5 + 0.34;
+  [-girderX, girderX].forEach((gx) => {
+    const girder = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.78, spanLen + 0.2), bridgeGirderMat);
+    girder.position.set(gx, deckY - 0.36, 0);
     girder.castShadow = true;
+    girder.receiveShadow = true;
     bg.add(girder);
+  });
 
-    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, spanLen), bridgeCurbMat);
-    curb.position.set(s * (cl.halfW + 0.28), deckY + 0.11, 0);
+  // 3. Zwei tiefe Beton-Widerlager an den Brückenenden
+  [-(halfLen - 0.8), halfLen - 0.8].forEach((az) => {
+    const abutment = new THREE.Mesh(new THREE.BoxGeometry(W + 1.1, 3.4, 1.5), bridgeAbutmentMat);
+    abutment.position.set(0, deckY - slabThickness - 1.45, az);
+    abutment.castShadow = true;
+    abutment.receiveShadow = true;
+    bg.add(abutment);
+  });
+
+  // 4. Beton-Bordsteine & zweistufige dunkelgraue Metall-Geländer
+  const railX = W * 0.5 + 0.34;
+  [-railX, railX].forEach((rx) => {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, spanLen), bridgeCurbMat);
+    curb.position.set(rx, deckY + 0.16, 0);
+    curb.castShadow = true;
     curb.receiveShadow = true;
     bg.add(curb);
 
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.10, spanLen), bridgeRailMat);
-    rail.position.set(s * (cl.halfW + 0.46), deckY + 1.05, 0);
-    bg.add(rail);
-    const railLow = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, spanLen), bridgeRailMat);
-    railLow.position.set(s * (cl.halfW + 0.46), deckY + 0.62, 0);
-    bg.add(railLow);
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.12, spanLen), bridgeRailMat);
+    topBar.position.set(rx, deckY + 1.05, 0);
+    topBar.castShadow = true;
+    bg.add(topBar);
 
-    const postCount = Math.max(3, Math.floor(spanLen / 3.5));
-    for (let pi = 0; pi <= postCount; pi++) {
-      const pz = -halfLen + (pi / postCount) * spanLen;
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.95, 0.12), bridgeRailMat);
-      post.position.set(s * (cl.halfW + 0.46), deckY + 0.58, pz);
+    const midBar = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.08, spanLen), bridgeRailMat);
+    midBar.position.set(rx, deckY + 0.64, 0);
+    bg.add(midBar);
+
+    const postStep = 2.6;
+    const postCount = Math.max(2, Math.round(spanLen / postStep) + 1);
+    for (let pi = 0; pi < postCount; pi++) {
+      const pz = -halfLen + 0.25 + ((spanLen - 0.5) * pi) / Math.max(1, postCount - 1);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.98, 0.15), bridgeRailMat);
+      post.position.set(rx, deckY + 0.60, pz);
+      post.castShadow = true;
       bg.add(post);
     }
+  });
 
-    const abut = new THREE.Mesh(new THREE.BoxGeometry(W + 1.4, 3.5, 1.4), bridgeAbutmentMat);
-    abut.position.set(0, deckY - 1.9, s * (halfLen - 0.5));
-    bg.add(abut);
-
-    // Auffahrtsrampe
-    const rEndX = cl.x + cl.tx * s * (halfLen + rampLen);
-    const rEndZ = cl.z + cl.tz * s * (halfLen + rampLen);
-    const rEndY = getTerrainHeight(rEndX, rEndZ) + cl.lift;
+  // 5. Texturierte Asphalt-Auffahrtsrampen-Keile an beiden Enden (exakt Map A)
+  [-1, 1].forEach((dir) => {
+    const rLen = dir > 0 ? rampLenPos : rampLenNeg;
+    const outerX = deckCenterX + cl.tx * dir * (halfLen + rLen);
+    const outerZ = deckCenterZ + cl.tz * dir * (halfLen + rLen);
+    const endY = getTerrainHeight(outerX, outerZ) + cl.lift;
     const rGeo = new THREE.BufferGeometry();
     const hw = cl.halfW;
-    const zIn = s * halfLen, zOut = s * (halfLen + rampLen);
-    const vPos = new Float32Array([
-      -hw, deckY + 0.015, zIn,  hw, deckY + 0.015, zIn,  hw, rEndY, zOut,
-      -hw, deckY + 0.015, zIn,  hw, rEndY, zOut,         -hw, rEndY, zOut
+    const zInner = dir * halfLen;
+    const zOuter = dir * (halfLen + rLen);
+    const yInner = deckY + 0.02;
+    const verts = dir > 0
+      ? new Float32Array([
+          -hw, yInner, zInner,  hw, yInner, zInner,  hw, endY, zOuter,
+          -hw, yInner, zInner,  hw, endY, zOuter,    -hw, endY, zOuter
+        ])
+      : new Float32Array([
+          -hw, endY, zOuter,    hw, endY, zOuter,    hw, yInner, zInner,
+          -hw, endY, zOuter,    hw, yInner, zInner,  -hw, yInner, zInner
+        ]);
+    const rUvs = new Float32Array([
+      0, 0,  1, 0,  1, rLen / 15.0,
+      0, 0,  1, rLen / 15.0,  0, rLen / 15.0
     ]);
-    rGeo.setAttribute('position', new THREE.BufferAttribute(vPos, 3));
+    rGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    rGeo.setAttribute('uv', new THREE.BufferAttribute(rUvs, 2));
     rGeo.computeVertexNormals();
-    const rMat = new THREE.MeshStandardMaterial({ color: MAP_CONFIG.colors.roadAsphalt, roughness: 0.86, side: THREE.DoubleSide });
-    bg.add(new THREE.Mesh(rGeo, rMat));
-  }
+    const rMesh = new THREE.Mesh(rGeo, bridgeDeckMat);
+    rMesh.receiveShadow = true;
+    bg.add(rMesh);
+  });
+
   groups.water.add(bg);
 }
 
@@ -883,7 +1208,7 @@ const customPlacements = [
   { id: 'house_81', name: 'Historisches Eck-Erkerhaus (Untere Grabenstraße 39)', x: 82.4, z: -323.9, rotYDeg: 17, colW: 19.0, colD: 10.5, build: CUSTOM_BUILDING_OVERRIDES.house_81.build },
   { id: 'hero_grundschule_oberer_graben', name: 'Grundschule Oberer Graben', x: 273.3, z: -172.6, rotYDeg: 287, scale: [1.15, 1.15, 1.15], colW: 16.0, colD: 26.0, build: CUSTOM_BUILDING_OVERRIDES.lod2_010.build },
   { id: 'lod2_011', name: 'Amtsgericht Leutkirch', x: -127.7, z: -78.3, rotYDeg: 30, colW: 26.0, colD: 14.8, build: CUSTOM_BUILDING_OVERRIDES.lod2_011.build },
-  { id: 'hero_polizeirevier_bahnhofstrasse', name: 'Polizeirevier Leutkirch', x: -177.48, z: -131.52, rotYDeg: 69, colW: 21.0, colD: 14.0, maxColliderHeight: 14.0, build: CUSTOM_BUILDING_OVERRIDES.polizeirevier.build },
+  { id: 'hero_polizeirevier_bahnhofstrasse', name: 'Polizeirevier Leutkirch', x: -174.77, z: -126.00, rotYDeg: 120.5, scale: [1.0, 1.15, 1.0], skipFit: true, colW: 21.0, colD: 14.0, maxColliderHeight: 16.0, build: CUSTOM_BUILDING_OVERRIDES.polizeirevier.build },
   { id: 'lod2_288', name: 'Stadtvilla 1908 (Bahnhofstraße 5)', x: -137.0, z: -143.8, rotYDeg: 17.3, colW: 14.6, colD: 9.6, build: CUSTOM_BUILDING_OVERRIDES.lod2_288.build },
   { id: 'lod2_814', name: 'Brauerei-Gasthof zum Mohren (Wangener Straße 1)', x: 154.5, z: 80.2, rotYDeg: -26.7, colW: 30.8, colD: 12.0, build: CUSTOM_BUILDING_OVERRIDES.lod2_814.build },
   { id: 'lod2_542', name: 'Marktstraße 5 (Notz Uhren & Schmuck)', x: 126.2, z: -25.4, rotYDeg: 15.6, colW: 6.4, colD: 7.3, build: CUSTOM_BUILDING_OVERRIDES.lod2_542.build },
@@ -902,7 +1227,9 @@ const customPlacements = [
 ];
 
 customPlacements.forEach((cp) => {
-  const fit = getFitTransform(cp.id, cp.x, cp.z, cp.colW, cp.colD, cp.scale || [1, 1, 1]);
+  const fit = cp.skipFit
+    ? { x: cp.x, z: cp.z, scale: cp.scale || [1, 1, 1] }
+    : getFitTransform(cp.id, cp.x, cp.z, cp.colW, cp.colD, cp.scale || [1, 1, 1]);
   const meshGroup = cp.build({ config: MAP_CONFIG, edgeMaterial });
   const baseY = getTerrainHeight(fit.x, fit.z);
   meshGroup.position.set(fit.x, baseY, fit.z);
@@ -1160,8 +1487,113 @@ if (deciduous.length > 0) {
 }
 
 // =========================================================================
-// EXAKTE BODEN-, STRASSEN- & BRÜCKENHÖHE (getGroundInfo)
+// UMLAND: NAHE ALLGÄU-HÜGEL, ENTFERNTE ALPEN-BERGE & LOW-POLY-WOLKEN
 // =========================================================================
+const hillMatNear = new THREE.MeshStandardMaterial({
+  color: MAP_CONFIG.colors.groundHillNear,
+  roughness: MAP_CONFIG.materials.roughness,
+  metalness: MAP_CONFIG.materials.metalness,
+  flatShading: true
+});
+const hillMatFar = new THREE.MeshStandardMaterial({
+  color: MAP_CONFIG.colors.groundHillFar,
+  roughness: MAP_CONFIG.materials.roughness,
+  metalness: MAP_CONFIG.materials.metalness,
+  flatShading: true
+});
+
+const horizonGroup = new THREE.Group();
+horizonGroup.name = 'AllgaeuHorizonHills';
+for (let i = 0; i < 36; i++) {
+  const a = (i / 36) * Math.PI * 2 + rng() * 0.1;
+  const rx = 1150 + rng() * 400;
+  const rz = 780 + rng() * 400;
+  const radius = 220 + rng() * 210;
+  const height = 55 + rng() * 80;
+  const hillGeo = new THREE.ConeGeometry(radius, height, 7);
+  const hill = new THREE.Mesh(hillGeo, i % 2 === 0 ? hillMatNear : hillMatFar);
+  hill.position.set(cxWorld + Math.cos(a) * rx, height * 0.34, czWorld + Math.sin(a) * rz);
+  hill.scale.set(1.7, 0.78, 1.45);
+  hill.rotation.y = rng() * Math.PI;
+  horizonGroup.add(hill);
+}
+mapRoot.add(horizonGroup);
+
+// Zweiter äußerer Ring: entfernte Alpen-Bergkette mit Schneekappen im Süden/Südosten
+const alpsGroup = new THREE.Group();
+alpsGroup.name = 'AllgaeuAlpsPanorama';
+const alpsMatA = new THREE.MeshStandardMaterial({ color: '#88A2BA', roughness: 0.94, metalness: 0.02, flatShading: true });
+const alpsMatB = new THREE.MeshStandardMaterial({ color: '#7792AC', roughness: 0.95, metalness: 0.02, flatShading: true });
+const snowCapMat = new THREE.MeshStandardMaterial({ color: '#EEF4FA', roughness: 0.92, metalness: 0.02, flatShading: true });
+for (let i = 0; i < 32; i++) {
+  const a = (i / 32) * Math.PI * 2 + rng() * 0.08;
+  const rx = 1950 + rng() * 800;
+  const rz = 1500 + rng() * 850;
+  const isSouthAlps = Math.sin(a) > 0;
+  const radius = 280 + rng() * 240;
+  const height = isSouthAlps ? (240 + rng() * 220) : (140 + rng() * 100);
+  const peak = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 6), i % 2 === 0 ? alpsMatA : alpsMatB);
+  const px = cxWorld + Math.cos(a) * rx;
+  const pz = czWorld + Math.sin(a) * rz;
+  peak.position.set(px, height * 0.44 - 8, pz);
+  peak.scale.set(1.4, 1.0, 1.25);
+  peak.rotation.y = rng() * Math.PI;
+  alpsGroup.add(peak);
+
+  if (isSouthAlps && height > 270) {
+    const capH = height * 0.34;
+    const capR = radius * 0.34;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(capR, capH, 6), snowCapMat);
+    cap.position.set(px, peak.position.y + height * 0.5 - capH * 0.49, pz);
+    cap.scale.set(1.4, 1.0, 1.25);
+    cap.rotation.y = peak.rotation.y;
+    alpsGroup.add(cap);
+  }
+}
+mapRoot.add(alpsGroup);
+
+// Schwebende Low-Poly-Wolken
+const cloudItems = [];
+const cloudMat = new THREE.MeshStandardMaterial({
+  color: '#FFFFFF',
+  roughness: 0.96,
+  metalness: 0.0,
+  flatShading: true
+});
+const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
+const cloudSpanX = 2400;
+const cloudSpanZ = 1800;
+for (let i = 0; i < 28; i++) {
+  const cg = new THREE.Group();
+  const puffs = 3 + Math.floor(rng() * 3);
+  for (let p = 0; p < puffs; p++) {
+    const m = new THREE.Mesh(cloudGeo, cloudMat);
+    m.scale.set(14 + rng() * 12, 5.5 + rng() * 4.5, 10 + rng() * 8);
+    m.position.set((p - (puffs - 1) / 2) * 12.5, (rng() - 0.5) * 2.8, (rng() - 0.5) * 6.0);
+    cg.add(m);
+  }
+  cg.position.set(
+    cxWorld + (rng() - 0.5) * cloudSpanX,
+    205 + rng() * 70,
+    czWorld + (rng() - 0.5) * cloudSpanZ
+  );
+  mapRoot.add(cg);
+  cloudItems.push({ group: cg, speed: 2.0 + rng() * 2.8 });
+}
+
+// =========================================================================
+// EXAKTE BODEN-, STRASSEN-, KREISVERKEHR- & BRÜCKENHÖHE (getGroundInfo)
+// =========================================================================
+function getRoundaboutAt(x, z) {
+  for (let i = 0; i < ROUNDABOUT_DEFS.length; i++) {
+    const rb = ROUNDABOUT_DEFS[i];
+    if (Math.hypot(x - rb.x, z - rb.z) <= rb.outerRadius + 0.35) {
+      return { height: getTerrainHeight(x, z) + ROUNDABOUT_LIFT, surface: 'Kreisverkehr' };
+    }
+  }
+  return null;
+}
+
 function getBridgeAt(x, z) {
   for (let i = 0; i < bridges.length; i++) {
     const b = bridges[i];
@@ -1172,12 +1604,13 @@ function getBridgeAt(x, z) {
     if (Math.abs(along) <= b.halfLen) {
       return { height: b.deckY + 0.02, surface: 'Brücke' };
     }
-    if (Math.abs(along) <= b.halfLen + b.rampLen) {
+    const rLen = along >= 0 ? b.rampLenPos : b.rampLenNeg;
+    if (Math.abs(along) <= b.halfLen + rLen) {
       const s = along >= 0 ? 1 : -1;
-      const t = (Math.abs(along) - b.halfLen) / b.rampLen;
-      const endX = b.cx + b.tx * s * (b.halfLen + b.rampLen);
-      const endZ = b.cz + b.tz * s * (b.halfLen + b.rampLen);
-      const endY = getTerrainHeight(endX, endZ) + 0.24;
+      const t = (Math.abs(along) - b.halfLen) / rLen;
+      const endX = b.cx + b.tx * s * (b.halfLen + rLen);
+      const endZ = b.cz + b.tz * s * (b.halfLen + rLen);
+      const endY = getTerrainHeight(endX, endZ) + b.lift;
       return { height: (b.deckY + 0.02) * (1 - t) + endY * t, surface: 'Brücke' };
     }
   }
@@ -1190,6 +1623,9 @@ function getGroundInfo(x, z) {
   const br = getBridgeAt(x, z);
   if (br) return { height: br.height, surface: br.surface, isRamp: false };
 
+  const rb = getRoundaboutAt(x, z);
+  if (rb) return { height: rb.height, surface: rb.surface, isRamp: false };
+
   const baseY = getTerrainHeight(x, z);
   const rk = `${Math.floor(x / ROAD_BUCKET)},${Math.floor(z / ROAD_BUCKET)}`;
   const rlist = roadSegHash.get(rk);
@@ -1199,9 +1635,12 @@ function getGroundInfo(x, z) {
   if (rlist) {
     for (let i = 0; i < rlist.length; i++) {
       const s = rlist[i];
-      if (pointToSegDist(x, z, s.ax, s.az, s.bx, s.bz) <= s.hw + 0.25) {
-        if (s.lift > bestLift) {
-          bestLift = s.lift;
+      const d = pointToSegDist(x, z, s.ax, s.az, s.bx, s.bz);
+      if (d <= s.hw + 0.25) {
+        const crown = s.hasCrown ? 0.015 * Math.max(0, 1 - d / Math.max(0.5, s.hw)) : 0;
+        const lift = s.lift + crown;
+        if (lift > bestLift) {
+          bestLift = lift;
           surface = s.kind;
         }
       }
@@ -1311,10 +1750,49 @@ stationLaunchBtn.addEventListener('click', () => openMinigame(activeStation));
 minigameCloseBtn.addEventListener('click', closeMinigame);
 
 // =========================================================================
-// FAHRZEUG (VW CADDY .GLB), SCHEINWERFER & EXAKTE KOLLISION
+// FAHRZEUGE (VW CADDY, FIAT-KITT, BUGGY), DRAG&DROP GLB & TURBO-FLAMMEN
 // =========================================================================
 const TARGET_CADDY_LENGTH = 4.5;
 const GLASS_NAME_REGEX = /(glass|glas|window|windshield|scheibe|light)/i;
+
+const VEHICLES = [
+  {
+    id: 'caddy',
+    name: 'VW Caddy (Rot)',
+    subtitle: '3D-Modell (caddy-01.glb)',
+    color: 0xdc2626,
+    accent: 0x991b1b,
+    dimensions: { w: 1.9, h: 1.6, l: 4.35, cabinL: 2.85, cabinH: 0.92 },
+    glbUrl: './assets/models/caddy-01.glb',
+    glbFileName: 'caddy-01.glb'
+  },
+  {
+    id: 'kitt',
+    name: 'Fiat-KITT Hybrid',
+    subtitle: '3D-Modell (fiat-1MB.glb)',
+    color: 0x111827,
+    accent: 0xef4444,
+    dimensions: { w: 1.85, h: 1.32, l: 4.3, cabinL: 2.1, cabinH: 0.65 },
+    glbUrl: './assets/models/fiat-1MB.glb',
+    glbFileName: 'fiat-1MB.glb',
+    kittScanner: true
+  },
+  {
+    id: 'gast',
+    name: 'Gast-Wichtel Buggy',
+    subtitle: 'Offroad-Winter-Buggy',
+    color: 0x0284c7,
+    accent: 0x38bdf8,
+    dimensions: { w: 1.82, h: 1.45, l: 3.85, cabinL: 1.7, cabinH: 0.78 },
+    buggyStyle: true
+  }
+];
+
+let selectedVehicleId = 'caddy';
+let loginOpen = true;
+let customGlbActive = false;
+let customGlbName = '';
+const presetGlbCache = new Map();
 
 const carRoot = new THREE.Group();
 carRoot.name = 'MapB_CarRoot';
@@ -1332,50 +1810,304 @@ carHeadlightSpot.position.set(0, 1.05, 1.85);
 carHeadlightSpot.target = carHeadlightTarget;
 carRoot.add(carHeadlightSpot);
 
-const placeholderGroup = new THREE.Group();
-const pBody = new THREE.Mesh(
-  new THREE.BoxGeometry(1.9, 1.0, 4.35),
-  new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.5, metalness: 0.2 })
-);
-pBody.position.y = 0.72; pBody.castShadow = true;
-placeholderGroup.add(pBody);
-carBodyTilt.add(placeholderGroup);
+let exhaustFlameGroup = null;
+let brakeLightMat = null;
+let wheelMeshes = [];
+let frontWheelPivots = [];
+let kittLedMeshes = [];
+
+// Leichtgewichtiges 3D-Partikelsystem für Turbo-Funken & Editor
+const particles = [];
+const particleGeo = new THREE.SphereGeometry(0.18, 6, 6);
+function spawnParticle(x, y, z, vx, vy, vz, color = 0xfb923c, size = 0.25, life = 0.6) {
+  if (particles.length > 90) {
+    const old = particles.shift();
+    scene.remove(old.mesh);
+    old.mesh.material.dispose();
+  }
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
+  const mesh = new THREE.Mesh(particleGeo, mat);
+  mesh.position.set(x, y, z);
+  mesh.scale.setScalar(size / 0.18);
+  scene.add(mesh);
+  particles.push({ mesh, vx, vy, vz, life, maxLife: life });
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      p.mesh.material.dispose();
+      particles.splice(i, 1);
+      continue;
+    }
+    p.mesh.position.x += p.vx * dt;
+    p.mesh.position.y += p.vy * dt;
+    p.mesh.position.z += p.vz * dt;
+    const f = p.life / p.maxLife;
+    p.mesh.material.opacity = f * 0.9;
+    p.mesh.scale.multiplyScalar(1 - dt * 0.7);
+  }
+}
+
+function attachExhaustFlame(zPos, yPos) {
+  const grp = new THREE.Group();
+  const outerGeo = new THREE.ConeGeometry(0.24, 1.15, 8);
+  outerGeo.rotateX(-Math.PI / 2);
+  const outerMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9 });
+  grp.add(new THREE.Mesh(outerGeo, outerMat));
+
+  const innerGeo = new THREE.ConeGeometry(0.13, 0.72, 8);
+  innerGeo.rotateX(-Math.PI / 2);
+  const innerMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.95 });
+  const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+  innerMesh.position.z = 0.14;
+  grp.add(innerMesh);
+
+  grp.position.set(0, yPos, zPos);
+  grp.visible = false;
+  carBodyTilt.add(grp);
+  exhaustFlameGroup = grp;
+}
 
 const carStatusEl = document.getElementById('carStatus');
-gltfLoader.load(
-  './assets/models/caddy-01.glb',
-  (gltf) => {
-    const model = gltf.scene;
-    model.traverse((child) => {
-      if (!child.isMesh) return;
-      child.castShadow = true;
-      child.receiveShadow = true;
-      const mats = Array.isArray(child.material) ? child.material : [child.material];
-      mats.forEach((m) => {
-        if (!m) return;
-        const isGlass = GLASS_NAME_REGEX.test(m.name || '') || GLASS_NAME_REGEX.test(child.name || '') || m.opacity < 0.92;
-        if (!isGlass) {
-          m.transparent = false; m.depthWrite = true; m.alphaTest = 0; m.opacity = 1.0; m.needsUpdate = true;
-        }
-      });
+const hudVehicleNameEl = document.getElementById('hudVehicleName');
+const glbLoadingOverlay = document.getElementById('glb-loading-overlay');
+const glbLoadingTitle = document.getElementById('glb-loading-title');
+const glbLoadingSub = document.getElementById('glb-loading-sub');
+const loginGlbStatus = document.getElementById('login-glb-status');
+
+function setGlbLoading(visible, title = 'Lade 3D-Fahrzeug…', sub = 'Bitte kurz warten') {
+  if (!glbLoadingOverlay) return;
+  glbLoadingOverlay.classList.toggle('hidden', !visible);
+  if (glbLoadingTitle) glbLoadingTitle.textContent = title;
+  if (glbLoadingSub) glbLoadingSub.textContent = sub;
+}
+
+function clearCarBodyTilt() {
+  while (carBodyTilt.children.length > 0) {
+    carBodyTilt.remove(carBodyTilt.children[0]);
+  }
+  exhaustFlameGroup = null;
+  brakeLightMat = null;
+  wheelMeshes = [];
+  frontWheelPivots = [];
+  kittLedMeshes = [];
+}
+
+function buildProceduralVehicle(vehicleConfig) {
+  clearCarBodyTilt();
+  const { w, h, l, cabinL, cabinH } = vehicleConfig.dimensions;
+  const bodyMat = new THREE.MeshStandardMaterial({ color: vehicleConfig.color, roughness: 0.35, metalness: 0.25 });
+  const lowerH = h * 0.52;
+  const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, l), bodyMat);
+  bodyMesh.position.y = 0.48 + lowerH / 2;
+  bodyMesh.castShadow = true;
+  bodyMesh.receiveShadow = true;
+  carBodyTilt.add(bodyMesh);
+
+  const cabinMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 0.88, cabinH, cabinL),
+    vehicleConfig.buggyStyle
+      ? new THREE.MeshStandardMaterial({ color: vehicleConfig.accent, roughness: 0.45 })
+      : bodyMat
+  );
+  cabinMesh.position.set(0, 0.48 + lowerH + cabinH / 2 - 0.04, -0.25);
+  cabinMesh.castShadow = true;
+  carBodyTilt.add(cabinMesh);
+
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.7 });
+  const fw = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, cabinH * 0.7, 0.08), glassMat);
+  fw.position.set(0, 0.48 + lowerH + cabinH * 0.48, -0.25 + cabinL / 2 + 0.01);
+  carBodyTilt.add(fw);
+  const rw = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, cabinH * 0.66, 0.08), glassMat);
+  rw.position.set(0, 0.48 + lowerH + cabinH * 0.48, -0.25 - cabinL / 2 - 0.01);
+  carBodyTilt.add(rw);
+
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfef08a, emissiveIntensity: 0.95 });
+  [-w * 0.34, w * 0.34].forEach((hx) => {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.2, 0.08), headMat);
+    hl.position.set(hx, 0.48 + lowerH * 0.55, l / 2 + 0.02);
+    carBodyTilt.add(hl);
+  });
+
+  brakeLightMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0xef4444, emissiveIntensity: 0.25 });
+  [-w * 0.35, w * 0.35].forEach((bx) => {
+    const bl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.08), brakeLightMat);
+    bl.position.set(bx, 0.48 + lowerH * 0.58, -l / 2 - 0.02);
+    carBodyTilt.add(bl);
+  });
+
+  if (vehicleConfig.kittScanner) {
+    for (let i = 0; i < 7; i++) {
+      const lm = new THREE.MeshStandardMaterial({ color: 0x450a0a, emissive: 0xff0000, emissiveIntensity: 0.1 });
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.09), lm);
+      led.position.set((i - 3) * 0.17, 0.48 + lowerH * 0.55, l / 2 + 0.03);
+      carBodyTilt.add(led);
+      kittLedMeshes.push(led);
+    }
+  }
+
+  const wheelRadius = vehicleConfig.buggyStyle ? 0.48 : 0.42;
+  const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.32, 16);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.7 });
+  const rimGeo = new THREE.CylinderGeometry(wheelRadius * 0.55, wheelRadius * 0.55, 0.34, 10);
+  rimGeo.rotateZ(Math.PI / 2);
+
+  [
+    { x: -w * 0.48, z: l * 0.32, front: true },
+    { x: w * 0.48, z: l * 0.32, front: true },
+    { x: -w * 0.48, z: -l * 0.32, front: false },
+    { x: w * 0.48, z: -l * 0.32, front: false }
+  ].forEach((wp) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(wp.x, wheelRadius, wp.z);
+    const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+    wheel.castShadow = true;
+    wheel.add(new THREE.Mesh(rimGeo, rimMat));
+    pivot.add(wheel);
+    carBodyTilt.add(pivot);
+    wheelMeshes.push(wheel);
+    if (wp.front) frontWheelPivots.push(pivot);
+  });
+
+  attachExhaustFlame(-l / 2 - 0.65, 0.52);
+  if (carStatusEl) carStatusEl.textContent = vehicleConfig.name;
+  if (hudVehicleNameEl) hudVehicleNameEl.textContent = vehicleConfig.name;
+}
+
+function mountGlbVehicle(rootModel, displayName, fileName) {
+  clearCarBodyTilt();
+  carBodyTilt.add(rootModel);
+  attachExhaustFlame(-TARGET_CADDY_LENGTH / 2 - 0.55, 0.48);
+  if (carStatusEl) carStatusEl.textContent = `${displayName} (${fileName})`;
+  if (hudVehicleNameEl) hudVehicleNameEl.textContent = displayName;
+}
+
+function normalizeCarGlb(gltfScene) {
+  gltfScene.traverse((child) => {
+    if (!child.isMesh) return;
+    child.castShadow = true;
+    child.receiveShadow = true;
+    const mats = Array.isArray(child.material) ? child.material : [child.material];
+    mats.forEach((m) => {
+      if (!m) return;
+      const isGlass = GLASS_NAME_REGEX.test(m.name || '') || GLASS_NAME_REGEX.test(child.name || '') || m.opacity < 0.92;
+      if (!isGlass) {
+        m.transparent = false; m.depthWrite = true; m.alphaTest = 0; m.opacity = 1.0; m.needsUpdate = true;
+      }
     });
-    model.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(model);
-    const size = box.getSize(new THREE.Vector3());
-    model.scale.setScalar(TARGET_CADDY_LENGTH / (Math.max(size.x, size.z) || 1));
-    model.updateMatrixWorld(true);
-    const scaledBox = new THREE.Box3().setFromObject(model);
-    const center = scaledBox.getCenter(new THREE.Vector3());
-    model.position.x -= center.x;
-    model.position.z -= center.z;
-    model.position.y -= scaledBox.min.y;
-    carBodyTilt.remove(placeholderGroup);
-    carBodyTilt.add(model);
-    if (carStatusEl) carStatusEl.textContent = 'VW Caddy (caddy-01.glb)';
-  },
-  undefined,
-  () => { if (carStatusEl) carStatusEl.textContent = 'Platzhalter (GLB-Fehler)'; }
-);
+  });
+  gltfScene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(gltfScene);
+  const size = box.getSize(new THREE.Vector3());
+  gltfScene.scale.setScalar(TARGET_CADDY_LENGTH / (Math.max(size.x, size.z) || 1));
+  gltfScene.updateMatrixWorld(true);
+  const scaledBox = new THREE.Box3().setFromObject(gltfScene);
+  const center = scaledBox.getCenter(new THREE.Vector3());
+  gltfScene.position.x -= center.x;
+  gltfScene.position.z -= center.z;
+  gltfScene.position.y -= scaledBox.min.y;
+  const normalized = new THREE.Group();
+  normalized.add(gltfScene);
+  return normalized;
+}
+
+function selectVehicle(vehicleId) {
+  const v = VEHICLES.find((x) => x.id === vehicleId) || VEHICLES[0];
+  selectedVehicleId = v.id;
+  customGlbActive = false;
+  renderVehicleCards();
+  if (!v.glbUrl) {
+    buildProceduralVehicle(v);
+    showToast(`🚗 ${v.name} ausgewählt`);
+    return;
+  }
+  if (presetGlbCache.has(v.glbUrl)) {
+    mountGlbVehicle(presetGlbCache.get(v.glbUrl), v.name, v.glbFileName);
+    showToast(`🚗 ${v.name} ausgewählt`);
+    return;
+  }
+  buildProceduralVehicle(v);
+  setGlbLoading(true, `Lade ${v.name}…`, `3D-Modell (${v.glbFileName}) wird geladen`);
+  gltfLoader.load(
+    v.glbUrl,
+    (gltf) => {
+      const normalized = normalizeCarGlb(gltf.scene);
+      presetGlbCache.set(v.glbUrl, normalized);
+      if (selectedVehicleId === v.id && !customGlbActive) {
+        mountGlbVehicle(normalized, v.name, v.glbFileName);
+      }
+      setGlbLoading(false);
+    },
+    undefined,
+    () => {
+      setGlbLoading(false);
+      if (carStatusEl) carStatusEl.textContent = `${v.name} (Dummy)`;
+      showToast(`⚠️ Konnte ${v.glbFileName} nicht laden (Dummy aktiv).`);
+    }
+  );
+}
+
+function loadCustomCarFile(file) {
+  if (!file) return;
+  const lower = file.name.toLowerCase();
+  if (!lower.endsWith('.glb') && !lower.endsWith('.gltf')) {
+    showToast('⚠️ Bitte eine .glb oder .gltf Datei wählen.');
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  setGlbLoading(true, `Lade ${file.name}…`, `${(file.size / (1024 * 1024)).toFixed(1)} MB werden verarbeitet`);
+  gltfLoader.load(
+    url,
+    (gltf) => {
+      const normalized = normalizeCarGlb(gltf.scene);
+      customGlbActive = true;
+      customGlbName = file.name.replace(/\.(glb|gltf)$/i, '');
+      mountGlbVehicle(normalized, customGlbName, file.name);
+      if (loginGlbStatus) loginGlbStatus.textContent = `Aktiv: ${file.name}`;
+      setGlbLoading(false);
+      URL.revokeObjectURL(url);
+      showToast(`✅ "${customGlbName}" geladen!`);
+    },
+    undefined,
+    () => {
+      setGlbLoading(false);
+      URL.revokeObjectURL(url);
+      showToast('❌ Fehler beim Laden der GLB-Datei.');
+    }
+  );
+}
+
+function renderVehicleCards() {
+  const grid = document.getElementById('vehicle-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  VEHICLES.forEach((v) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const isSel = !customGlbActive && selectedVehicleId === v.id;
+    btn.className = `vehicle-card text-left p-3 rounded-xl border cursor-pointer ${
+      isSel ? 'selected' : 'border-slate-700 bg-slate-900/70 hover:bg-slate-800/80'
+    }`;
+    const hex = '#' + v.color.toString(16).padStart(6, '0');
+    btn.innerHTML = `
+      <div class="flex items-center gap-2 mb-1">
+        <span class="w-3.5 h-3.5 rounded-full border border-white/40 shrink-0" style="background:${hex}"></span>
+        <span class="text-xs font-extrabold text-white truncate">${v.name}</span>
+      </div>
+      <div class="text-[11px] text-slate-400 truncate">${v.subtitle}</div>
+    `;
+    btn.addEventListener('click', () => selectVehicle(v.id));
+    grid.appendChild(btn);
+  });
+}
+
+// Starte mit VW Caddy (wird sofort im Hintergrund geladen)
+selectVehicle('caddy');
 
 const SPAWNS = {
   altstadt: { x: 148.5, z: -102, angle: Math.PI },
@@ -1584,9 +2316,9 @@ const mapBAdapter = {
     terrain: terrainAdapter,
     roadNetwork: roadNetworkAdapter,
     getAltstadtPavingMat: () => altstadtPavingMat,
-    hillMatNear: null,
-    hillMatFar: null,
-    cloudMat: null,
+    hillMatNear,
+    hillMatFar,
+    cloudMat,
     foliageMat,
     lakeWaterMat: matWater,
     getTerrainHeight
@@ -1621,7 +2353,7 @@ editor = createMapEditor({
   carPhysics,
   keys,
   showToast,
-  spawnParticle: () => {},
+  spawnParticle,
   triggerCollisionFeedback: () => {},
   onSnapCameraToCar: () => setDriveMode(true)
 });
@@ -1694,11 +2426,59 @@ const btnModeToggle = document.getElementById('btnModeToggle');
 const modeLabel = document.getElementById('modeLabel');
 const controlsHint = document.getElementById('controlsHint');
 const speedHud = document.getElementById('speedHud');
+const gearValueEl = document.getElementById('gearValue');
 const speedValueEl = document.getElementById('speedValue');
 const surfaceValueEl = document.getElementById('surfaceValue');
 const turboBadgeEl = document.getElementById('turboBadge');
 const altValueEl = document.getElementById('altValue');
 const inspector = document.getElementById('inspector');
+const loginOverlay = document.getElementById('login-overlay');
+const btnOpenMenu = document.getElementById('btnOpenMenu');
+const startDriveBtn = document.getElementById('start-drive-btn');
+const playerNameInput = document.getElementById('player-name-input');
+const glbFileInput = document.getElementById('glb-file-input');
+const glbDropOverlay = document.getElementById('glb-drop-overlay');
+
+function openLoginMenu() {
+  loginOpen = true;
+  if (loginOverlay) loginOverlay.classList.remove('hidden');
+}
+function closeLoginMenuAndStart() {
+  loginOpen = false;
+  if (loginOverlay) loginOverlay.classList.add('hidden');
+  const pName = playerNameInput ? playerNameInput.value.trim() : '';
+  const activeV = VEHICLES.find((x) => x.id === selectedVehicleId) || VEHICLES[0];
+  const vLabel = customGlbActive ? customGlbName : activeV.name;
+  if (hudVehicleNameEl) hudVehicleNameEl.textContent = pName ? `${pName} · ${vLabel}` : vLabel;
+  setDriveMode(true);
+}
+if (btnOpenMenu) btnOpenMenu.addEventListener('click', openLoginMenu);
+if (startDriveBtn) startDriveBtn.addEventListener('click', closeLoginMenuAndStart);
+document.getElementById('login-glb-upload-btn')?.addEventListener('click', () => glbFileInput?.click());
+glbFileInput?.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (file) loadCustomCarFile(file);
+  e.target.value = '';
+});
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => {
+  e.preventDefault();
+  dragDepth++;
+  glbDropOverlay?.classList.remove('hidden');
+});
+window.addEventListener('dragleave', (e) => {
+  e.preventDefault();
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) glbDropOverlay?.classList.add('hidden');
+});
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  glbDropOverlay?.classList.add('hidden');
+  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (file) loadCustomCarFile(file);
+});
 
 function teleportCar(spawn, snapCamera = true) {
   activeSpawn = spawn;
@@ -1861,10 +2641,16 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 // Tastatur + Gamepad
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
+  const inInput = document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA');
+  if (loginOpen) {
+    if (k === 'enter') closeLoginMenuAndStart();
+    return;
+  }
   if (minigameOpen) {
     if (k === 'escape') closeMinigame();
     return;
   }
+  if (inInput) return;
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   if (editor.isActive && editor.handleEditorKeyDown && editor.handleEditorKeyDown(e)) {
     return;
@@ -1990,6 +2776,49 @@ function updateCar(dt) {
   carRoot.rotation.set(0, carPhysics.angle, 0);
   carBodyTilt.rotation.set(carPhysics.pitch, 0, carPhysics.roll);
 
+  // Räder drehen & vorne einlenken (bei prozeduralem Fahrzeug / Buggy)
+  const wheelRotDelta = (carPhysics.speed * dt) / 0.42;
+  wheelMeshes.forEach((w) => { w.rotation.x += wheelRotDelta; });
+  frontWheelPivots.forEach((p) => { p.rotation.y = -steer * 0.42; });
+
+  // KITT LED-Lauflicht (falls Dummy aktiv)
+  if (kittLedMeshes.length > 0) {
+    const idx = Math.floor((Math.sin(elapsed * 5.0) * 0.5 + 0.5) * (kittLedMeshes.length - 1));
+    kittLedMeshes.forEach((m, i) => {
+      m.material.emissiveIntensity = i === idx ? 3.0 : (Math.abs(i - idx) === 1 ? 0.9 : 0.12);
+    });
+  }
+
+  // Bremslichter
+  if (brakeLightMat) {
+    brakeLightMat.emissiveIntensity = (brake > 0.1 || handbrake) ? 2.5 : 0.25;
+  }
+
+  // Turbo-Auspuff-Flamme am Heck + orange Funken-Partikel
+  if (exhaustFlameGroup) {
+    exhaustFlameGroup.visible = isTurbo && carPhysics.grounded;
+    if (exhaustFlameGroup.visible) {
+      exhaustFlameGroup.scale.set(
+        0.85 + Math.random() * 0.35,
+        0.85 + Math.random() * 0.35,
+        0.8 + Math.random() * 0.65
+      );
+      if (Math.random() < 0.48) {
+        spawnParticle(
+          carPhysics.x - fx * 2.45,
+          carPhysics.y + 0.48,
+          carPhysics.z - fz * 2.45,
+          (Math.random() - 0.5) * 1.6,
+          0.5 + Math.random() * 1.1,
+          (Math.random() - 0.5) * 1.6,
+          0xfb923c,
+          0.25,
+          0.6
+        );
+      }
+    }
+  }
+
   updateChaseCamera(dt, isTurbo);
 
   sun.position.set(carPhysics.x + 110, carPhysics.y + 145, carPhysics.z + 85);
@@ -2002,6 +2831,18 @@ function updateCar(dt) {
   }
 
   speedValueEl.textContent = String(Math.round(Math.abs(carPhysics.speed) * 3.6));
+  if (gearValueEl) {
+    if (carPhysics.speed < -0.5) {
+      gearValueEl.textContent = 'R';
+      gearValueEl.className = 'text-lg font-black text-amber-400 leading-none';
+    } else if (isTurbo) {
+      gearValueEl.textContent = 'T';
+      gearValueEl.className = 'text-lg font-black text-orange-400 leading-none';
+    } else {
+      gearValueEl.textContent = 'D';
+      gearValueEl.className = 'text-lg font-black text-emerald-400 leading-none';
+    }
+  }
   surfaceValueEl.textContent = ground.surface;
   turboBadgeEl.classList.toggle('hidden', !isTurbo);
   altValueEl.textContent = `${carPhysics.y.toFixed(1)} m`;
@@ -2033,7 +2874,26 @@ function animate() {
     sv.label.position.y = sv.baseY + Math.sin(elapsed * 2.2 + sv.station.x * 0.1) * 0.35;
   }
 
-  if (editor.isActive) {
+  // Wolken sanft über Leutkirch ziehen lassen
+  for (let i = 0; i < cloudItems.length; i++) {
+    const ci = cloudItems[i];
+    ci.group.position.x += ci.speed * dt;
+    if (ci.group.position.x > cxWorld + cloudSpanX * 0.52) {
+      ci.group.position.x = cxWorld - cloudSpanX * 0.52;
+    }
+  }
+
+  updateParticles(dt);
+
+  if (loginOpen) {
+    // Sanfter Hintergrund-Orbit während die Fahrzeug-/Spielauswahl offen ist
+    const orbitA = elapsed * 0.12;
+    camera.position.set(148 + Math.cos(orbitA) * 195, 118, -110 + Math.sin(orbitA) * 175);
+    camera.lookAt(130, 8, -125);
+    const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+    const gp = Array.from(gps).find((g) => g && g.connected);
+    if (gp && gp.buttons[0] && gp.buttons[0].pressed) closeLoginMenuAndStart();
+  } else if (editor.isActive) {
     if (editor.updateEditorCamera) editor.updateEditorCamera(dt, elapsed);
   } else if (driveMode && !minigameOpen) {
     updateCar(dt);
