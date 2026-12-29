@@ -89,9 +89,9 @@ canvasContainer.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const skyColor = new THREE.Color(MAP_CONFIG.colors.skyAndFog);
 scene.background = skyColor;
-scene.fog = new THREE.Fog(skyColor, 950, 3200);
+scene.fog = new THREE.Fog(skyColor, 1400, 4800);
 
-const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 6500);
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 9000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
@@ -532,7 +532,7 @@ function hashRoadSeg(ax, az, bx, bz, hw, lift, kind, hasCrown = false) {
 const max = Math.max;
 
 // Große Boden-Schürze unterhalb des DGM1-Ausschnitts (kein leerer Spalt am Horizont)
-const skirtGeo = new THREE.PlaneGeometry(7500, 7500);
+const skirtGeo = new THREE.PlaneGeometry(11000, 11000);
 skirtGeo.rotateX(-Math.PI / 2);
 const skirtMesh = new THREE.Mesh(
   skirtGeo,
@@ -1487,7 +1487,135 @@ if (deciduous.length > 0) {
 }
 
 // =========================================================================
-// UMLAND: NAHE ALLGÄU-HÜGEL, ENTFERNTE ALPEN-BERGE & LOW-POLY-WOLKEN
+// BEGRENZUNGSMAUER (75 cm HOCH) RUND UM DIE MAP-GRENZEN
+// =========================================================================
+const WALL_MARGIN = 1.5;
+const wMinX = bounds.minX + WALL_MARGIN;
+const wMaxX = bounds.maxX - WALL_MARGIN;
+const wMinZ = bounds.minZ + WALL_MARGIN;
+const wMaxZ = bounds.maxZ - WALL_MARGIN;
+
+function buildMapBoundaryWall() {
+  const wallGroup = new THREE.Group();
+  wallGroup.name = 'MapBoundaryWall';
+  const wallMat = new THREE.MeshStandardMaterial({ color: '#C8C2B6', roughness: 0.90, metalness: 0.04 });
+  const capMat = new THREE.MeshStandardMaterial({ color: '#DBD5C9', roughness: 0.86, metalness: 0.04 });
+  const pillarMat = new THREE.MeshStandardMaterial({ color: '#BEB7AA', roughness: 0.90, metalness: 0.04 });
+
+  const wallH = 0.75;      // exakt 75 cm über Gelände
+  const wallDepth = 0.45;  // Verankerung im Boden (keine Spalten an Hängen)
+  const wallThick = 0.55;
+  const step = 4.0;
+
+  const sides = [
+    [wMinX, wMinZ, wMaxX, wMinZ], // Nord
+    [wMaxX, wMinZ, wMaxX, wMaxZ], // Ost
+    [wMaxX, wMaxZ, wMinX, wMaxZ], // Süd
+    [wMinX, wMaxZ, wMinX, wMinZ]  // West
+  ];
+
+  const wallPositions = [];
+  const wallIndices = [];
+  const capPositions = [];
+  const capIndices = [];
+  const pillarMatrices = [];
+  const tmpMat4 = new THREE.Matrix4();
+
+  for (const [x1, z1, x2, z2] of sides) {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz);
+    const segs = Math.max(1, Math.ceil(len / step));
+    const tx = dx / len;
+    const tz = dz / len;
+    const nx = -tz;
+    const nz = tx;
+    const hw = wallThick * 0.5;
+    const chw = hw + 0.06;
+
+    const baseWallV = wallPositions.length / 3;
+    const baseCapV = capPositions.length / 3;
+    for (let i = 0; i <= segs; i++) {
+      const f = i / segs;
+      const px = x1 + dx * f;
+      const pz = z1 + dz * f;
+      const gy = getTerrainHeight(px, pz);
+      const yBot = gy - wallDepth;
+      const yTop = gy + wallH;
+      const yCapTop = yTop + 0.08;
+
+      // 4 Vertices pro Querschnitt (innen unten, außen unten, außen oben, innen oben)
+      wallPositions.push(
+        px - nx * hw, yBot, pz - nz * hw,
+        px + nx * hw, yBot, pz + nz * hw,
+        px + nx * hw, yTop, pz + nz * hw,
+        px - nx * hw, yTop, pz - nz * hw
+      );
+      capPositions.push(
+        px - nx * chw, yTop,    pz - nz * chw,
+        px + nx * chw, yTop,    pz + nz * chw,
+        px + nx * chw, yCapTop, pz + nz * chw,
+        px - nx * chw, yCapTop, pz - nz * chw
+      );
+
+      // Kleiner Steinpfeiler alle 40 m (und an den Ecken)
+      const distAlong = f * len;
+      if (i === 0 || Math.abs(distAlong - Math.round(distAlong / 40) * 40) < step * 0.5) {
+        tmpMat4.makeTranslation(px, gy + (0.90 - wallDepth) * 0.5, pz);
+        pillarMatrices.push(tmpMat4.clone());
+      }
+    }
+
+    for (let i = 0; i < segs; i++) {
+      const a = baseWallV + i * 4;
+      const b = baseWallV + (i + 1) * 4;
+      // Außen, oben, innen
+      wallIndices.push(a + 1, b + 1, b + 2, a + 1, b + 2, a + 2);
+      wallIndices.push(a + 2, b + 2, b + 3, a + 2, b + 3, a + 3);
+      wallIndices.push(a + 3, b + 3, b + 0, a + 3, b + 0, a + 0);
+
+      const ca = baseCapV + i * 4;
+      const cb = baseCapV + (i + 1) * 4;
+      capIndices.push(ca + 1, cb + 1, cb + 2, ca + 1, cb + 2, ca + 2);
+      capIndices.push(ca + 2, cb + 2, cb + 3, ca + 2, cb + 3, ca + 3);
+      capIndices.push(ca + 3, cb + 3, cb + 0, ca + 3, cb + 0, ca + 0);
+    }
+  }
+
+  const wGeo = new THREE.BufferGeometry();
+  wGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallPositions, 3));
+  wGeo.setIndex(wallIndices);
+  wGeo.computeVertexNormals();
+  const wMesh = new THREE.Mesh(wGeo, wallMat);
+  wMesh.castShadow = true;
+  wMesh.receiveShadow = true;
+  wallGroup.add(wMesh);
+
+  const cGeo = new THREE.BufferGeometry();
+  cGeo.setAttribute('position', new THREE.Float32BufferAttribute(capPositions, 3));
+  cGeo.setIndex(capIndices);
+  cGeo.computeVertexNormals();
+  const cMesh = new THREE.Mesh(cGeo, capMat);
+  cMesh.castShadow = true;
+  cMesh.receiveShadow = true;
+  wallGroup.add(cMesh);
+
+  if (pillarMatrices.length > 0) {
+    const pGeo = new THREE.BoxGeometry(0.75, 0.90 + wallDepth, 0.75);
+    const pInst = new THREE.InstancedMesh(pGeo, pillarMat, pillarMatrices.length);
+    pInst.castShadow = true;
+    pInst.receiveShadow = true;
+    pillarMatrices.forEach((m, idx) => pInst.setMatrixAt(idx, m));
+    pInst.instanceMatrix.needsUpdate = true;
+    wallGroup.add(pInst);
+  }
+
+  mapRoot.add(wallGroup);
+}
+buildMapBoundaryWall();
+
+// =========================================================================
+// UMLAND: ALLGÄU-HÜGEL (>= 300 m HINTER MAUER), ALPEN & LOW-POLY-WOLKEN
 // =========================================================================
 const hillMatNear = new THREE.MeshStandardMaterial({
   color: MAP_CONFIG.colors.groundHillNear,
@@ -1502,50 +1630,79 @@ const hillMatFar = new THREE.MeshStandardMaterial({
   flatShading: true
 });
 
+function distToMapBounds(px, pz) {
+  const dx = Math.max(bounds.minX - px, 0, px - bounds.maxX);
+  const dz = Math.max(bounds.minZ - pz, 0, pz - bounds.maxZ);
+  return Math.hypot(dx, dz);
+}
+
+function rayToMapBorder(angle) {
+  const ca = Math.cos(angle);
+  const sa = Math.sin(angle);
+  const hx = bounds.sizeX * 0.5;
+  const hz = bounds.sizeZ * 0.5;
+  const tx = Math.abs(ca) > 1e-6 ? hx / Math.abs(ca) : Infinity;
+  const tz = Math.abs(sa) > 1e-6 ? hz / Math.abs(sa) : Infinity;
+  return Math.min(tx, tz);
+}
+
 const horizonGroup = new THREE.Group();
 horizonGroup.name = 'AllgaeuHorizonHills';
-for (let i = 0; i < 36; i++) {
-  const a = (i / 36) * Math.PI * 2 + rng() * 0.1;
-  const rx = 1150 + rng() * 400;
-  const rz = 780 + rng() * 400;
-  const radius = 220 + rng() * 210;
-  const height = 55 + rng() * 80;
+for (let i = 0; i < 40; i++) {
+  const a = (i / 40) * Math.PI * 2 + rng() * 0.09;
+  const radius = 190 + rng() * 170;
+  const sx = 1.6;
+  const sz = 1.4;
+  const effRadius = radius * sx;
+  const height = 58 + rng() * 88;
+  const clearance = 320 + rng() * 340; // garantiert >= 320 m Freiraum bis zum Hügelfuß!
+  let dist = rayToMapBorder(a) + effRadius + clearance;
+  let px = cxWorld + Math.cos(a) * dist;
+  let pz = czWorld + Math.sin(a) * dist;
+  while (distToMapBounds(px, pz) - effRadius < 300) {
+    dist += 60;
+    px = cxWorld + Math.cos(a) * dist;
+    pz = czWorld + Math.sin(a) * dist;
+  }
   const hillGeo = new THREE.ConeGeometry(radius, height, 7);
   const hill = new THREE.Mesh(hillGeo, i % 2 === 0 ? hillMatNear : hillMatFar);
-  hill.position.set(cxWorld + Math.cos(a) * rx, height * 0.34, czWorld + Math.sin(a) * rz);
-  hill.scale.set(1.7, 0.78, 1.45);
+  hill.position.set(px, height * 0.34, pz);
+  hill.scale.set(sx, 0.78, sz);
   hill.rotation.y = rng() * Math.PI;
   horizonGroup.add(hill);
 }
 mapRoot.add(horizonGroup);
 
-// Zweiter äußerer Ring: entfernte Alpen-Bergkette mit Schneekappen im Süden/Südosten
+// Zweiter äußerer Ring: entfernte Alpen-Bergkette (>= 950 m hinter der Mauer)
 const alpsGroup = new THREE.Group();
 alpsGroup.name = 'AllgaeuAlpsPanorama';
 const alpsMatA = new THREE.MeshStandardMaterial({ color: '#88A2BA', roughness: 0.94, metalness: 0.02, flatShading: true });
 const alpsMatB = new THREE.MeshStandardMaterial({ color: '#7792AC', roughness: 0.95, metalness: 0.02, flatShading: true });
 const snowCapMat = new THREE.MeshStandardMaterial({ color: '#EEF4FA', roughness: 0.92, metalness: 0.02, flatShading: true });
-for (let i = 0; i < 32; i++) {
-  const a = (i / 32) * Math.PI * 2 + rng() * 0.08;
-  const rx = 1950 + rng() * 800;
-  const rz = 1500 + rng() * 850;
+for (let i = 0; i < 36; i++) {
+  const a = (i / 36) * Math.PI * 2 + rng() * 0.07;
   const isSouthAlps = Math.sin(a) > 0;
-  const radius = 280 + rng() * 240;
-  const height = isSouthAlps ? (240 + rng() * 220) : (140 + rng() * 100);
+  const radius = 290 + rng() * 230;
+  const sx = 1.4;
+  const sz = 1.25;
+  const effRadius = radius * sx;
+  const height = isSouthAlps ? (280 + rng() * 260) : (160 + rng() * 120);
+  const clearance = 950 + rng() * 700;
+  let dist = rayToMapBorder(a) + effRadius + clearance;
+  let px = cxWorld + Math.cos(a) * dist;
+  let pz = czWorld + Math.sin(a) * dist;
   const peak = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 6), i % 2 === 0 ? alpsMatA : alpsMatB);
-  const px = cxWorld + Math.cos(a) * rx;
-  const pz = czWorld + Math.sin(a) * rz;
   peak.position.set(px, height * 0.44 - 8, pz);
-  peak.scale.set(1.4, 1.0, 1.25);
+  peak.scale.set(sx, 1.0, sz);
   peak.rotation.y = rng() * Math.PI;
   alpsGroup.add(peak);
 
-  if (isSouthAlps && height > 270) {
+  if (isSouthAlps && height > 300) {
     const capH = height * 0.34;
     const capR = radius * 0.34;
     const cap = new THREE.Mesh(new THREE.ConeGeometry(capR, capH, 6), snowCapMat);
     cap.position.set(px, peak.position.y + height * 0.5 - capH * 0.49, pz);
-    cap.scale.set(1.4, 1.0, 1.25);
+    cap.scale.set(sx, 1.0, sz);
     cap.rotation.y = peak.rotation.y;
     alpsGroup.add(cap);
   }
@@ -2732,8 +2889,8 @@ function updateCar(dt) {
   carPhysics.x += fx * carPhysics.speed * dt;
   carPhysics.z += fz * carPhysics.speed * dt;
 
-  carPhysics.x = Math.max(bounds.minX + 10, Math.min(bounds.maxX - 10, carPhysics.x));
-  carPhysics.z = Math.max(bounds.minZ + 10, Math.min(bounds.maxZ - 10, carPhysics.z));
+  carPhysics.x = Math.max(wMinX + carPhysics.radius + 0.6, Math.min(wMaxX - carPhysics.radius - 0.6, carPhysics.x));
+  carPhysics.z = Math.max(wMinZ + carPhysics.radius + 0.6, Math.min(wMaxZ - carPhysics.radius - 0.6, carPhysics.z));
 
   resolveBuildingCollisions();
 
