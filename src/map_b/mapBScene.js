@@ -296,11 +296,91 @@ const matMinorRoad = new THREE.MeshStandardMaterial({
   polygonOffsetFactor: -4,
   polygonOffsetUnits: -4
 });
+function createCobblestoneTexture({ baseHex = '#ACA69B', mortarHex = '#767068', rows = 12, cols = 8, seed = 4401 } = {}) {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const cRng = createRng(seed);
+
+  ctx.fillStyle = mortarHex;
+  ctx.fillRect(0, 0, size, size);
+
+  const cellH = size / rows;
+  const cellW = size / cols;
+  const shades = ['#B5AFA4', '#A8A297', '#BEB8AD', '#9D978D', '#B0A99C', '#A49E95', '#C3BDB2'];
+
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2 === 1) ? cellW * 0.5 : 0;
+    for (let col = -1; col <= cols; col++) {
+      const gap = 3.0;
+      const sx = col * cellW + offset + gap * 0.5;
+      const sy = r * cellH + gap * 0.5;
+      const sw = cellW - gap;
+      const sh = cellH - gap;
+      const rad = 5.5;
+
+      const fill = shades[Math.floor(cRng() * shades.length)];
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.roundRect(sx, sy, sw, sh, rad);
+      ctx.fill();
+
+      // Dezente Kante oben-links (Licht) & unten-rechts (Schatten) für plastisches Pflaster
+      ctx.strokeStyle = 'rgba(255, 252, 245, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(sx + 1, sy + 1, sw - 2, sh - 2, rad * 0.85);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(60, 55, 48, 0.24)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(sx + rad, sy + sh - 1);
+      ctx.lineTo(sx + sw - rad, sy + sh - 1);
+      ctx.lineTo(sx + sw - 1, sy + rad);
+      ctx.stroke();
+
+      // Feine Steinkörnung
+      ctx.fillStyle = cRng() < 0.5 ? 'rgba(70,65,58,0.12)' : 'rgba(255,250,240,0.12)';
+      ctx.fillRect(sx + 4 + cRng() * (sw - 12), sy + 4 + cRng() * (sh - 12), 4 + cRng() * 5, 3 + cRng() * 4);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+const cobbleTex = createCobblestoneTexture({ seed: 4401 });
+const cobblePlazaTex = createCobblestoneTexture({ baseHex: '#B6B1A8', mortarHex: '#847E76', rows: 14, cols: 10, seed: 4409 });
+
+const matCobbleStreet = new THREE.MeshStandardMaterial({
+  map: cobbleTex,
+  roughness: 0.90,
+  metalness: 0.04,
+  polygonOffset: true,
+  polygonOffsetFactor: -4,
+  polygonOffsetUnits: -4
+});
+const matCobblePlaza = new THREE.MeshStandardMaterial({
+  map: cobblePlazaTex,
+  roughness: 0.91,
+  metalness: 0.04,
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2
+});
+
 const matAsphaltPlainMain = makeMat(MAP_CONFIG.colors.roadAsphalt, -6, 0.86);
 const matAsphaltPlainMinor = makeMat(MAP_CONFIG.colors.roadAsphalt, -4, 0.88);
-const matPed = makeMat('#C8BEB0', -3, 0.90);
+const matPed = matCobbleStreet;
 const matPath = makeMat('#9E9585', -2, 0.94);
-const matPlaza = makeMat('#D5CCC0', -1, 0.90);
+const matPlaza = matCobblePlaza;
 const matParking = makeMat('#727882', -1, 0.90);
 const matWater = makeMat('#5AA9D6', -2, 0.24, { transparent: true, opacity: 0.82, metalness: 0.14 });
 
@@ -319,10 +399,11 @@ const bridgeAbutmentMat = new THREE.MeshStandardMaterial({ color: '#7B8794', rou
 const bridgeCurbMat = new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.85, metalness: 0.06 });
 const bridgeRailMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.55, metalness: 0.55 });
 
-function buildRibbonMesh(pts, width, closed, yLift, mat, meta, useUv = false, tileLength = 14, maxStep = 2.4) {
+function buildRibbonMesh(pts, width, closed, yLift, mat, meta, useUv = false, tileLength = 14, maxStep = 2.4, tileWidth = 0) {
   const dense = densifyPolyline(pts, closed, maxStep);
   if (dense.length < 2) return null;
   const hw = width * 0.5;
+  const uMax = tileWidth > 0 ? width / tileWidth : 1;
   const n = dense.length;
   const positions = [];
   const uvs = [];
@@ -351,7 +432,7 @@ function buildRibbonMesh(pts, width, closed, yLift, mat, meta, useUv = false, ti
     );
     if (useUv) {
       const v = accLen / tileLength;
-      uvs.push(0, v, 0.5, v, 1, v);
+      uvs.push(0, v, uMax * 0.5, v, uMax, v);
     }
   }
 
@@ -374,17 +455,22 @@ function buildRibbonMesh(pts, width, closed, yLift, mat, meta, useUv = false, ti
   return mesh;
 }
 
-function buildPolygonMesh(pts, yLift, mat, meta) {
+function buildPolygonMesh(pts, yLift, mat, meta, uvTileMeters = 0) {
   if (pts.length < 3) return null;
   const contour = pts.map(([x, z]) => new THREE.Vector2(x, z));
   const tris = THREE.ShapeUtils.triangulateShape(contour, []);
   if (!tris.length) return null;
   const positions = new Float32Array(pts.length * 3);
+  const uvs = uvTileMeters > 0 ? new Float32Array(pts.length * 2) : null;
   for (let i = 0; i < pts.length; i++) {
     const [x, z] = pts[i];
     positions[i * 3] = x;
     positions[i * 3 + 1] = getTerrainHeight(x, z) + yLift;
     positions[i * 3 + 2] = z;
+    if (uvs) {
+      uvs[i * 2] = x / uvTileMeters;
+      uvs[i * 2 + 1] = z / uvTileMeters;
+    }
   }
   const indices = [];
   for (const [a, b, c] of tris) {
@@ -397,6 +483,7 @@ function buildPolygonMesh(pts, yLift, mat, meta) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  if (uvs) geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, mat);
@@ -769,14 +856,15 @@ for (const rbDef of ROUNDABOUT_DEFS) {
 }
 
 for (const a of areas) {
-  const mat = a.kind === 'plaza' ? matPlaza : matParking;
-  const lift = a.kind === 'plaza' ? 0.13 : 0.11;
+  const isPlaza = a.kind === 'plaza';
+  const mat = isPlaza ? matPlaza : matParking;
+  const lift = isPlaza ? 0.13 : 0.11;
   const mesh = buildPolygonMesh(a.pts, lift, mat, {
-    type: a.kind === 'plaza' ? 'Platz' : 'Parkplatz',
+    type: isPlaza ? 'Platz (Kopfsteinpflaster)' : 'Parkplatz',
     name: a.name || '(ohne Namen)',
     hw: a.hw,
     widthText: 'Fläche (OSM-Polygon)'
-  });
+  }, isPlaza ? 5.5 : 0);
   if (mesh) {
     groups.areas.add(mesh);
     pickables.push(mesh);
@@ -806,20 +894,50 @@ for (const wl of watersLine) {
 const wSrcLabel = { osm_width: 'OSM width-Tag', osm_lanes: 'OSM lanes-Tag', default: 'Standardwert (Typ)' };
 const roadSegsForBridges = [];
 
+const DRIVING_ROAD_TYPES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'primary_link', 'secondary_link', 'tertiary_link']);
+const ALTSTADT_DRIVING_ROAD_IDS = new Set([
+  'osm_r_24613175',   // Postplatz (ab Schuhhaus Werdich)
+  'osm_r_37848060',   // Marktstraße (Werdich -> Evangelische Kirchgasse)
+  'osm_r_1357730113', // Marktstraße (Mitte)
+  'osm_r_26384821',   // Marktstraße (bis Rathaus / Ecke Kornhausstraße)
+  'osm_r_26387611',   // Kornhausstraße (Rathaus hinunter zum Kornhaus)
+  'osm_r_1262205891', // Bachstraße-Verbindung am Kornhaus
+  'osm_r_41574104',   // Bachstraße am Kino vorbei Richtung Memminger Straße
+  'osm_r_26384823',   // Kornhausstraße geradeaus Richtung Ev. Kirche
+  'osm_r_776027297',  // Kornhausstraße an der Ev. Kirche
+  'osm_r_1527596130', // Lindenstraße Anschluss Ev. Kirche -> Untere Grabenstraße
+  'osm_r_24613554'    // Lindenstraße Anschluss Ev. Kirche -> Untere Grabenstraße
+]);
+const drivingSegs = [];
+
 for (const rd of roads) {
   const isPed = rd.hw === 'pedestrian';
-  const useRoadTex = (rd.tier === 'main' || (rd.tier === 'minor' && !isPed && rd.hw !== 'service'));
+  const inAltstadt = rd.pts.some(([px, pz]) => isAltstadtGrayGround(px, pz));
+  const isDrivingRoad = DRIVING_ROAD_TYPES.has(rd.hw) || ALTSTADT_DRIVING_ROAD_IDS.has(rd.id);
+  const isAltstadtNonDrivingStreet = inAltstadt && !isDrivingRoad;
+  const useCobble = isPed || isAltstadtNonDrivingStreet;
+  const useRoadTex = !useCobble && (rd.tier === 'main' || (rd.tier === 'minor' && rd.hw !== 'service') || ALTSTADT_DRIVING_ROAD_IDS.has(rd.id));
+  if (isDrivingRoad) {
+    const sc = rd.closed ? rd.pts.length : rd.pts.length - 1;
+    for (let i = 0; i < sc; i++) {
+      const a = rd.pts[i], b = rd.pts[(i + 1) % rd.pts.length];
+      drivingSegs.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1] });
+    }
+  }
+
   let mat = matMinorRoad;
   let lift = roadLiftByTier.minor;
-  if (rd.tier === 'main') {
+  let surfaceKind = rd.tier === 'path' ? 'Weg' : 'Asphalt';
+  if (useCobble) {
+    mat = matCobbleStreet;
+    lift = rd.tier === 'path' ? roadLiftByTier.path + 0.02 : (isPed ? roadLiftByTier.ped + 0.03 : 0.21);
+    surfaceKind = 'Kopfsteinpflaster';
+  } else if (rd.tier === 'main') {
     mat = matMainRoad;
     lift = roadLiftByTier.main;
   } else if (rd.tier === 'path') {
     mat = matPath;
     lift = roadLiftByTier.path;
-  } else if (isPed) {
-    mat = matPed;
-    lift = roadLiftByTier.ped;
   } else if (rd.hw === 'service') {
     mat = matAsphaltPlainMinor;
     lift = 0.20;
@@ -831,11 +949,11 @@ for (const rd of roads) {
 
   if (!skipRbRibbon) {
     const mesh = buildRibbonMesh(rd.pts, rd.w, rd.closed, lift, mat, {
-      type: rd.tier === 'main' ? 'Hauptstraße' : rd.tier === 'minor' ? 'Nebenstraße' : 'Weg/Pfad',
+      type: useCobble ? 'Altstadt-Pflaster (Kopfstein)' : rd.tier === 'main' ? 'Hauptstraße' : rd.tier === 'minor' ? 'Nebenstraße' : 'Weg/Pfad',
       name: rd.name || '(ohne Namen)',
       hw: rd.hw,
       widthText: `${rd.w.toFixed(1)} m (${wSrcLabel[rd.wSrc] || rd.wSrc})`
-    }, useUvFor(useRoadTex), 14, maxStep);
+    }, useUvFor(useRoadTex || useCobble), useCobble ? 5.0 : 14, maxStep, useCobble ? 5.0 : 0);
     if (mesh) {
       groups[rd.tier].add(mesh);
       pickables.push(mesh);
@@ -848,7 +966,7 @@ for (const rd of roads) {
   for (let i = 0; i < segCount; i++) {
     const a = densePts[i];
     const b = densePts[(i + 1) % densePts.length];
-    hashRoadSeg(a[0], a[1], b[0], b[1], rd.w * 0.5, lift, rd.tier === 'path' ? 'Weg' : 'Asphalt', true);
+    hashRoadSeg(a[0], a[1], b[0], b[1], rd.w * 0.5, lift, surfaceKind, true);
   }
   const origSegCount = rd.closed ? rd.pts.length : rd.pts.length - 1;
   for (let i = 0; i < origSegCount; i++) {
@@ -861,9 +979,18 @@ for (const rd of roads) {
 }
 function useUvFor(b) { return b; }
 
-// Terrain-konforme Kreuzungsscheiben (nie wieder schwebende/eingesunkene Scheiben an Hängen!)
+// Terrain-konforme Kreuzungsscheiben (nie wieder schwarze Asphalt-Punkte auf Kopfsteinpflaster!)
+function touchesDrivingRoad(x, z, tol = 2.0) {
+  for (let i = 0; i < drivingSegs.length; i++) {
+    const s = drivingSegs[i];
+    if (pointToSegDist(x, z, s.ax, s.az, s.bx, s.bz) <= tol) return true;
+  }
+  return false;
+}
 for (const j of junctions) {
   if (isPointInsideAnyRoundabout(j.x, j.z, 2.0)) continue;
+  const isCobbleJunction = j.tier !== 'main' && isAltstadtGrayGround(j.x, j.z) && !touchesDrivingRoad(j.x, j.z, j.r + 1.0);
+  if (isCobbleJunction) continue;
   const mat = j.tier === 'main' ? matAsphaltPlainMain : matAsphaltPlainMinor;
   const lift = j.tier === 'main' ? roadLiftByTier.main + 0.008 : roadLiftByTier.minor + 0.008;
   const m = new THREE.Mesh(buildTerrainConformingDisc(j.x, j.z, j.r, lift, 2, 16), mat);
@@ -1204,7 +1331,7 @@ groups.hero.add(heroResult.group);
 });
 
 const customPlacements = [
-  { id: 'house_72', name: 'Werdich Eckhaus – WEHR DICH! (Marktstraße 1)', x: 125.12, z: 16.2, rotYDeg: 347, scale: [1.11, 1.0, 1.14], colW: 11.0, colD: 13.5, build: CUSTOM_BUILDING_OVERRIDES.house_72.build },
+  { id: 'house_72', name: 'Werdich Eckhaus – WEHR DICH! (Marktstraße 1)', x: 124.5, z: 15.2, rotYDeg: 358, scale: [1.14, 1.0, 1.18], skipFit: true, colW: 10.6, colD: 14.2, build: CUSTOM_BUILDING_OVERRIDES.house_72.build },
   { id: 'house_81', name: 'Historisches Eck-Erkerhaus (Untere Grabenstraße 39)', x: 82.4, z: -323.9, rotYDeg: 17, colW: 19.0, colD: 10.5, build: CUSTOM_BUILDING_OVERRIDES.house_81.build },
   { id: 'hero_grundschule_oberer_graben', name: 'Grundschule Oberer Graben', x: 273.3, z: -172.6, rotYDeg: 287, scale: [1.15, 1.15, 1.15], colW: 16.0, colD: 26.0, build: CUSTOM_BUILDING_OVERRIDES.lod2_010.build },
   { id: 'lod2_011', name: 'Amtsgericht Leutkirch', x: -127.7, z: -78.3, rotYDeg: 30, colW: 26.0, colD: 14.8, build: CUSTOM_BUILDING_OVERRIDES.lod2_011.build },
@@ -2267,12 +2394,13 @@ function renderVehicleCards() {
 selectVehicle('caddy');
 
 const SPAWNS = {
+  werdich: { x: 139.8, z: 28.0, angle: Math.atan2(-2.0, -14.0) },
   altstadt: { x: 148.5, z: -102, angle: Math.PI },
   marktstrasse: { x: 149.5, z: -48, angle: Math.PI },
   bahnhof: { x: -320, z: -112, angle: Math.PI * 0.5 },
   wilhelmshoehe: { x: 265, z: -45, angle: Math.PI * 0.4 }
 };
-let activeSpawn = SPAWNS.altstadt;
+let activeSpawn = SPAWNS.werdich;
 
 const carPhysics = {
   x: activeSpawn.x,
@@ -2846,7 +2974,7 @@ function readDriveInput() {
   return { throttle, brake, steer, handbrake, turbo };
 }
 
-teleportCar(SPAWNS.altstadt, true);
+teleportCar(SPAWNS.werdich, true);
 setDriveMode(true);
 
 const clock = new THREE.Clock();
