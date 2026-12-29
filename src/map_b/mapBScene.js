@@ -5,7 +5,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MAP_B_DATA } from './mapBData.js';
 import { MAP_CONFIG } from '../map/mapConfig.js?v=198';
 import { createRoadTexture } from '../map/textures.js';
-import { CUSTOM_BUILDING_OVERRIDES } from '../map/customBuildings.js?v=200';
+import { CUSTOM_BUILDING_OVERRIDES } from '../map/customBuildings.js?v=206';
 import { buildHeroSpots, addArchitecturalEdges, tagBuildingMetadata } from '../map/heroSpots.js?v=172';
 import { COLLIDER_WALL_INSET, buildTightRotatedColliders } from '../map/colliderUtils.js?v=172';
 import { createWeatherSystem, WEATHER_MODES, TIME_MODES } from '../map/weatherSystem.js?v=200';
@@ -285,16 +285,16 @@ const matMainRoad = new THREE.MeshStandardMaterial({
   roughness: 0.86,
   metalness: 0.05,
   polygonOffset: true,
-  polygonOffsetFactor: -6,
-  polygonOffsetUnits: -6
+  polygonOffsetFactor: -8,
+  polygonOffsetUnits: -8
 });
 const matMinorRoad = new THREE.MeshStandardMaterial({
   map: roadTex,
   roughness: 0.88,
   metalness: 0.04,
   polygonOffset: true,
-  polygonOffsetFactor: -4,
-  polygonOffsetUnits: -4
+  polygonOffsetFactor: -6,
+  polygonOffsetUnits: -6
 });
 function createCobblestoneTexture({ baseHex = '#ACA69B', mortarHex = '#767068', rows = 12, cols = 8, seed = 4401 } = {}) {
   const size = 512;
@@ -364,20 +364,20 @@ const matCobbleStreet = new THREE.MeshStandardMaterial({
   roughness: 0.90,
   metalness: 0.04,
   polygonOffset: true,
-  polygonOffsetFactor: -4,
-  polygonOffsetUnits: -4
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2
 });
 const matCobblePlaza = new THREE.MeshStandardMaterial({
   map: cobblePlazaTex,
   roughness: 0.91,
   metalness: 0.04,
   polygonOffset: true,
-  polygonOffsetFactor: -2,
-  polygonOffsetUnits: -2
+  polygonOffsetFactor: -1,
+  polygonOffsetUnits: -1
 });
 
-const matAsphaltPlainMain = makeMat(MAP_CONFIG.colors.roadAsphalt, -6, 0.86);
-const matAsphaltPlainMinor = makeMat(MAP_CONFIG.colors.roadAsphalt, -4, 0.88);
+const matAsphaltPlainMain = makeMat(MAP_CONFIG.colors.roadAsphalt, -8, 0.86);
+const matAsphaltPlainMinor = makeMat(MAP_CONFIG.colors.roadAsphalt, -6, 0.88);
 const matPed = matCobbleStreet;
 const matPath = makeMat('#9E9585', -2, 0.94);
 const matPlaza = matCobblePlaza;
@@ -600,7 +600,7 @@ buildAltstadtPaving();
 // =========================================================================
 const ROAD_BUCKET = 20.0;
 const roadSegHash = new Map();
-const roadLiftByTier = { main: 0.25, minor: 0.21, ped: 0.17, path: 0.14 };
+const roadLiftByTier = { main: 0.27, minor: 0.24, ped: 0.16, path: 0.14 };
 
 function hashRoadSeg(ax, az, bx, bz, hw, lift, kind, hasCrown = false) {
   const pad = hw + 2.0;
@@ -930,7 +930,7 @@ for (const rd of roads) {
   let surfaceKind = rd.tier === 'path' ? 'Weg' : 'Asphalt';
   if (useCobble) {
     mat = matCobbleStreet;
-    lift = rd.tier === 'path' ? roadLiftByTier.path + 0.02 : (isPed ? roadLiftByTier.ped + 0.03 : 0.21);
+    lift = rd.tier === 'path' ? roadLiftByTier.path : roadLiftByTier.ped;
     surfaceKind = 'Kopfsteinpflaster';
   } else if (rd.tier === 'main') {
     mat = matMainRoad;
@@ -940,7 +940,7 @@ for (const rd of roads) {
     lift = roadLiftByTier.path;
   } else if (rd.hw === 'service') {
     mat = matAsphaltPlainMinor;
-    lift = 0.20;
+    lift = 0.22;
   }
 
   // Keine doppelten OSM-Bänder innerhalb der 3 Map-A-Kreisverkehre (verhindert Z-Fighting)
@@ -1350,7 +1350,12 @@ const customPlacements = [
   { id: 'lod2_234', name: 'Bachstraße 7 (König Keramik)', x: 101.9, z: -112.3, rotYDeg: 112.0, colW: 11.6, colD: 12.4, build: CUSTOM_BUILDING_OVERRIDES.lod2_234.build },
   { id: 'hero_dreifaltigkeitskirche', name: 'Evang. Dreifaltigkeitskirche', x: 13.2, z: -89.1, rotYDeg: 27, scale: [1.15, 1.15, 1.15], colW: 14.2, colD: 24.5, build: CUSTOM_BUILDING_OVERRIDES.hero_dreifaltigkeitskirche.build },
   { id: 'hero_st_martin', name: 'Kath. Pfarrkirche St. Martin', x: 208.0, z: -46.2, rotYDeg: 288, scale: [1.05, 1.05, 1.05], colW: 19.0, colD: 37.0, build: CUSTOM_BUILDING_OVERRIDES.hero_st_martin.build },
-  { id: 'hero_pulverturm', name: 'Pulverturm', x: 263.5, z: -23.1, rotYDeg: 0, colW: 7.0, colD: 7.0, build: CUSTOM_BUILDING_OVERRIDES.hero_pulverturm.build }
+  { id: 'hero_pulverturm', name: 'Pulverturm', x: 263.5, z: -23.1, rotYDeg: 0, colW: 7.0, colD: 7.0, build: CUSTOM_BUILDING_OVERRIDES.hero_pulverturm.build },
+  { id: 'lod2_b_1691', name: 'Isnyer Straße 3 (Allgäuer Einhaus)', x: 388.4, z: 155.1, rotYDeg: 0, scale: [1.0, 1.0, 1.0], skipFit: true, colW: 10.1, colD: 16.4, build: CUSTOM_BUILDING_OVERRIDES.lod2_b_1691.build },
+  { id: 'lod2_b_1776', name: 'Hoherbergweg 1 (Modernes Holzdach-Wohnhaus)', x: 315.8, z: 72.7, rotYDeg: 0, scale: [1.0, 1.0, 1.0], skipFit: true, colW: 11.1, colD: 11.8, build: CUSTOM_BUILDING_OVERRIDES.lod2_b_1776.build },
+  { id: 'lod2_b_1958', name: 'Kornhausstraße 2 (Steinig Eckhaus)', x: 130.4, z: -207.0, rotYDeg: 0, scale: [1.0, 1.0, 1.0], skipFit: true, colW: 21.1, colD: 23.8, build: CUSTOM_BUILDING_OVERRIDES.lod2_b_1958.build },
+  { id: 'lod2_b_1950', name: 'Kornhausstraße 6 (Goldene Krone)', x: 102.4, z: -206.5, rotYDeg: 0, scale: [1.0, 1.0, 1.0], skipFit: true, colW: 22.6, colD: 31.4, build: CUSTOM_BUILDING_OVERRIDES.lod2_b_1950.build },
+  { id: 'lod2_b_1883', name: 'Bachstraße 10 (Kino Centraltheater)', x: 91.7, z: -242.3, rotYDeg: 0, scale: [1.0, 1.0, 1.0], skipFit: true, colW: 17.4, colD: 16.2, build: CUSTOM_BUILDING_OVERRIDES.lod2_b_1883.build }
 ];
 
 customPlacements.forEach((cp) => {
@@ -1487,6 +1492,208 @@ for (const flat of bldgPolys) {
     }
   }
 }
+
+// =========================================================================
+// RÖNTGEN & LAZY-DETACH FÜR ALLE 3.034 LoD2-GEBÄUDE IM EDITOR (MODUS 1)
+// =========================================================================
+const detachedLod2Group = new THREE.Group();
+detachedLod2Group.name = 'Detached_LoD2_Buildings';
+mapRoot.add(detachedLod2Group);
+
+// LoD2-Batch-Mesh in allBuildingEntries registrieren -> Röntgen [V] wirkt auf ALLE Gebäude!
+allBuildingEntries.push({
+  id: '__lod2_batch__',
+  buildingId: '__lod2_batch__',
+  name: 'LoD2-Gebäude (alle)',
+  kind: 'lod2_batch',
+  object: groups.buildings
+});
+
+function buildTriOwnerMap(mesh) {
+  const pos = mesh.geometry.attributes.position.array;
+  const triCount = pos.length / 9;
+  const owner = new Int32Array(triCount).fill(-1);
+  const byBldg = new Map();
+  for (let t = 0; t < triCount; t++) {
+    const o = t * 9;
+    const cx = (pos[o] + pos[o + 3] + pos[o + 6]) / 3;
+    const cz = (pos[o + 2] + pos[o + 5] + pos[o + 8]) / 3;
+    const pk = `${Math.floor(cx / POLY_BUCKET)},${Math.floor(cz / POLY_BUCKET)}`;
+    const plist = polyHash.get(pk);
+    if (!plist) continue;
+    let found = -1;
+    // 1. Exakter Punkt-in-Polygon-Treffer
+    for (let i = 0; i < plist.length; i++) {
+      const bIdx = plist[i];
+      const e = parsedPolys[bIdx];
+      if (cx < e.minX - 0.8 || cx > e.maxX + 0.8 || cz < e.minZ - 0.8 || cz > e.maxZ + 0.8) continue;
+      if (pointInPoly2D(cx, cz, e.pts)) { found = bIdx; break; }
+    }
+    // 2. Nächstes Gebäude (Dachüberstand / Außenwand)
+    if (found < 0) {
+      let bestD = 1.6;
+      for (let i = 0; i < plist.length; i++) {
+        const bIdx = plist[i];
+        const e = parsedPolys[bIdx];
+        if (cx < e.minX - 1.6 || cx > e.maxX + 1.6 || cz < e.minZ - 1.6 || cz > e.maxZ + 1.6) continue;
+        for (let pi = 0; pi < e.pts.length; pi++) {
+          const a = e.pts[pi], b = e.pts[(pi + 1) % e.pts.length];
+          const d = pointToSegDist(cx, cz, a[0], a[1], b[0], b[1]);
+          if (d < bestD) { bestD = d; found = bIdx; }
+        }
+      }
+    }
+    if (found >= 0) {
+      owner[t] = found;
+      if (!byBldg.has(found)) byBldg.set(found, []);
+      byBldg.get(found).push(t);
+    }
+  }
+  return { owner, byBldg };
+}
+
+const wallOwnerInfo = buildTriOwnerMap(lod2WallMesh);
+const roofOwnerInfo = buildTriOwnerMap(lod2RoofMesh);
+const detachedLod2Map = new Map();
+const lod2StubGroups = new Array(parsedPolys.length);
+const lod2EntriesByIdx = new Array(parsedPolys.length);
+
+const CUSTOM_REPLACED_LOD2 = new Set([1691, 1776, 1958, 1950, 1883]);
+// Leichtgewichtige Stub-Gruppen für ALLE LoD2-Gebäude vorab registrieren,
+// damit createMapEditor() deren Original-Transforms für Undo (⌘Z) / Redo / Reset erfasst!
+for (let bIdx = 0; bIdx < parsedPolys.length; bIdx++) {
+  if (CUSTOM_REPLACED_LOD2.has(bIdx)) continue;
+  const e = parsedPolys[bIdx];
+  const cx = (e.minX + e.maxX) * 0.5;
+  const cz = (e.minZ + e.maxZ) * 0.5;
+  const baseY = getTerrainHeight(cx, cz);
+  const bId = `lod2_b_${bIdx}`;
+  const stubGrp = new THREE.Group();
+  stubGrp.position.set(cx, baseY, cz);
+  const meta = tagBuildingMetadata(stubGrp, {
+    id: bId,
+    name: `LoD2 Gebäude #${bIdx + 1}`,
+    kind: 'lod2',
+    x: cx,
+    z: cz,
+    rotationY: 0
+  });
+  detachedLod2Group.add(stubGrp);
+  const entry = { ...meta, object: stubGrp, collider: null };
+  allBuildingEntries.push(entry);
+  lod2StubGroups[bIdx] = stubGrp;
+  lod2EntriesByIdx[bIdx] = entry;
+}
+
+function detachLod2Building(bIdx) {
+  if (bIdx < 0 || bIdx >= parsedPolys.length) return null;
+  if (detachedLod2Map.has(bIdx)) return detachedLod2Map.get(bIdx);
+  const e = parsedPolys[bIdx];
+  const wTris = wallOwnerInfo.byBldg.get(bIdx) || [];
+  const rTris = roofOwnerInfo.byBldg.get(bIdx) || [];
+  if (wTris.length === 0 && rTris.length === 0) return null;
+
+  const grp = lod2StubGroups[bIdx];
+  const cx = grp.position.x;
+  const cz = grp.position.z;
+  const baseY = grp.position.y;
+
+  const isXrayNow = Boolean(lod2WallMesh.userData.__origXrayMat);
+
+  function extractTris(srcMesh, tris, baseMat) {
+    if (!tris.length) return null;
+    const srcAttr = srcMesh.geometry.attributes.position;
+    const srcArr = srcAttr.array;
+    const outArr = new Float32Array(tris.length * 9);
+    for (let i = 0; i < tris.length; i++) {
+      const t = tris[i];
+      const so = t * 9;
+      const dO = i * 9;
+      for (let v = 0; v < 3; v++) {
+        outArr[dO + v * 3]     = srcArr[so + v * 3]     - cx;
+        outArr[dO + v * 3 + 1] = srcArr[so + v * 3 + 1] - baseY;
+        outArr[dO + v * 3 + 2] = srcArr[so + v * 3 + 2] - cz;
+        // Originaldreieck im Batch nullen, damit nichts doppelt gerendert wird
+        srcArr[so + v * 3] = 0;
+        srcArr[so + v * 3 + 1] = -999;
+        srcArr[so + v * 3 + 2] = 0;
+      }
+    }
+    srcAttr.needsUpdate = true;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(outArr, 3));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, isXrayNow ? srcMesh.material : baseMat);
+    if (isXrayNow) mesh.userData.__origXrayMat = baseMat;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const edgeGeo = new THREE.EdgesGeometry(geo, 28);
+    const edgeMat = new THREE.LineBasicMaterial({ color: '#3A3532', transparent: true, opacity: 0.16 });
+    mesh.add(new THREE.LineSegments(edgeGeo, edgeMat));
+    return mesh;
+  }
+
+  const wm = extractTris(lod2WallMesh, wTris, wallMat);
+  const rm = extractTris(lod2RoofMesh, rTris, roofMat);
+  if (wm) grp.add(wm);
+  if (rm) grp.add(rm);
+  if (grp.children.length === 0) return null;
+
+  // Kind-Meshes mit den Gebäude-Metadaten taggen (für findBuildingHit)
+  grp.traverse((child) => {
+    if (child !== grp) Object.assign(child.userData, grp.userData);
+  });
+  e.ignoreCollision = true;
+  const col = addBoxCollider(cx, cz, Math.max(2, e.maxX - e.minX - 0.2), Math.max(2, e.maxZ - e.minZ - 0.2), grp.userData.buildingId, e.maxY);
+  lod2EntriesByIdx[bIdx].collider = col;
+  grp.userData.__detachedLod2 = true;
+  detachedLod2Map.set(bIdx, grp);
+  return grp;
+}
+
+function makeLod2Raycast(mesh, ownerArr) {
+  const protoRaycast = THREE.Mesh.prototype.raycast;
+  return function lod2Raycast(rc, intersects) {
+    if (!editor || !editor.isActive) {
+      return protoRaycast.call(mesh, rc, intersects);
+    }
+    const startIdx = intersects.length;
+    protoRaycast.call(mesh, rc, intersects);
+    for (let i = startIdx; i < intersects.length; i++) {
+      const hit = intersects[i];
+      if (typeof hit.faceIndex !== 'number') continue;
+      const bIdx = ownerArr[hit.faceIndex];
+      if (bIdx < 0) continue;
+      const grp = detachLod2Building(bIdx);
+      if (grp && grp.children[0]) {
+        hit.object = grp.children[0];
+      }
+    }
+  };
+}
+lod2WallMesh.raycast = makeLod2Raycast(lod2WallMesh, wallOwnerInfo.owner);
+lod2RoofMesh.raycast = makeLod2Raycast(lod2RoofMesh, roofOwnerInfo.owner);
+
+// Generische LoD2-Dreiecke für individuell rekonstruierte Map-2-Gebäude nullen (Ersatz liegt in customPlacements)
+CUSTOM_REPLACED_LOD2.forEach((bIdx) => {
+  const hideTris = (srcMesh, tris) => {
+    if (!tris || !tris.length) return;
+    const attr = srcMesh.geometry.attributes.position;
+    const arr = attr.array;
+    for (let i = 0; i < tris.length; i++) {
+      const so = tris[i] * 9;
+      for (let v = 0; v < 3; v++) {
+        arr[so + v * 3] = 0;
+        arr[so + v * 3 + 1] = -999;
+        arr[so + v * 3 + 2] = 0;
+      }
+    }
+    attr.needsUpdate = true;
+  };
+  hideTris(lod2WallMesh, wallOwnerInfo.byBldg.get(bIdx));
+  hideTris(lod2RoofMesh, roofOwnerInfo.byBldg.get(bIdx));
+  if (parsedPolys[bIdx]) parsedPolys[bIdx].ignoreCollision = true;
+});
 
 function isNearRoadOrBuilding(x, z, roadMargin = 3.8, bldgMargin = 2.6) {
   const rk = `${Math.floor(x / ROAD_BUCKET)},${Math.floor(z / ROAD_BUCKET)}`;
@@ -1902,6 +2109,7 @@ function getBridgeAt(x, z) {
 }
 
 let editor = null;
+const customRoadSegs = [];
 
 function getGroundInfo(x, z) {
   const br = getBridgeAt(x, z);
@@ -1928,6 +2136,16 @@ function getGroundInfo(x, z) {
           surface = s.kind;
         }
       }
+    }
+  }
+
+  // Eigene Straßen aus Editor-Modus 3 berücksichtigen
+  for (let i = 0; i < customRoadSegs.length; i++) {
+    const s = customRoadSegs[i];
+    const d = pointToSegDist(x, z, s.ax, s.az, s.bx, s.bz);
+    if (d <= s.hw + 0.25 && s.lift > bestLift) {
+      bestLift = s.lift;
+      surface = s.kind;
     }
   }
 
@@ -2409,7 +2627,7 @@ const carPhysics = {
   vy: 0,
   angle: activeSpawn.angle,
   speed: 0,
-  radius: 1.45,
+  radius: 0.92,
   grounded: true,
   wasOnRamp: false,
   lastSlopePitch: 0,
@@ -2434,11 +2652,12 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
 }
 
-// Exakte Kreis-vs-Polygon- & AABB-Gebäudekollision (kein Durchfahren von Häusern!)
+// Exakte Kreis-vs-Polygon- & AABB-Gebäudekollision mit weichem Wand-Gleiten!
 function resolveBuildingCollisions() {
   const r = carPhysics.radius;
   const rSq = r * r;
   let hitAny = false;
+  let sumNx = 0, sumNz = 0;
 
   // 1. Exakte 2D-Grundrisse aller LoD2-Gebäude (ohne Brücken-/Durchlass-Polygone unter Brücken!)
   const onBridgeNow = getBridgeAt(carPhysics.x, carPhysics.z) !== null;
@@ -2473,12 +2692,14 @@ function resolveBuildingCollisions() {
         const nl = Math.hypot(nx, nz) || 1;
         nx /= nl; nz /= nl;
         if (inside) {
-          carPhysics.x = bestCx - nx * (r + 0.05);
-          carPhysics.z = bestCz - nz * (r + 0.05);
+          carPhysics.x = bestCx - nx * (r + 0.02);
+          carPhysics.z = bestCz - nz * (r + 0.02);
+          sumNx -= nx; sumNz -= nz;
         } else {
           const push = r - Math.sqrt(bestDistSq);
           carPhysics.x += nx * push;
           carPhysics.z += nz * push;
+          sumNx += nx; sumNz += nz;
         }
         hitAny = true;
       }
@@ -2495,15 +2716,29 @@ function resolveBuildingCollisions() {
     const dSq = dx * dx + dz * dz;
     if (dSq < rSq) {
       const d = Math.sqrt(dSq) || 0.0001;
+      const nx = dx / d, nz = dz / d;
       const overlap = r - d;
-      carPhysics.x += (dx / d) * overlap;
-      carPhysics.z += (dz / d) * overlap;
+      carPhysics.x += nx * overlap;
+      carPhysics.z += nz * overlap;
+      sumNx += nx; sumNz += nz;
       hitAny = true;
     }
   }
 
   if (hitAny) {
-    carPhysics.speed *= -0.18;
+    // Weiches Entlanggleiten statt abruptem Zurückprallen / Festklemmen
+    const nl = Math.hypot(sumNx, sumNz) || 1;
+    const nx = sumNx / nl, nz = sumNz / nl;
+    const fx = Math.sin(carPhysics.angle), fz = Math.cos(carPhysics.angle);
+    const vn = (fx * nx + fz * nz) * carPhysics.speed;
+    if (vn < 0) {
+      const headOn = Math.abs(fx * nx + fz * nz);
+      if (headOn > 0.85) {
+        carPhysics.speed *= -0.10;
+      } else {
+        carPhysics.speed *= Math.max(0.55, 1.0 - headOn * 0.45);
+      }
+    }
   }
 }
 
@@ -2511,33 +2746,143 @@ function resolveBuildingCollisions() {
 // MAP-A-ADAPTER FÜR EDITOR (1–4) & WETTER-SYSTEM
 // =========================================================================
 const customRoadDefs = [];
+const customRoadsGroup = new THREE.Group();
+customRoadsGroup.name = 'Custom_Editor_Roads';
+mapRoot.add(customRoadsGroup);
+let customRoadSeq = 1;
+let customStreamSeq = 1;
+
+function getCustomRoadCurve(def) {
+  if (!def || !Array.isArray(def.points) || def.points.length < 2) return null;
+  const pts3 = def.points.map(([x, z]) => new THREE.Vector3(x, getTerrainHeight(x, z) + (def.isWater ? 0.18 : 0.28), z));
+  return new THREE.CatmullRomCurve3(pts3, Boolean(def.closed));
+}
+
+function rebuildCustomRoads() {
+  while (customRoadsGroup.children.length > 0) {
+    const ch = customRoadsGroup.children[0];
+    if (ch.geometry) ch.geometry.dispose();
+    customRoadsGroup.remove(ch);
+  }
+  customRoadSegs.length = 0;
+
+  for (const def of customRoadDefs) {
+    if (!def || !Array.isArray(def.points) || def.points.length < 2) continue;
+    const curve = getCustomRoadCurve(def);
+    if (!curve) continue;
+    const segs = Math.max(24, def.points.length * 16);
+    const sampled = curve.getPoints(segs).map((p) => [p.x, p.z]);
+    const w = def.width || (def.isWater ? 4.8 : 9.0);
+    const lift = def.isWater ? 0.18 : 0.28;
+    const mat = def.isWater ? matWater : matMainRoad;
+    const mesh = buildRibbonMesh(
+      sampled, w, Boolean(def.closed), lift, mat,
+      { type: def.isWater ? 'Eigener Bach' : 'Eigene Straße', name: def.name, hw: 'custom', widthText: `${w.toFixed(1)} m` },
+      !def.isWater, 14, 2.5
+    );
+    if (mesh) {
+      customRoadsGroup.add(mesh);
+      if (!def.isWater) pickables.push(mesh);
+    }
+    if (!def.isWater) {
+      const sc = def.closed ? sampled.length : sampled.length - 1;
+      for (let i = 0; i < sc; i++) {
+        const a = sampled[i], b = sampled[(i + 1) % sampled.length];
+        customRoadSegs.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], hw: w * 0.5, lift, kind: 'Asphalt' });
+      }
+    }
+  }
+}
+
 const roadNetworkAdapter = {
   ringCurve: new THREE.CatmullRomCurve3(ALTSTADT_RING_POLY.map(([x, z]) => new THREE.Vector3(x, 0, z)), true),
   getRoadDefs: () => customRoadDefs,
   getRoadDef: (id) => customRoadDefs.find((r) => r.id === id) || null,
-  addCustomRoad: (cx, cz, width = 8.5) => {
+  getCurveById: (id) => getCustomRoadCurve(customRoadDefs.find((r) => r.id === id)),
+  addCustomRoadFromPoints: (points, options = {}) => {
+    if (!Array.isArray(points) || points.length < 2) return null;
+    const pts = points
+      .filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+      .map(([x, z]) => [Number(x.toFixed(2)), Number(z.toFixed(2))]);
+    if (pts.length < 2) return null;
+    const num = customRoadSeq++;
     const def = {
-      id: `custom_road_${Date.now()}`, name: 'Eigene Straße', width, closed: false, isWater: false,
-      points: [[cx - 12, cz], [cx + 12, cz]]
+      id: `custom_road_${Date.now()}_${num}`,
+      name: (typeof options.name === 'string' && options.name.trim()) ? options.name.trim() : `Eigene Straße #${num}`,
+      width: Number.isFinite(Number(options.width)) ? Math.max(3, Math.min(18, Number(options.width))) : 9.5,
+      closed: Boolean(options.closed) && pts.length >= 3,
+      isWater: false,
+      points: pts
     };
     customRoadDefs.push(def);
+    rebuildCustomRoads();
     return def;
   },
+  appendRoadPoint: (roadId, x, z) => {
+    const def = customRoadDefs.find((r) => r.id === roadId);
+    if (!def || def.closed || !Number.isFinite(x) || !Number.isFinite(z)) return -1;
+    def.points.push([Number(x.toFixed(2)), Number(z.toFixed(2))]);
+    rebuildCustomRoads();
+    return def.points.length - 1;
+  },
+  insertRoadPoint: (roadId, x, z) => {
+    const def = customRoadDefs.find((r) => r.id === roadId);
+    if (!def || def.points.length < 2) return -1;
+    let bestIdx = def.points.length;
+    let bestDist = Infinity;
+    const sc = def.closed ? def.points.length : def.points.length - 1;
+    for (let i = 0; i < sc; i++) {
+      const a = def.points[i], b = def.points[(i + 1) % def.points.length];
+      const d = pointToSegDist(x, z, a[0], a[1], b[0], b[1]);
+      if (d < bestDist) { bestDist = d; bestIdx = i + 1; }
+    }
+    def.points.splice(bestIdx, 0, [Number(x.toFixed(2)), Number(z.toFixed(2))]);
+    rebuildCustomRoads();
+    return bestIdx;
+  },
+  removeRoadPoint: (roadId, pointIndex) => {
+    const def = customRoadDefs.find((r) => r.id === roadId);
+    if (!def || def.points.length <= 2) return false;
+    def.points.splice(pointIndex, 1);
+    rebuildCustomRoads();
+    return true;
+  },
+  addCustomRoad: (cx, cz, width = 9.5) =>
+    roadNetworkAdapter.addCustomRoadFromPoints([[cx - 20, cz], [cx, cz], [cx + 20, cz]], { width }),
   addCustomStream: (cx, cz) => {
+    const num = customStreamSeq++;
     const def = {
-      id: `custom_stream_${Date.now()}`, name: 'Eigener Bach', width: 4.5, closed: false, isWater: true,
-      points: [[cx - 16, cz], [cx + 16, cz]]
+      id: `custom_stream_${Date.now()}_${num}`,
+      name: `Eigener Bach #${num}`,
+      width: 4.8,
+      closed: false,
+      isWater: true,
+      points: [[Number((cx - 24).toFixed(1)), Number(cz.toFixed(1))], [Number((cx + 24).toFixed(1)), Number(cz.toFixed(1))]]
     };
     customRoadDefs.push(def);
+    rebuildCustomRoads();
     return def;
   },
   removeRoad: (id) => {
     const i = customRoadDefs.findIndex((r) => r.id === id);
-    if (i >= 0) customRoadDefs.splice(i, 1);
+    if (i >= 0) { customRoadDefs.splice(i, 1); rebuildCustomRoads(); }
   },
-  rebuild: () => {},
+  removeCustomRoad: (id) => roadNetworkAdapter.removeRoad(id),
+  resetRoadsToDefault: () => {
+    customRoadDefs.length = 0;
+    rebuildCustomRoads();
+  },
+  rebuild: rebuildCustomRoads,
   serializeRoads: () => customRoadDefs,
-  loadSerializedRoads: () => {},
+  loadSerializedRoads: (arr) => {
+    customRoadDefs.length = 0;
+    if (Array.isArray(arr)) {
+      for (const r of arr) {
+        if (r && r.id && Array.isArray(r.points) && r.points.length >= 2) customRoadDefs.push(r);
+      }
+    }
+    rebuildCustomRoads();
+  },
   sampleBachCarve: () => 0,
   setSnowWetness: () => {}
 };
@@ -2579,6 +2924,10 @@ const terrainAdapter = {
     liveHeights.set(baseHeights);
     updateTerrainVerticesAndColors();
   },
+  resetTerrain: () => {
+    liveHeights.set(baseHeights);
+    updateTerrainVerticesAndColors();
+  },
   updateRiverCarve: () => {},
   setSnowAmount: (amount) => {
     terrainSnowAmount = Math.max(0, Math.min(1, amount));
@@ -2592,11 +2941,11 @@ const mapBAdapter = {
   roadNetwork: roadNetworkAdapter,
   terrain: terrainAdapter,
   buildings: allBuildingEntries,
-  buildingGroups: [groups.hero, groups.buildings],
+  buildingGroups: [groups.hero, detachedLod2Group, groups.buildings],
   getTerrainHeight,
   getSurface,
   getGroundInfo,
-  syncToTerrain: () => {},
+  syncToTerrain: () => roadNetworkAdapter.rebuild(),
   weatherTargets: {
     terrain: terrainAdapter,
     roadNetwork: roadNetworkAdapter,
@@ -2619,8 +2968,13 @@ window.fetch = async (input, init) => {
     if (res.ok) {
       const json = await res.clone().json().catch(() => null);
       if (json && typeof json === 'object') {
-        const stripped = { ...json, buildingOverrides: {}, roadOverrides: [], terrainDeltas: [] };
-        return new Response(JSON.stringify(stripped), {
+        if (json.buildingOverrides && typeof json.buildingOverrides === 'object') {
+          Object.keys(json.buildingOverrides).forEach((bId) => {
+            const m = /^lod2_b_(\d+)$/.exec(bId);
+            if (m) detachLod2Building(Number(m[1]));
+          });
+        }
+        return new Response(JSON.stringify(json), {
           status: res.status,
           headers: { 'Content-Type': 'application/json' }
         });
@@ -2631,7 +2985,15 @@ window.fetch = async (input, init) => {
   return origFetch(input, init);
 };
 
+// THREE.Box3Helper hat in Three r160 kein .update() -> verhindert TypeError beim Skalieren/Ziehen im Map-A-Editor!
+if (THREE.Box3Helper && !THREE.Box3Helper.prototype.update) {
+  THREE.Box3Helper.prototype.update = function updateBox3Helper() {
+    this.updateMatrixWorld(true);
+  };
+}
+
 const keys = new Set();
+const editorKeys = {};
 editor = createMapEditor({
   scene,
   camera,
@@ -2639,7 +3001,7 @@ editor = createMapEditor({
   leutkirchMap: mapBAdapter,
   colliders,
   carPhysics,
-  keys,
+  keys: editorKeys,
   showToast,
   spawnParticle,
   triggerCollisionFeedback: () => {},
@@ -2940,9 +3302,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (inInput) return;
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
-  if (editor.isActive && editor.handleEditorKeyDown && editor.handleEditorKeyDown(e)) {
+  if (editor.isActive && editor.handleEditorKeyDown && editor.handleEditorKeyDown(e.code)) {
     return;
   }
+  editorKeys[e.code] = true;
   if (!e.repeat) {
     if (k === 'e') toggleEditor();
     else if (k === 'v') toggleWeatherPanel();
@@ -2952,8 +3315,14 @@ window.addEventListener('keydown', (e) => {
   }
   keys.add(k);
 });
-window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.key.toLowerCase());
+  editorKeys[e.code] = false;
+});
+window.addEventListener('blur', () => {
+  keys.clear();
+  Object.keys(editorKeys).forEach((k) => { editorKeys[k] = false; });
+});
 
 function readDriveInput() {
   let throttle = (keys.has('w') || keys.has('arrowup')) ? 1 : 0;
@@ -3152,10 +3521,16 @@ function updateCar(dt) {
   }
 }
 
+let wasEditorActive = false;
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, clock.getDelta());
   elapsed += dt;
+
+  if (wasEditorActive && !editor.isActive) {
+    setDriveMode(true);
+  }
+  wasEditorActive = Boolean(editor.isActive);
 
   // Schwebende Stations-Labels
   for (const sv of stationVisuals) {

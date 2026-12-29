@@ -8366,5 +8366,1975 @@ export const CUSTOM_BUILDING_OVERRIDES = {
     scale: [1.0, 1.0, 1.0],
     keepOutRadius: 7,
     build: buildPulverturmHero
+  },
+  lod2_b_1691: {
+    name: 'Isnyer Straße 3 (Allgäuer Einhaus)',
+    x: 388.4,
+    z: 155.1,
+    rotYDeg: 0,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 12,
+    build: buildIsnyerStrasse3Lod2_1691
+  },
+  lod2_b_1776: {
+    name: 'Hoherbergweg 1 (Modernes Holzdach-Wohnhaus)',
+    x: 315.8,
+    z: 72.7,
+    rotYDeg: 0,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 10,
+    build: buildHoherbergweg1Lod2_1776
+  },
+  lod2_b_1958: {
+    name: 'Kornhausstraße 2 (Steinig Eckhaus)',
+    x: 130.4,
+    z: -207.0,
+    rotYDeg: 0,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 15,
+    build: buildKornhausstrasse2Lod2_1958
+  },
+  lod2_b_1950: {
+    name: 'Kornhausstraße 6 (Goldene Krone)',
+    x: 102.4,
+    z: -206.5,
+    rotYDeg: 0,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 16,
+    build: buildGoldeneKroneLod2_1950
+  },
+  lod2_b_1883: {
+    name: 'Bachstraße 10 (Kino Centraltheater)',
+    x: 91.7,
+    z: -242.3,
+    rotYDeg: 0,
+    scale: [1.0, 1.0, 1.0],
+    keepOutRadius: 12,
+    build: buildKinoCentraltheaterLod2_1883
   }
 };
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_b_1691“ (Isnyer Straße 3, Leutkirch im Allgäu):
+ * - Rekonstruiert anhand von Google Street View (47.823732, 10.027249) & LoD2-Grundriss
+ * - Traditionelles Allgäuer Einhaus (Wohnteil links/Ost + Scheunen-/Werkstattteil rechts/West)
+ *   + leicht abgesetzter Ost-Anbau (3,6 × 5,9 m) mit wärmerem Terrakotta-Dach & Solarmodul
+ * - Fassade: glatter elfenbeinweißer Putz, niedriger grauer Sockel, abgetrepptes Stuck-Gesims
+ * - Wohnteil: OG mit 3 Fenstern & himmelblauen Klappläden, EG mit Fenster + schmalem
+ *   Treppenhausfenster, zurückgesetzte Haustür mit dünnem Vordach, Hausnummer „3“ & Laterne
+ * - Scheunenteil: hohes weinrotes/ochsenblutrotes Doppel-Scheunentor mit halbrundem Lichtausschnitt
+ *   & gelbem Schild, kleines dunkles Quadratfenster mit Fensterbank, seitliche Nebentür („3/1“)
+ * - Dach: dunkelrotbraunes Satteldach mit sichtbaren Sparrenköpfen, kleinem Dachflächenfenster
+ *   und 3 Blitzableiter-Spitzen auf dem First
+ */
+function buildIsnyerStrasse3Lod2_1691({ config, edgeMaterial }) {
+  const root = new THREE.Group();
+  root.name = 'Custom_lod2_b_1691_IsnyerStr3';
+
+  // Innengruppe um +90° gedreht (81,4° statt -8,6°), damit die Hauptfassade nach Westen zur Isnyer Straße zeigt
+  const g = new THREE.Group();
+  g.rotation.y = THREE.MathUtils.degToRad(81.4);
+  root.add(g);
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plasterMat = matte('#EAE6DD');
+  const plinthMat = matte('#858A8E');
+  const trimWhiteMat = matte('#F2EFE8');
+  const sillMat = matte('#B6B8BA');
+  const roofMainMat = matte('#6E352B');
+  const roofExtMat = matte('#A8543C');
+  const timberDarkMat = matte('#4A3326');
+  const gutterMat = matte('#4E5358');
+  const shutterBlueMat = matte('#5F87A8');
+  const winFrameMat = matte('#F4F3EE');
+  const winGlassMat = matte('#2C3B48');
+  const barnDoorMat = matte('#7D3439');
+  const barnDoorTrimMat = matte('#5C2227');
+  const signYellowMat = matte('#E5B82C');
+  const doorDarkMat = matte('#2E2522');
+  const solarMat = matte('#243447', { roughness: 0.35, metalness: 0.35 });
+
+  // Hauptbau-Abmessungen (W=12.1 m entlang X, D=8.4 m entlang Z, Einhaus-Mitte leicht nach West)
+  const mainX = -1.6;
+  const W = 12.1;
+  const D = 8.4;
+  const hw = W * 0.5;
+  const hd = D * 0.5;
+  const plinthH = 0.55;
+  const wallH = 6.2;
+  const ridgeH = 10.65;
+
+  function addEdges(mesh) {
+    if (!edgeMaterial || !mesh.geometry) return;
+    const eg = new THREE.EdgesGeometry(mesh.geometry, config.colors.edgeThresholdDeg || 28);
+    mesh.add(new THREE.LineSegments(eg, edgeMaterial));
+  }
+
+  function makeGableRoof(spanX, spanZ, eaveY, topY, overhangX, overhangZ, mat) {
+    const x0 = -spanX * 0.5 - overhangX;
+    const x1 = spanX * 0.5 + overhangX;
+    const z0 = -spanZ * 0.5 - overhangZ;
+    const z1 = spanZ * 0.5 + overhangZ;
+    const verts = new Float32Array([
+      // Nordseite (-Z)
+      x0, eaveY, z0,  x1, eaveY, z0,  x1, topY, 0,
+      x0, eaveY, z0,  x1, topY, 0,    x0, topY, 0,
+      // Südseite (+Z)
+      x1, eaveY, z1,  x0, eaveY, z1,  x0, topY, 0,
+      x1, eaveY, z1,  x0, topY, 0,    x1, topY, 0
+    ]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat);
+    m.material.side = THREE.DoubleSide;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    addEdges(m);
+    return m;
+  }
+
+  function makeGableWall(xPos, spanZ, baseY, topY, mat) {
+    const hz = spanZ * 0.5;
+    const verts = new Float32Array([
+      0, baseY, -hz,  0, baseY, hz,  0, topY, 0
+    ]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat);
+    m.material.side = THREE.DoubleSide;
+    m.position.x = xPos;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  }
+
+  // 1. Hauptbaukörper (Wohnteil + Scheunenteil)
+  const mainGroup = new THREE.Group();
+  mainGroup.position.x = mainX;
+  g.add(mainGroup);
+
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.08, plinthH, D + 0.08), plinthMat);
+  plinth.position.y = plinthH * 0.5;
+  plinth.receiveShadow = true;
+  mainGroup.add(plinth);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, wallH - plinthH, D), plasterMat);
+  body.position.y = plinthH + (wallH - plinthH) * 0.5;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  addEdges(body);
+  mainGroup.add(body);
+
+  // Giebeldreiecke West & Ost
+  mainGroup.add(makeGableWall(-hw, D, wallH, ridgeH, plasterMat));
+  mainGroup.add(makeGableWall(hw, D, wallH, ridgeH, plasterMat));
+
+  // Dunkelrotbraunes Satteldach
+  const mainRoof = makeGableRoof(W, D, wallH - 0.12, ridgeH, 0.35, 0.58, roofMainMat);
+  mainGroup.add(mainRoof);
+
+  // Sichtbare dunkle Sparrenköpfe + Regenrinne entlang der Nord-/Straßentraufe (-Z)
+  const rafterCount = 12;
+  for (let i = 0; i < rafterCount; i++) {
+    const rx = -hw + 0.35 + (i / (rafterCount - 1)) * (W - 0.7);
+    const raf = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.13, 0.55), timberDarkMat);
+    raf.position.set(rx, wallH - 0.18, -hd - 0.25);
+    mainGroup.add(raf);
+    const rafS = raf.clone();
+    rafS.position.z = hd + 0.25;
+    mainGroup.add(rafS);
+  }
+  const gutter = new THREE.Mesh(new THREE.BoxGeometry(W + 0.7, 0.12, 0.12), gutterMat);
+  gutter.position.set(0, wallH - 0.15, -hd - 0.56);
+  mainGroup.add(gutter);
+  const downspout = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, wallH, 6), gutterMat);
+  downspout.position.set(-hw + 0.06, wallH * 0.5, -hd - 0.12);
+  mainGroup.add(downspout);
+
+  // Kleines Dachflächenfenster über dem Wohnteil (links = +X auf -Z-Fassade)
+  const skylight = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 0.95), winGlassMat);
+  skylight.position.set(2.8, wallH + 2.15, -2.05);
+  skylight.rotation.x = Math.atan2(ridgeH - wallH, hd);
+  mainGroup.add(skylight);
+
+  // 3 Blitzableiter-Spitzen auf dem First
+  [-4.1, -0.4, 3.6].forEach((fx, idx) => {
+    const hFin = idx === 0 ? 1.45 : 0.82;
+    const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, hFin, 6), gutterMat);
+    fin.position.set(fx, ridgeH + hFin * 0.5 - 0.05, 0);
+    mainGroup.add(fin);
+  });
+
+  // Abgetrepptes weißes Stuck-Gesims unter der Traufe zwischen Wohnteil (+X) und Scheunenteil (-X)
+  for (let s = 0; s < 5; s++) {
+    const sw = 0.24 + s * 0.16;
+    const corbel = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.14, 0.26), trimWhiteMat);
+    corbel.position.set(0.95, wallH - 0.85 + s * 0.15, -hd - 0.12);
+    mainGroup.add(corbel);
+  }
+
+  // Hilfsfunktion: Fenster mit weißem Rahmen & himmelblauen Klappläden an -Z (Straßenseite)
+  function addShutteredWindow(x, y, z, w = 1.02, h = 1.28, withShutters = true, rotY = Math.PI) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, h + 0.14, 0.12), winFrameMat);
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, h - 0.08, 0.14), winGlassMat);
+    glass.position.z = 0.01;
+    wg.add(glass);
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, 0.15), winFrameMat);
+    mullion.position.z = 0.015;
+    wg.add(mullion);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.09, 0.2), sillMat);
+    sill.position.set(0, -h * 0.5 - 0.06, 0.05);
+    wg.add(sill);
+    if (withShutters) {
+      const shW = w * 0.44;
+      [-1, 1].forEach((side) => {
+        const sh = new THREE.Mesh(new THREE.BoxGeometry(shW, h + 0.04, 0.07), shutterBlueMat);
+        sh.position.set(side * (w * 0.5 + shW * 0.5 + 0.08), 0, 0.05);
+        wg.add(sh);
+      });
+    }
+    mainGroup.add(wg);
+  }
+
+  // === NORD- / STRASSENSEITE (-Z): links (+X) Wohnteil, rechts (-X) Scheunenteil ===
+  // Wohnteil OG: 3 Fenster mit himmelblauen Läden (engeres Paar links + eins über Eingang)
+  addShutteredWindow(5.05, 4.35, -hd, 0.96, 1.24, true, Math.PI);
+  addShutteredWindow(3.55, 4.35, -hd, 0.96, 1.24, true, Math.PI);
+  addShutteredWindow(1.85, 4.35, -hd, 1.02, 1.28, true, Math.PI);
+
+  // Wohnteil EG: 1 Fenster mit blauen Läden + 1 schmales Treppenhausfenster links neben Eingang
+  addShutteredWindow(4.05, 1.95, -hd, 1.02, 1.24, true, Math.PI);
+  addShutteredWindow(2.90, 1.92, -hd, 0.48, 1.18, true, Math.PI);
+
+  // Haustür zurückgesetzt + flaches Vordach + Hausnummer „3“
+  const entryRecess = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.25, 0.28), doorDarkMat);
+  entryRecess.position.set(1.75, 1.12, -hd + 0.04);
+  mainGroup.add(entryRecess);
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.09, 0.85), trimWhiteMat);
+  canopy.position.set(1.75, 2.48, -hd - 0.36);
+  canopy.castShadow = true;
+  mainGroup.add(canopy);
+  const numPlaque = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.05), trimWhiteMat);
+  numPlaque.position.set(2.55, 2.25, -hd - 0.02);
+  mainGroup.add(numPlaque);
+
+  // Scheunenteil: hohes weinrotes Doppel-Scheunentor + halbrundes Lichtfeld + gelbes Schild
+  const barnW = 3.25;
+  const barnH = 3.55;
+  const barnX = -1.05;
+  const barnReveal = new THREE.Mesh(new THREE.BoxGeometry(barnW + 0.28, barnH + 0.22, 0.14), sillMat);
+  barnReveal.position.set(barnX, barnH * 0.5 + 0.06, -hd - 0.02);
+  mainGroup.add(barnReveal);
+  const barnDoor = new THREE.Mesh(new THREE.BoxGeometry(barnW, barnH, 0.12), barnDoorMat);
+  barnDoor.position.set(barnX, barnH * 0.5 + 0.04, -hd - 0.05);
+  mainGroup.add(barnDoor);
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(0.06, barnH, 0.14), barnDoorTrimMat);
+  seam.position.set(barnX, barnH * 0.5 + 0.04, -hd - 0.06);
+  mainGroup.add(seam);
+  const halfLight = new THREE.Mesh(new THREE.CircleGeometry(0.2, 10, 0, Math.PI), winFrameMat);
+  halfLight.rotation.y = Math.PI;
+  halfLight.position.set(barnX + 0.26, 2.28, -hd - 0.12);
+  mainGroup.add(halfLight);
+  const warnSign = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.2, 0.04), signYellowMat);
+  warnSign.position.set(barnX, 1.82, -hd - 0.12);
+  mainGroup.add(warnSign);
+
+  // Kleines dunkles Quadratfenster rechts neben dem Scheunentor
+  const sqWin = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 0.12), winGlassMat);
+  sqWin.position.set(-3.45, 2.02, -hd - 0.02);
+  mainGroup.add(sqWin);
+  const sqSill = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.1, 0.2), sillMat);
+  sqSill.position.set(-3.45, 1.54, -hd - 0.06);
+  mainGroup.add(sqSill);
+
+  // Seitliche Nebentür ganz rechts („3/1“)
+  const sideDoor = new THREE.Mesh(new THREE.BoxGeometry(0.98, 2.15, 0.12), barnDoorMat);
+  sideDoor.position.set(-5.2, 1.12, -hd - 0.03);
+  mainGroup.add(sideDoor);
+  const plaque31 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.04), signYellowMat);
+  plaque31.position.set(-5.8, 1.8, -hd - 0.03);
+  mainGroup.add(plaque31);
+
+  // Rückseite (+Z): dezente Wohnfenster für Rundum-Stimmigkeit
+  addShutteredWindow(3.8, 4.35, hd, 1.0, 1.24, true, 0);
+  addShutteredWindow(1.8, 4.35, hd, 1.0, 1.24, true, 0);
+  addShutteredWindow(3.2, 1.95, hd, 1.0, 1.24, true, 0);
+
+  // 2. Ost-Anbau (3,6 × 5,9 m) mit wärmerem Terrakotta-Satteldach & Solarmodul
+  const extW = 3.6;
+  const extD = 5.9;
+  const extWallH = 5.2;
+  const extRidgeH = 7.95;
+  const extGroup = new THREE.Group();
+  extGroup.position.set(mainX + hw + extW * 0.5 - 0.15, 0, 0.25);
+  g.add(extGroup);
+
+  const extPlinth = new THREE.Mesh(new THREE.BoxGeometry(extW + 0.06, plinthH, extD + 0.06), plinthMat);
+  extPlinth.position.y = plinthH * 0.5;
+  extGroup.add(extPlinth);
+
+  const extBody = new THREE.Mesh(new THREE.BoxGeometry(extW, extWallH - plinthH, extD), plasterMat);
+  extBody.position.y = plinthH + (extWallH - plinthH) * 0.5;
+  extBody.castShadow = true;
+  extBody.receiveShadow = true;
+  addEdges(extBody);
+  extGroup.add(extBody);
+
+  extGroup.add(makeGableWall(extW * 0.5, extD, extWallH, extRidgeH, plasterMat));
+  const extRoof = makeGableRoof(extW, extD, extWallH - 0.1, extRidgeH, 0.28, 0.42, roofExtMat);
+  extGroup.add(extRoof);
+
+  // Kleines dunkles Solar-/Dachfenster auf dem Ost-Anbau
+  const solar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 1.1), solarMat);
+  solar.position.set(0.2, extWallH + 1.4, 1.35);
+  solar.rotation.x = -Math.atan2(extRidgeH - extWallH, extD * 0.5);
+  extGroup.add(solar);
+
+  // Kleiner Vorgarten-Busch links am Wohnteil (wie auf Street View)
+  const hedge = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(1.2, 0),
+    matte('#4F7A44', { flatShading: true })
+  );
+  hedge.scale.set(1.25, 1.15, 0.85);
+  hedge.position.set(mainX + 5.75, 1.1, -hd - 1.15);
+  hedge.castShadow = true;
+  g.add(hedge);
+
+  return root;
+}
+
+/**
+ * Prozedurale Textur für die vertikale, naturbelassene Holzschalung (2. OG Hoherbergweg 1).
+ */
+function createWeatheredVerticalWoodTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#9D9385';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const boards = 24;
+  const bw = 256 / boards;
+  const shades = ['#A79C8D', '#998E7F', '#B0A698', '#8F8578', '#A29788', '#958C7F'];
+  for (let i = 0; i < boards; i++) {
+    ctx.fillStyle = shades[i % shades.length];
+    ctx.fillRect(i * bw, 0, bw - 1.5, 256);
+    ctx.fillStyle = 'rgba(58, 52, 44, 0.32)';
+    ctx.fillRect(i * bw + bw - 1.5, 0, 1.5, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Prozedurale Textur für den silbergrauen Raffstore (2. OG SSE-Fassade Hoherbergweg 1).
+ */
+function createRaffstoreTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#7F868C';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 6) {
+    ctx.fillStyle = '#C8CFD6';
+    ctx.fillRect(0, y, 128, 3);
+    ctx.fillStyle = '#5F666C';
+    ctx.fillRect(0, y + 3, 128, 1.5);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_b_1776“ (Hoherbergweg 1 / 3, Leutkirch im Allgäu):
+ * - Rekonstruiert anhand von Google Street View (47.824482, 10.026293) & LoD2-Grundriss
+ * - Modernes, turmartiges 3-geschossiges Wohnhaus (6,0 × 10,5 m, H = 10,1 m)
+ * - EG & 1. OG: glatter reinweißer Putz; 2. OG: vertikale naturbelassene Holzschalung
+ * - Flach geneigtes Pult-/Flachdach mit überstehendem silbergrauem Metall-Ortgang, Kiesfläche & Dachmast
+ * - SSE-Hauptfassade (+Z): 2×2 weiße Doppelfenster (EG & 1. OG) + breites Raffstore-Fenster im 2. OG
+ * - WSW-Fassade (-X): 1 Doppelfenster im 1. OG + orange-rote Terrassen-Markise mit blau-weißem Volant
+ * - ENE-Fassade (+X): offenes Flachdach-Carport mit Holz-Untersicht & schlanken Pfosten
+ * - Kalkstein-Stützmauer-Akzent & Gabionen-Korb an der SW-Ecke
+ */
+function buildHoherbergweg1Lod2_1776({ config, edgeMaterial }) {
+  const root = new THREE.Group();
+  root.name = 'Custom_lod2_b_1776_Hoherbergweg1';
+
+  // Innengruppe an reale LoD2-Flucht (+38,1°) drehen, sodass bei rotYDeg = 0 exakt bündig
+  // (+Z -> SSE zur Kreuzung/Schotterplatz, +X -> ENE zum Hoherbergweg)
+  const g = new THREE.Group();
+  g.rotation.y = THREE.MathUtils.degToRad(38.1);
+  root.add(g);
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const whitePlasterMat = matte('#F4F3EE');
+  const woodMat = new THREE.MeshStandardMaterial({
+    map: createWeatheredVerticalWoodTexture(),
+    roughness: 0.90,
+    metalness: 0.02
+  });
+  const woodSoffitMat = matte('#BFA98B');
+  const fasciaMetalMat = matte('#BDC3C9', { roughness: 0.55, metalness: 0.25 });
+  const roofGravelMat = matte('#CFC6B5');
+  const winFrameMat = matte('#F8F7F4');
+  const winGlassMat = matte('#2C3B48');
+  const raffstoreMat = new THREE.MeshStandardMaterial({
+    map: createRaffstoreTexture(),
+    roughness: 0.55,
+    metalness: 0.25
+  });
+  const awningOrangeMat = matte('#D95A38');
+  const awningBlueMat = matte('#3B6EA5');
+  const stoneWallMat = matte('#CFC6B4');
+  const gabionMat = matte('#8F8B82');
+  const mastMat = matte('#D4DAE0', { roughness: 0.45, metalness: 0.35 });
+
+  function addEdges(mesh) {
+    if (!edgeMaterial || !mesh.geometry) return;
+    const eg = new THREE.EdgesGeometry(mesh.geometry, config.colors.edgeThresholdDeg || 28);
+    mesh.add(new THREE.LineSegments(eg, edgeMaterial));
+  }
+
+  const W = 6.0;    // X (ENE <-> WSW)
+  const D = 10.5;   // Z (NNW <-> SSE)
+  const hw = W * 0.5;
+  const hd = D * 0.5;
+  const lowerH = 6.2;   // EG + 1. OG (weißer Putz)
+  const upperH = 3.45;  // 2. OG (vertikale Holzschalung)
+  const roofBaseY = lowerH + upperH; // 9.65 m
+
+  // 1. Weiß verputzte Untergeschosse (EG + 1. OG)
+  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(W, lowerH, D), whitePlasterMat);
+  lowerBody.position.y = lowerH * 0.5;
+  lowerBody.castShadow = true;
+  lowerBody.receiveShadow = true;
+  addEdges(lowerBody);
+  g.add(lowerBody);
+
+  // 2. Holzverschaltes Obergeschoss (2. OG)
+  const upperBody = new THREE.Mesh(new THREE.BoxGeometry(W, upperH, D), woodMat);
+  upperBody.position.y = lowerH + upperH * 0.5;
+  upperBody.castShadow = true;
+  upperBody.receiveShadow = true;
+  addEdges(upperBody);
+  g.add(upperBody);
+
+  // 3. Flach geneigtes Pult-/Flachdach mit rundum silbergrauem Metall-Ortgang & Kiesfläche
+  const roofGroup = new THREE.Group();
+  roofGroup.position.set(0, roofBaseY + 0.14, 0);
+  roofGroup.rotation.z = THREE.MathUtils.degToRad(3.2); // steigt sanft von ENE (+X) nach WSW (-X)
+  g.add(roofGroup);
+
+  const roofOver = 0.52;
+  const roofPlate = new THREE.Mesh(
+    new THREE.BoxGeometry(W + roofOver * 2, 0.28, D + roofOver * 2),
+    fasciaMetalMat
+  );
+  roofPlate.castShadow = true;
+  roofPlate.receiveShadow = true;
+  addEdges(roofPlate);
+  roofGroup.add(roofPlate);
+
+  const roofTop = new THREE.Mesh(
+    new THREE.BoxGeometry(W + roofOver * 2 - 0.35, 0.08, D + roofOver * 2 - 0.35),
+    roofGravelMat
+  );
+  roofTop.position.y = 0.14;
+  roofTop.receiveShadow = true;
+  roofGroup.add(roofTop);
+
+  // Dunkle kleine Dachlüftungskappe
+  const vent = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.26, 0.45), matte('#4A5056'));
+  vent.position.set(-0.9, 0.29, -0.6);
+  roofGroup.add(vent);
+
+  // Schlanker weiß-grauer Dachmast
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, 2.35, 6), mastMat);
+  mast.position.set(0.35, 1.3, 2.4);
+  roofGroup.add(mast);
+
+  // Hilfsfunktion: weißes Doppelfenster mit Mittelpfosten
+  function addDoubleWindow(x, y, z, rotY, w = 1.18, h = 1.12) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.1), winFrameMat);
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, h - 0.08, 0.12), winGlassMat);
+    glass.position.z = 0.01;
+    wg.add(glass);
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, 0.13), winFrameMat);
+    mullion.position.z = 0.015;
+    wg.add(mullion);
+    g.add(wg);
+  }
+
+  // === SSE-Hauptfassade (+Z): 2×2 weiße Doppelfenster + breites Raffstore-Fenster ===
+  // EG
+  addDoubleWindow(-1.35, 1.95, hd, 0, 1.18, 1.14);
+  addDoubleWindow(1.25, 1.95, hd, 0, 1.18, 1.14);
+  // 1. OG
+  addDoubleWindow(-1.35, 4.55, hd, 0, 1.18, 1.14);
+  addDoubleWindow(1.25, 4.55, hd, 0, 1.18, 1.14);
+  // 2. OG: breites mittiges Raffstore-Fenster
+  const raffW = 3.1;
+  const raffH = 2.05;
+  const raffFrame = new THREE.Mesh(new THREE.BoxGeometry(raffW + 0.16, raffH + 0.16, 0.12), fasciaMetalMat);
+  raffFrame.position.set(0, 7.85, hd + 0.02);
+  g.add(raffFrame);
+  const raffScreen = new THREE.Mesh(new THREE.BoxGeometry(raffW, raffH, 0.14), raffstoreMat);
+  raffScreen.position.set(0, 7.85, hd + 0.04);
+  g.add(raffScreen);
+
+  // === WSW-Fassade (-X): 1 Doppelfenster im 1. OG + orange-rote Terrassen-Markise ===
+  addDoubleWindow(-hw, 4.55, 2.8, -Math.PI / 2, 1.18, 1.12);
+  // Orange-rote Markise mit blau-weißem Volant im EG
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.08, 3.3), awningOrangeMat);
+  awning.position.set(-hw - 0.72, 2.85, 2.1);
+  awning.rotation.z = THREE.MathUtils.degToRad(14);
+  awning.castShadow = true;
+  g.add(awning);
+  const valance = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 3.3), awningBlueMat);
+  valance.position.set(-hw - 1.46, 2.55, 2.1);
+  g.add(valance);
+
+  // === ENE-Fassade (+X, Hoherbergweg): offenes Flachdach-Carport ===
+  const cpW = 3.2;
+  const cpD = 5.4;
+  const cpH = 2.95;
+  const cpGroup = new THREE.Group();
+  cpGroup.position.set(hw + cpW * 0.5 - 0.05, 0, -0.4);
+  g.add(cpGroup);
+
+  const cpRoof = new THREE.Mesh(new THREE.BoxGeometry(cpW, 0.24, cpD), fasciaMetalMat);
+  cpRoof.position.y = cpH;
+  cpRoof.castShadow = true;
+  cpRoof.receiveShadow = true;
+  addEdges(cpRoof);
+  cpGroup.add(cpRoof);
+
+  const cpSoffit = new THREE.Mesh(new THREE.BoxGeometry(cpW - 0.14, 0.06, cpD - 0.14), woodSoffitMat);
+  cpSoffit.position.y = cpH - 0.12;
+  cpGroup.add(cpSoffit);
+
+  // Schlanke Stützpfosten am äußeren Rand des Carports
+  [-cpD * 0.5 + 0.22, 0, cpD * 0.5 - 0.22].forEach((pz) => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, cpH, 0.14), fasciaMetalMat);
+    post.position.set(cpW * 0.5 - 0.18, cpH * 0.5, pz);
+    post.castShadow = true;
+    cpGroup.add(post);
+  });
+
+  // Dezente Kalkstein-Terrassenkante & Gabionen-Korb an der Südwestecke (Street-View-Charakteristik)
+  const terraceWall = new THREE.Mesh(new THREE.BoxGeometry(W + 2.4, 0.9, 0.65), stoneWallMat);
+  terraceWall.position.set(0.2, 0.45, hd + 1.2);
+  terraceWall.receiveShadow = true;
+  addEdges(terraceWall);
+  g.add(terraceWall);
+
+  const gabion = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.35, 0.45), gabionMat);
+  gabion.position.set(-2.2, 0.675, hd + 0.85);
+  gabion.castShadow = true;
+  addEdges(gabion);
+  g.add(gabion);
+
+  return root;
+}
+
+/**
+ * Textur für das linke Schaufenster (ULLA'S TATTOO) an der Kornhausstraße 2.
+ */
+function createUllasTattooWindowTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#384B5C');
+  grad.addColorStop(1, '#222F3A');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+  // Dezente Reflexionsstreifen
+  ctx.fillStyle = 'rgba(220,235,248,0.12)';
+  ctx.beginPath();
+  ctx.moveTo(40, 0); ctx.lineTo(130, 0); ctx.lineTo(70, 256); ctx.lineTo(-10, 256);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(220,235,248,0.08)';
+  ctx.beginPath();
+  ctx.moveTo(310, 0); ctx.lineTo(360, 0); ctx.lineTo(290, 256); ctx.lineTo(240, 256);
+  ctx.closePath(); ctx.fill();
+  // Weißer Mittelpfosten
+  ctx.fillStyle = '#D5D8DC';
+  ctx.fillRect(251, 0, 10, 256);
+  // Weißer Schriftzug "ULLA'S TATTOO"
+  ctx.fillStyle = '#F2F4F7';
+  ctx.font = '700 28px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText("ULLA'S TATTOO", 128, 128);
+  ctx.fillText("ULLA'S TATTOO", 384, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Textur für das Apollo-Schild (weißer Grund, blauer Schriftzug, roter Akzent).
+ */
+function createApolloSignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#F2F4F7';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.strokeStyle = '#1D5CA4';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 252, 60);
+  ctx.fillStyle = '#1D5CA4';
+  ctx.font = '800 34px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Apollo', 112, 34);
+  // Rotes Punkt-/Augen-Icon rechts
+  ctx.fillStyle = '#D13B34';
+  ctx.beginPath();
+  ctx.arc(204, 32, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#F2F4F7';
+  ctx.beginPath();
+  ctx.arc(204, 32, 5, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_b_1958“ (Steinig Eckhaus – Kornhausstraße 2, Leutkirch im Allgäu):
+ * - Rekonstruiert anhand von Google Street View (47.827020, 10.023867, Sept. 2023) & LoD2-Grundriss
+ * - Lokales +Z = SSW (Kornhausstraße, Giebelseite), +X = ENE (Marktstraße, Traufseite),
+ *   -Z = NNW (hellgrauer Nordgiebel), -X = WSW (Anschluss an Kornhausstraße 4 mit Efeu-Naht)
+ * - Pastell-/buttergelber Putz, dunkelgraues Metall-Gurtgesims über dem EG, steiles Terrakotta-Satteldach
+ * - Weiße Fensterrahmen mit offenen schieferblauen Klappläden & Blumenkästen im 1. OG
+ */
+function buildKornhausstrasse2Lod2_1958({ config, edgeMaterial }) {
+  const root = new THREE.Group();
+  root.name = 'Custom_lod2_b_1958_Kornhausstrasse2';
+
+  const g = new THREE.Group();
+  // Exakte LoD2-Kantenrichtung (17.2°), damit rotYDeg: 0 bündig auf dem Grundriss sitzt
+  g.rotation.y = THREE.MathUtils.degToRad(17.2);
+  root.add(g);
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plinthMat = matte('#A9AAA4');
+  const stuccoMat = matte('#ECD99E');
+  const northGableMat = matte('#C8C9C4');
+  const corniceMat = matte('#50565D');
+  const roofMat = matte('#9D4F3B');
+  const vergeMat = matte('#8B4433');
+  const soffitMat = matte('#F2F1EC');
+  const gutterMat = matte('#7B3E31');
+  const frameWhiteMat = matte('#F5F4F0');
+  const frameDarkMat = matte('#4C5258');
+  const sillMat = matte('#B8B9B3');
+  const glassMat = matte('#2A3945');
+  const frostedGlassMat = matte('#9DAAB2');
+  const shutterMat = matte('#4E6B84');
+  const flowerBoxMat = matte('#4A3B31');
+  const foliageDarkMat = matte('#2F5D2E');
+  const foliageLightMat = matte('#3D7039');
+  const doorDarkMat = matte('#3E3B38');
+  const doorLightMat = matte('#DADBD5');
+  const awningMat = matte('#EAEAE4');
+  const apolloBlueMat = matte('#1D5CA4');
+  const apolloRedMat = matte('#D13B34');
+  const benchWoodMat = matte('#8E6743');
+  const ironMat = matte('#25282C');
+  const chimneyMat = matte('#B5AEA1');
+
+  const ullasTex = createUllasTattooWindowTexture();
+  const ullasMat = new THREE.MeshStandardMaterial({
+    map: ullasTex,
+    roughness: 0.45,
+    metalness: 0.1
+  });
+  const apolloSignTex = createApolloSignTexture();
+  const apolloSignMat = new THREE.MeshStandardMaterial({
+    map: apolloSignTex,
+    roughness: 0.5,
+    metalness: 0.05
+  });
+
+  function addEdges(mesh) {
+    if (!edgeMaterial || !mesh.geometry) return;
+    const eg = new THREE.EdgesGeometry(mesh.geometry, config.colors.edgeThresholdDeg || 28);
+    mesh.add(new THREE.LineSegments(eg, edgeMaterial));
+  }
+
+  const W = 15.6;   // lokales X (Kornhausstraße, Giebelseite)
+  const D = 19.4;   // lokales Z (Marktstraße, Traufseite)
+  const hw = W * 0.5;
+  const hd = D * 0.5;
+  const plinthH = 0.65;
+  const eaveY = 11.15;
+  const ridgeY = 19.4;
+  const roofH = ridgeY - eaveY; // 8.25 m
+  const bodyH = eaveY - plinthH; // 10.5 m
+  const over = 0.55;
+
+  // 1. Fundament-Schürze gegen Hangspalten
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, 1.2, D + 0.06), plinthMat);
+  skirt.position.y = -0.6;
+  skirt.receiveShadow = true;
+  g.add(skirt);
+
+  // 2. Niedriger hellgrauer Sockel (y: 0 .. 0.65)
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.08, plinthH, D + 0.08), plinthMat);
+  plinth.position.y = plinthH * 0.5;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  addEdges(plinth);
+  g.add(plinth);
+
+  // 3. Pastellgelber Hauptkörper (EG + 1. OG + 2. OG, y: 0.65 .. 11.15)
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, bodyH, D), stuccoMat);
+  body.position.y = plinthH + bodyH * 0.5;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  addEdges(body);
+  g.add(body);
+
+  // Schlichter hellgrauer Putz auf der freiliegenden Nordwand (oberhalb Nachbargebäude)
+  const northPatch = new THREE.Mesh(new THREE.BoxGeometry(W - 0.04, bodyH * 0.45, 0.08), northGableMat);
+  northPatch.position.set(0, eaveY - bodyH * 0.225, -hd - 0.03);
+  g.add(northPatch);
+
+  // 4. Durchgehendes dunkel-schiefergraues Metall-Gurtgesims über dem EG (Süd + Ost)
+  const corniceS = new THREE.Mesh(new THREE.BoxGeometry(W + 0.26, 0.22, 0.34), corniceMat);
+  corniceS.position.set(0.06, 3.95, hd + 0.12);
+  corniceS.castShadow = true;
+  addEdges(corniceS);
+  g.add(corniceS);
+
+  const corniceE = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, D + 0.26), corniceMat);
+  corniceE.position.set(hw + 0.12, 3.95, 0.06);
+  corniceE.castShadow = true;
+  addEdges(corniceE);
+  g.add(corniceE);
+
+  // 5. Giebeldreiecke (Süd: pastellgelb, Nord: hellgrau)
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-hw, 0);
+  gableShape.lineTo(0, roofH - 0.06);
+  gableShape.lineTo(hw, 0);
+  gableShape.closePath();
+
+  const southGableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: D * 0.5, bevelEnabled: false });
+  southGableGeo.computeVertexNormals();
+  const southGable = new THREE.Mesh(southGableGeo, stuccoMat);
+  southGable.position.set(0, eaveY, 0);
+  southGable.castShadow = true;
+  southGable.receiveShadow = true;
+  addEdges(southGable);
+  g.add(southGable);
+
+  const northGableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: D * 0.5, bevelEnabled: false });
+  northGableGeo.computeVertexNormals();
+  const northGable = new THREE.Mesh(northGableGeo, northGableMat);
+  northGable.position.set(0, eaveY, -D * 0.5);
+  northGable.castShadow = true;
+  northGable.receiveShadow = true;
+  addEdges(northGable);
+  g.add(northGable);
+
+  // 6. Steiles Terrakotta-Satteldach (First parallel zu lokalem Z)
+  const rHalfW = hw + over;
+  const rLen = D + over * 2;
+  const slopeLen = Math.hypot(rHalfW, roofH);
+  const slopeAng = Math.atan2(roofH, rHalfW);
+
+  [-1, 1].forEach((side) => {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.18, 0.24, rLen), roofMat);
+    slab.position.set(side * (rHalfW * 0.5), eaveY + roofH * 0.5 - 0.04, 0);
+    slab.rotation.z = -side * slopeAng;
+    slab.castShadow = true;
+    slab.receiveShadow = true;
+    addEdges(slab);
+    g.add(slab);
+
+    // Weiße Traufuntersicht
+    const soffit = new THREE.Mesh(new THREE.BoxGeometry(over + 0.2, 0.12, D + 0.2), soffitMat);
+    soffit.position.set(side * (hw + over * 0.45), eaveY - 0.06, 0);
+    g.add(soffit);
+
+    // Rotbrauner Ortgang an Süd- & Nordgiebel
+    [-1, 1].forEach((endZ) => {
+      const verge = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.24, 0.3, 0.14), vergeMat);
+      verge.position.set(side * (rHalfW * 0.5), eaveY + roofH * 0.5 - 0.04, endZ * (rLen * 0.5 - 0.04));
+      verge.rotation.z = -side * slopeAng;
+      g.add(verge);
+    });
+  });
+
+  // Firstziegel-Leiste
+  const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.26, rLen + 0.08), vergeMat);
+  ridgeCap.position.set(0, ridgeY + 0.06, 0);
+  g.add(ridgeCap);
+
+  // Halbrunde Regenrinne & vertikales Fallrohr an der Ost-Traufe (+X, Nordende)
+  const gutter = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, rLen, 8), gutterMat);
+  gutter.rotation.x = Math.PI / 2;
+  gutter.position.set(hw + over + 0.06, eaveY - 0.12, 0);
+  g.add(gutter);
+
+  const downspout = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, eaveY, 7), gutterMat);
+  downspout.position.set(hw + 0.14, eaveY * 0.5, -hd + 0.35);
+  g.add(downspout);
+
+  // 3 flache dunkle Dachflächenfenster auf der Ost-Dachfläche (+X)
+  [-5.2, -0.4, 4.4].forEach((sz) => {
+    const distFromRidge = 0.48;
+    const fx = rHalfW * distFromRidge;
+    const fy = eaveY + roofH * (1 - distFromRidge) + 0.09;
+    const sky = new THREE.Group();
+    sky.position.set(fx, fy, sz);
+    sky.rotation.z = -slopeAng;
+    const skyFrame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 0.95), frameDarkMat);
+    sky.add(skyFrame);
+    const skyGlass = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.15, 0.78), glassMat);
+    sky.add(skyGlass);
+    g.add(sky);
+  });
+
+  // Kleiner gemauerter Schornstein nahe dem Nordfirst
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.8, 0.85), chimneyMat);
+  chimney.position.set(-0.6, ridgeY + 0.55, -5.8);
+  chimney.castShadow = true;
+  addEdges(chimney);
+  g.add(chimney);
+
+  // Hilfsfunktion: Altstadt-Fenster mit weißen Rahmen, grauer Fensterbank, schieferblauen Klappläden & optionalem Blumenkasten
+  function addAltstadtWindow(x, y, z, rotY, w, h, { flowerBox = false, shutters = true, panes = 2 } = {}) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.1), frameWhiteMat);
+    frame.position.z = 0.05;
+    wg.add(frame);
+
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, h - 0.08, 0.12), glassMat);
+    glass.position.z = 0.055;
+    wg.add(glass);
+
+    if (panes >= 2) {
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.07, h - 0.06, 0.14), frameWhiteMat);
+      mullion.position.z = 0.06;
+      wg.add(mullion);
+    }
+    const transom = new THREE.Mesh(new THREE.BoxGeometry(w - 0.06, 0.06, 0.14), frameWhiteMat);
+    transom.position.set(0, h * 0.18, 0.06);
+    wg.add(transom);
+
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.1, 0.22), sillMat);
+    sill.position.set(0, -h * 0.5 - 0.07, 0.08);
+    wg.add(sill);
+
+    if (shutters) {
+      const sw = Math.min(0.62, w * 0.46);
+      [-1, 1].forEach((side) => {
+        const sh = new THREE.Mesh(new THREE.BoxGeometry(sw, h + 0.02, 0.06), shutterMat);
+        sh.position.set(side * (w * 0.5 + sw * 0.5 + 0.09), 0, 0.08);
+        sh.castShadow = true;
+        wg.add(sh);
+      });
+    }
+
+    if (flowerBox) {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.24, 0.24), flowerBoxMat);
+      box.position.set(0, -h * 0.5 - 0.02, 0.2);
+      wg.add(box);
+      for (let i = -1; i <= 1; i++) {
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), i === 0 ? foliageLightMat : foliageDarkMat);
+        bush.position.set(i * (w * 0.28), -h * 0.5 + 0.14, 0.24);
+        bush.scale.set(1.15, 0.85, 0.9);
+        wg.add(bush);
+      }
+    }
+
+    g.add(wg);
+  }
+
+  // === SÜDFASSADE (+Z, Kornhausstraße — Giebelseite) ===
+  // EG links: Schaufenster ULLA'S TATTOO + Keller-Lüftungsgitter darunter
+  const ullaFrame = new THREE.Mesh(new THREE.BoxGeometry(4.15, 2.35, 0.14), frameDarkMat);
+  ullaFrame.position.set(-4.2, 2.15, hd + 0.05);
+  g.add(ullaFrame);
+  const ullaGlass = new THREE.Mesh(new THREE.BoxGeometry(3.9, 2.1, 0.16), ullasMat);
+  ullaGlass.position.set(-4.2, 2.15, hd + 0.06);
+  g.add(ullaGlass);
+  const ventGrate = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.52, 0.1), frameDarkMat);
+  ventGrate.position.set(-4.2, 0.42, hd + 0.06);
+  g.add(ventGrate);
+
+  // EG Mitte: Tief zurückgesetzte Eingangsnische (dunkle Laibung, helle Schwelle, dunkle Tür)
+  const alcoveW = 2.2;
+  const alcoveH = 3.1;
+  const alcoveBack = new THREE.Mesh(new THREE.BoxGeometry(alcoveW, alcoveH, 0.14), doorDarkMat);
+  alcoveBack.position.set(-0.3, 1.55, hd - 0.02);
+  g.add(alcoveBack);
+  const alcoveReveal = new THREE.Mesh(new THREE.BoxGeometry(alcoveW + 0.22, alcoveH + 0.12, 0.28), matte('#D9C68D'));
+  alcoveReveal.position.set(-0.3, 1.6, hd - 0.04);
+  g.add(alcoveReveal);
+  const alcoveDoor = new THREE.Mesh(new THREE.BoxGeometry(alcoveW - 0.28, alcoveH - 0.24, 0.22), doorDarkMat);
+  alcoveDoor.position.set(-0.3, 1.5, hd + 0.03);
+  g.add(alcoveDoor);
+  const alcoveStep = new THREE.Mesh(new THREE.BoxGeometry(alcoveW + 0.2, 0.18, 0.55), sillMat);
+  alcoveStep.position.set(-0.3, 0.09, hd + 0.22);
+  g.add(alcoveStep);
+
+  // EG rechts: Apollo-Schaufenster + weiße Markisenkassette + Apollo-Schild
+  const apolloSFrame = new THREE.Mesh(new THREE.BoxGeometry(4.45, 2.35, 0.14), frameDarkMat);
+  apolloSFrame.position.set(4.2, 2.15, hd + 0.05);
+  g.add(apolloSFrame);
+  const apolloSGlass = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.1, 0.16), glassMat);
+  apolloSGlass.position.set(4.2, 2.15, hd + 0.06);
+  g.add(apolloSGlass);
+  const apolloSBand = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.36, 0.18), apolloBlueMat);
+  apolloSBand.position.set(4.2, 2.96, hd + 0.07);
+  g.add(apolloSBand);
+  const cassetteAwning = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.24, 0.3), awningMat);
+  cassetteAwning.position.set(4.2, 3.65, hd + 0.18);
+  cassetteAwning.castShadow = true;
+  g.add(cassetteAwning);
+  const apolloSignS = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.48, 0.08), apolloSignMat);
+  apolloSignS.position.set(4.2, 3.45, hd + 0.09);
+  g.add(apolloSignS);
+
+  // 1. OG (4 Achsen mit Blumenkästen) & 2. OG (4 Achsen ohne Blumenkästen)
+  [-5.2, -1.75, 1.75, 5.2].forEach((wx) => {
+    addAltstadtWindow(wx, 5.65, hd, 0, 1.28, 1.48, { flowerBox: true, shutters: true });
+    addAltstadtWindow(wx, 9.05, hd, 0, 1.28, 1.42, { flowerBox: false, shutters: true });
+  });
+
+  // Kleine gelb-blaue Fahnenstange neben 2. Fenster von links im 2. OG
+  const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.8, 6), sillMat);
+  flagPole.position.set(-0.35, 8.9, hd + 0.72);
+  flagPole.rotation.x = THREE.MathUtils.degToRad(58);
+  g.add(flagPole);
+  const flagCloth = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.6, 0.85), matte('#E5C33A'));
+  flagCloth.position.set(-0.35, 8.85, hd + 1.05);
+  flagCloth.rotation.x = THREE.MathUtils.degToRad(20);
+  g.add(flagCloth);
+  const flagStripe = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.25, 0.85), apolloBlueMat);
+  flagStripe.position.set(-0.35, 8.65, hd + 1.05);
+  flagStripe.rotation.x = THREE.MathUtils.degToRad(20);
+  g.add(flagStripe);
+
+  // DG-Giebel: 2 Fenster mit schieferblauen Klappläden + kleines oberes Dachbodenfenster
+  addAltstadtWindow(-2.1, 12.8, hd, 0, 1.12, 1.28, { flowerBox: false, shutters: true });
+  addAltstadtWindow(2.1, 12.8, hd, 0, 1.12, 1.28, { flowerBox: false, shutters: true });
+  addAltstadtWindow(0, 15.6, hd, 0, 0.86, 0.92, { flowerBox: false, shutters: false, panes: 1 });
+
+  // Vertikale dunkelgrüne Efeu-Säule an der SW-Ecke (Naht zu Kornhausstraße 4)
+  for (let i = 0; i < 11; i++) {
+    const iy = 1.0 + i * 0.98;
+    const r = 0.55 + (i % 3) * 0.14;
+    const ivy = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(r, 0),
+      i % 2 === 0 ? foliageDarkMat : foliageLightMat
+    );
+    ivy.position.set(-hw + 0.18 + (i % 2) * 0.18, iy, hd + 0.18);
+    ivy.scale.set(1.15, 1.1, 0.72);
+    ivy.castShadow = true;
+    g.add(ivy);
+  }
+
+  // === OSTFASSADE (+X, Marktstraße — Traufseite, 5 Achsen) ===
+  // EG: Langes mehrteiliges Apollo-Schaufenster (z: +2.2 .. +8.4)
+  const apolloEFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.45, 6.2), frameDarkMat);
+  apolloEFrame.position.set(hw + 0.05, 2.15, 5.3);
+  g.add(apolloEFrame);
+  const apolloEGlass = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 5.9), glassMat);
+  apolloEGlass.position.set(hw + 0.06, 2.15, 5.3);
+  g.add(apolloEGlass);
+  const apolloEBand = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.36, 5.9), apolloBlueMat);
+  apolloEBand.position.set(hw + 0.07, 3.0, 5.3);
+  g.add(apolloEBand);
+  // Rundes 3D-Apollo-Augen-Logo am Südende der Ostfassade
+  const logoDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.1, 14), apolloBlueMat);
+  logoDisc.rotation.z = Math.PI / 2;
+  logoDisc.position.set(hw + 0.16, 3.55, 7.6);
+  g.add(logoDisc);
+  const logoDot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.13, 12), apolloRedMat);
+  logoDot.rotation.z = Math.PI / 2;
+  logoDot.position.set(hw + 0.17, 3.55, 7.6);
+  g.add(logoDot);
+
+  // EG: 2 kleine quadratische Milchglasfenster + schmale weiße Seitentür
+  const frost1 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 1.05), frameDarkMat);
+  frost1.position.set(hw + 0.05, 2.25, 0.0);
+  g.add(frost1);
+  const frost1G = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.85, 0.85), frostedGlassMat);
+  frost1G.position.set(hw + 0.06, 2.25, 0.0);
+  g.add(frost1G);
+
+  const sideDoorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.4, 1.2), frameDarkMat);
+  sideDoorFrame.position.set(hw + 0.05, 1.35, -3.3);
+  g.add(sideDoorFrame);
+  const sideDoor = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.26, 1.02), doorLightMat);
+  sideDoor.position.set(hw + 0.06, 1.32, -3.3);
+  g.add(sideDoor);
+
+  const frost2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 1.05), frameDarkMat);
+  frost2.position.set(hw + 0.05, 2.25, -6.6);
+  g.add(frost2);
+  const frost2G = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.85, 0.85), frostedGlassMat);
+  frost2G.position.set(hw + 0.06, 2.25, -6.6);
+  g.add(frost2G);
+
+  // Hölzerne Straßenbank + Pflanzkübel vor der Ostfassade
+  const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 1.8), benchWoodMat);
+  benchSeat.position.set(hw + 0.55, 0.48, -0.5);
+  benchSeat.castShadow = true;
+  g.add(benchSeat);
+  const benchBack = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, 1.8), benchWoodMat);
+  benchBack.position.set(hw + 0.34, 0.78, -0.5);
+  g.add(benchBack);
+  [-0.75, 0.75].forEach((bz) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.08), ironMat);
+    leg.position.set(hw + 0.55, 0.24, -0.5 + bz);
+    g.add(leg);
+  });
+
+  const planter = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.65), frameDarkMat);
+  planter.position.set(hw + 0.55, 0.275, -8.3);
+  g.add(planter);
+  const planterPlant = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 0), foliageLightMat);
+  planterPlant.position.set(hw + 0.55, 0.78, -8.3);
+  g.add(planterPlant);
+
+  // 1. OG & 2. OG (5 Achsen: breit – breit – schmal – breit – breit)
+  const eastBays = [
+    { z: 6.6, w: 1.38, panes: 2, flower: true },
+    { z: 3.3, w: 1.38, panes: 2, flower: true },
+    { z: 0.0, w: 0.88, panes: 1, flower: false },
+    { z: -3.3, w: 1.38, panes: 2, flower: true },
+    { z: -6.6, w: 1.38, panes: 2, flower: true }
+  ];
+  eastBays.forEach((b) => {
+    addAltstadtWindow(hw, 5.65, b.z, Math.PI / 2, b.w, 1.48, { flowerBox: b.flower, shutters: true, panes: b.panes });
+    addAltstadtWindow(hw, 9.05, b.z, Math.PI / 2, b.w, 1.42, { flowerBox: false, shutters: true, panes: b.panes });
+  });
+
+  // Schwarze schmiedeeiserne Wandlaterne nahe der Nordecke
+  const lanternArm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.08), ironMat);
+  lanternArm.position.set(hw + 0.28, 7.35, -8.7);
+  g.add(lanternArm);
+  const lanternHead = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.12, 0.42, 6), ironMat);
+  lanternHead.position.set(hw + 0.52, 7.12, -8.7);
+  g.add(lanternHead);
+
+  return root;
+}
+
+/**
+ * Transparenter Fassaden-Schriftzug „Goldene Krone“ mit kleinem goldenen Kronen-Emblem darüber.
+ */
+function createGoldeneKroneSignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // Kleines goldgelbes Kronen-Emblem oben mittig
+  ctx.fillStyle = '#CFA338';
+  ctx.beginPath();
+  ctx.moveTo(234, 48);
+  ctx.lineTo(226, 20);
+  ctx.lineTo(244, 34);
+  ctx.lineTo(256, 12);
+  ctx.lineTo(268, 34);
+  ctx.lineTo(286, 20);
+  ctx.lineTo(278, 48);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#9E7820';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Grauer Serif-/Fraktur-artiger Schriftzug
+  ctx.fillStyle = '#6A6A66';
+  ctx.font = '700 44px Georgia, "Times New Roman", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Goldene Krone', c.width / 2, 86);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_b_1950“ (Historische „Goldene Krone“, Kornhausstraße 6):
+ * - Rekonstruiert anhand von Google Street View (47.827019, 10.023492, Sept. 2023) & LoD2-Grundriss
+ * - Lokales +Z = SSW (Kornhausstraße, 6-achsige Traufseite), -X = WNW (Bachstraße, 5-achsige Giebelseite),
+ *   +X = ONO (Anschluss an Kornhausstraße 4 / Blauer Affe), -Z = NNW (Nord-Rückflügel)
+ * - Weißer Putz, warmgrauer Sockel, rosagraue Eckquaderung, blaugraue Fensterrahmen, olivgelbe Klappläden
+ * - Steiles Satteldach (First parallel zu Kornhausstraße) mit 4 dunklen Spitzgauben & 2 Dachflächenfenstern
+ */
+function buildGoldeneKroneLod2_1950({ config, edgeMaterial }) {
+  const root = new THREE.Group();
+  root.name = 'Custom_lod2_b_1950_GoldeneKrone';
+
+  const g = new THREE.Group();
+  // Exakte LoD2-Ausrichtung (15.0°), damit rotYDeg: 0 bündig auf dem Grundriss sitzt
+  g.rotation.y = THREE.MathUtils.degToRad(15.0);
+  root.add(g);
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const plinthMat = matte('#B4ABA8');
+  const stuccoMat = matte('#F2F3F0');
+  const quoinMat = matte('#C5B6B4');
+  const roofSouthMat = matte('#B8543A');
+  const roofNorthMat = matte('#8D4635');
+  const zincMat = matte('#4A4E54');
+  const frameBlueMat = matte('#6B859C');
+  const sillMat = matte('#D8D9D5');
+  const glassMat = matte('#2C3B48');
+  const shutterOliveMat = matte('#A4A054');
+  const timberDarkMat = matte('#4A3628');
+  const doorDarkMat = matte('#35383B');
+  const streetSignMat = matte('#1F4687');
+  const ironMat = matte('#24272B');
+  const chimneyMat = matte('#B8B2AA');
+
+  const signTex = createGoldeneKroneSignTexture();
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    transparent: true,
+    roughness: 0.9,
+    metalness: 0.0,
+    depthWrite: false
+  });
+
+  function addEdges(mesh) {
+    if (!edgeMaterial || !mesh.geometry) return;
+    const eg = new THREE.EdgesGeometry(mesh.geometry, config.colors.edgeThresholdDeg || 28);
+    mesh.add(new THREE.LineSegments(eg, edgeMaterial));
+  }
+
+  // Hauptbau Goldene Krone: z = -5.2 .. +13.8 (D_main = 19.0, zMid = +4.3), W = 15.2
+  const W = 15.2;
+  const hw = W * 0.5;
+  const zFront = 13.8;
+  const zBackMain = -5.2;
+  const D_main = zFront - zBackMain; // 19.0 m
+  const zMid = (zFront + zBackMain) * 0.5; // +4.3 m
+  const plinthH = 2.4;
+  const eaveY = 12.2;
+  const ridgeY = 21.0;
+  const roofH = ridgeY - eaveY; // 8.8 m
+  const bodyH = eaveY - plinthH; // 9.8 m
+  const over = 0.45;
+
+  // 1. Fundament-Schürze gegen Hangspalten (Hauptbau)
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, 1.2, D_main + 0.06), plinthMat);
+  skirt.position.set(0, -0.6, zMid);
+  skirt.receiveShadow = true;
+  g.add(skirt);
+
+  // 2. Hoher warmgrauer Sockel (EG, y: 0 .. 2.4) + Sockelgesims
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, plinthH, D_main + 0.06), plinthMat);
+  plinth.position.set(0, plinthH * 0.5, zMid);
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  addEdges(plinth);
+  g.add(plinth);
+
+  const plinthLedge = new THREE.Mesh(new THREE.BoxGeometry(W + 0.18, 0.16, D_main + 0.18), sillMat);
+  plinthLedge.position.set(0, plinthH + 0.02, zMid);
+  g.add(plinthLedge);
+
+  // 3. Weißer Putz-Hauptkörper (1. OG – 3. OG, y: 2.4 .. 12.2)
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, bodyH, D_main), stuccoMat);
+  body.position.set(0, plinthH + bodyH * 0.5, zMid);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  addEdges(body);
+  g.add(body);
+
+  // 4. Rosagraue Eckquaderung an SW-, SE- und NW-Ecke über volle Höhe
+  function addCornerQuoins(cx, cz, sx, sz) {
+    const stepH = 0.72;
+    const count = Math.floor(eaveY / stepH);
+    for (let i = 0; i < count; i++) {
+      const y = i * stepH + stepH * 0.5;
+      const isLongX = i % 2 === 0;
+      const qx = isLongX ? 0.72 : 0.42;
+      const qz = isLongX ? 0.42 : 0.72;
+      const q = new THREE.Mesh(new THREE.BoxGeometry(qx, stepH - 0.06, qz), quoinMat);
+      q.position.set(cx + sx * (qx * 0.5 - 0.06), y, cz + sz * (qz * 0.5 - 0.06));
+      g.add(q);
+    }
+  }
+  addCornerQuoins(-hw, zFront, 1, -1);     // SW-Ecke
+  addCornerQuoins(hw, zFront, -1, -1);     // SE-Ecke
+  addCornerQuoins(-hw, zBackMain, 1, 1);   // NW-Ecke (Hauptbau)
+
+  // 5. Steiles Satteldach (First parallel zu lokalem X / Kornhausstraße)
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-D_main * 0.5, 0);
+  gableShape.lineTo(0, roofH - 0.05);
+  gableShape.lineTo(D_main * 0.5, 0);
+  gableShape.closePath();
+
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: W, bevelEnabled: false });
+  gableGeo.rotateY(Math.PI / 2);
+  gableGeo.translate(-hw, 0, 0);
+  gableGeo.computeVertexNormals();
+  const gableMesh = new THREE.Mesh(gableGeo, stuccoMat);
+  gableMesh.position.set(0, eaveY, zMid);
+  gableMesh.castShadow = true;
+  gableMesh.receiveShadow = true;
+  addEdges(gableMesh);
+  g.add(gableMesh);
+
+  const rHalfD = D_main * 0.5 + over;
+  const rLen = W + over * 2;
+  const slopeLen = Math.hypot(rHalfD, roofH);
+  const slopeAng = Math.atan2(roofH, rHalfD);
+
+  // Süd-Dachfläche (ziegelrot-orange)
+  const southRoof = new THREE.Mesh(new THREE.BoxGeometry(rLen, 0.24, slopeLen + 0.16), roofSouthMat);
+  southRoof.position.set(0, eaveY + roofH * 0.5 - 0.04, zMid + rHalfD * 0.5);
+  southRoof.rotation.x = slopeAng;
+  southRoof.castShadow = true;
+  southRoof.receiveShadow = true;
+  addEdges(southRoof);
+  g.add(southRoof);
+
+  // Nord-Dachfläche (dunkleres Rotbraun)
+  const northRoof = new THREE.Mesh(new THREE.BoxGeometry(rLen, 0.24, slopeLen + 0.16), roofNorthMat);
+  northRoof.position.set(0, eaveY + roofH * 0.5 - 0.04, zMid - rHalfD * 0.5);
+  northRoof.rotation.x = -slopeAng;
+  northRoof.castShadow = true;
+  northRoof.receiveShadow = true;
+  addEdges(northRoof);
+  g.add(northRoof);
+
+  // Firstkappe, Süd-Regenrinne & Schneefanggitter
+  const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(rLen + 0.06, 0.28, 0.38), roofNorthMat);
+  ridgeCap.position.set(0, ridgeY + 0.08, zMid);
+  g.add(ridgeCap);
+
+  const southGutter = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, rLen, 8), zincMat);
+  southGutter.rotation.z = Math.PI / 2;
+  southGutter.position.set(0, eaveY - 0.12, zFront + over + 0.05);
+  g.add(southGutter);
+
+  const snowGuard = new THREE.Mesh(new THREE.BoxGeometry(rLen - 0.6, 0.18, 0.06), zincMat);
+  snowGuard.position.set(0, eaveY + 0.9, zFront - 0.65);
+  snowGuard.rotation.x = slopeAng;
+  g.add(snowGuard);
+
+  // 4 dunkle Spitzgauben auf der Süd-Dachfläche (1 westlich über Achse 2, 3 östlich über Achsen 4–6)
+  [-3.8, 1.5, 3.8, 6.0].forEach((gx) => {
+    const dg = new THREE.Group();
+    const gy = eaveY + 2.35;
+    const gz = zMid + rHalfD * 0.72;
+    dg.position.set(gx, gy, gz);
+
+    const cheeks = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.55, 2.2), zincMat);
+    cheeks.castShadow = true;
+    addEdges(cheeks);
+    dg.add(cheeks);
+
+    // Dreieckiges Spitzdach
+    const dRoofShape = new THREE.Shape();
+    dRoofShape.moveTo(-0.92, 0);
+    dRoofShape.lineTo(0, 0.95);
+    dRoofShape.lineTo(0.92, 0);
+    dRoofShape.closePath();
+    const dRoofGeo = new THREE.ExtrudeGeometry(dRoofShape, { depth: 2.35, bevelEnabled: false });
+    dRoofGeo.translate(0, 0, -1.175);
+    dRoofGeo.computeVertexNormals();
+    const dRoof = new THREE.Mesh(dRoofGeo, zincMat);
+    dRoof.position.y = 0.75;
+    dRoof.castShadow = true;
+    addEdges(dRoof);
+    dg.add(dRoof);
+
+    const dWinFrame = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.15, 0.1), sillMat);
+    dWinFrame.position.set(0, 0.0, 1.12);
+    dg.add(dWinFrame);
+    const dWinGlass = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.95, 0.12), glassMat);
+    dWinGlass.position.set(0, 0.0, 1.13);
+    dg.add(dWinGlass);
+    g.add(dg);
+  });
+
+  // 2 flache Dachflächenfenster zwischen westlicher und östlicher Gaubengruppe
+  [-1.6, -0.2].forEach((sx) => {
+    const distFromRidge = 0.56;
+    const sky = new THREE.Group();
+    sky.position.set(sx, eaveY + roofH * (1 - distFromRidge) + 0.08, zMid + rHalfD * distFromRidge);
+    sky.rotation.x = slopeAng;
+    const sf = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 1.2), zincMat);
+    sky.add(sf);
+    const sg = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.15, 1.02), glassMat);
+    sky.add(sg);
+    g.add(sky);
+  });
+
+  // Kleiner Schornstein nahe Ost-First
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.9, 0.8), chimneyMat);
+  chimney.position.set(5.1, ridgeY + 0.6, zMid - 0.8);
+  chimney.castShadow = true;
+  addEdges(chimney);
+  g.add(chimney);
+
+  // 6. Nördlicher Rückflügel (z: -13.8 .. -5.2, D_rear = 8.6, zMid = -9.5, W_rear = 14.4)
+  const W_rear = 14.4;
+  const D_rear = 8.6;
+  const zRearMid = -9.5;
+  const rearSkirt = new THREE.Mesh(new THREE.BoxGeometry(W_rear + 0.06, 1.2, D_rear + 0.06), plinthMat);
+  rearSkirt.position.set(0.15, -0.6, zRearMid);
+  g.add(rearSkirt);
+  const rearPlinth = new THREE.Mesh(new THREE.BoxGeometry(W_rear + 0.04, plinthH, D_rear + 0.04), plinthMat);
+  rearPlinth.position.set(0.15, plinthH * 0.5, zRearMid);
+  rearPlinth.receiveShadow = true;
+  g.add(rearPlinth);
+  const rearBody = new THREE.Mesh(new THREE.BoxGeometry(W_rear, 7.8, D_rear), stuccoMat);
+  rearBody.position.set(0.15, plinthH + 3.9, zRearMid);
+  rearBody.castShadow = true;
+  rearBody.receiveShadow = true;
+  addEdges(rearBody);
+  g.add(rearBody);
+  const rearRoofH = 5.2;
+  const rearGable = new THREE.Shape();
+  rearGable.moveTo(-W_rear * 0.5, 0);
+  rearGable.lineTo(0, rearRoofH);
+  rearGable.lineTo(W_rear * 0.5, 0);
+  rearGable.closePath();
+  const rearGableGeo = new THREE.ExtrudeGeometry(rearGable, { depth: D_rear + 0.4, bevelEnabled: false });
+  rearGableGeo.translate(0, 0, -(D_rear + 0.4) * 0.5);
+  rearGableGeo.computeVertexNormals();
+  const rearRoof = new THREE.Mesh(rearGableGeo, roofNorthMat);
+  rearRoof.position.set(0.15, plinthH + 7.8, zRearMid);
+  rearRoof.castShadow = true;
+  rearRoof.receiveShadow = true;
+  addEdges(rearRoof);
+  g.add(rearRoof);
+
+  // Hilfsfunktionen für Fenster & Rundbögen
+  function addKroneWindow(x, y, z, rotY, w = 1.18, h = 1.48, shutters = true) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, h + 0.14, 0.1), frameBlueMat);
+    frame.position.z = 0.04;
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, h - 0.08, 0.12), glassMat);
+    glass.position.z = 0.045;
+    wg.add(glass);
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.06, h - 0.08, 0.14), frameBlueMat);
+    mullion.position.z = 0.05;
+    wg.add(mullion);
+    const transom = new THREE.Mesh(new THREE.BoxGeometry(w - 0.06, 0.06, 0.14), frameBlueMat);
+    transom.position.set(0, h * 0.2, 0.05);
+    wg.add(transom);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.1, 0.2), sillMat);
+    sill.position.set(0, -h * 0.5 - 0.07, 0.08);
+    wg.add(sill);
+    if (shutters) {
+      const sw = Math.min(0.56, w * 0.45);
+      [-1, 1].forEach((side) => {
+        const sh = new THREE.Mesh(new THREE.BoxGeometry(sw, h + 0.02, 0.06), shutterOliveMat);
+        sh.position.set(side * (w * 0.5 + sw * 0.5 + 0.08), 0, 0.07);
+        sh.castShadow = true;
+        wg.add(sh);
+      });
+    }
+    g.add(wg);
+  }
+
+  function addArchedWindow(x, y, z, rotY, r = 0.52, straightH = 0.6) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    const fShape = new THREE.Shape();
+    fShape.moveTo(-r - 0.08, -straightH * 0.5);
+    fShape.lineTo(r + 0.08, -straightH * 0.5);
+    fShape.lineTo(r + 0.08, straightH * 0.5);
+    fShape.absarc(0, straightH * 0.5, r + 0.08, 0, Math.PI, false);
+    fShape.closePath();
+    const fGeo = new THREE.ExtrudeGeometry(fShape, { depth: 0.1, bevelEnabled: false });
+    wg.add(new THREE.Mesh(fGeo, frameBlueMat));
+
+    const gShape = new THREE.Shape();
+    gShape.moveTo(-r + 0.04, -straightH * 0.5 + 0.08);
+    gShape.lineTo(r - 0.04, -straightH * 0.5 + 0.08);
+    gShape.lineTo(r - 0.04, straightH * 0.5);
+    gShape.absarc(0, straightH * 0.5, r - 0.04, 0, Math.PI, false);
+    gShape.closePath();
+    const gGeo = new THREE.ExtrudeGeometry(gShape, { depth: 0.12, bevelEnabled: false });
+    const gMesh = new THREE.Mesh(gGeo, glassMat);
+    gMesh.position.z = 0.01;
+    wg.add(gMesh);
+    g.add(wg);
+  }
+
+  function addArchGateway(x, z, rotY, r = 1.45, wallH = 2.0) {
+    const ag = new THREE.Group();
+    ag.position.set(x, 0, z);
+    ag.rotation.y = rotY;
+    const shape = new THREE.Shape();
+    shape.moveTo(-r, 0);
+    shape.lineTo(r, 0);
+    shape.lineTo(r, wallH);
+    shape.absarc(0, wallH, r, 0, Math.PI, false);
+    shape.closePath();
+    const aGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
+    aGeo.translate(0, 0, -0.1);
+    ag.add(new THREE.Mesh(aGeo, timberDarkMat));
+
+    // Graue Bogen-Umrahmung
+    const rim = new THREE.Shape();
+    rim.moveTo(-r - 0.18, 0);
+    rim.lineTo(r + 0.18, 0);
+    rim.lineTo(r + 0.18, wallH);
+    rim.absarc(0, wallH, r + 0.18, 0, Math.PI, false);
+    rim.closePath();
+    const hole = new THREE.Path();
+    hole.moveTo(-r, 0);
+    hole.lineTo(r, 0);
+    hole.lineTo(r, wallH);
+    hole.absarc(0, wallH, r, 0, Math.PI, false);
+    hole.closePath();
+    rim.holes.push(hole);
+    const rimGeo = new THREE.ExtrudeGeometry(rim, { depth: 0.16, bevelEnabled: false });
+    rimGeo.translate(0, 0, -0.04);
+    ag.add(new THREE.Mesh(rimGeo, quoinMat));
+    g.add(ag);
+  }
+
+  // === SÜDFASSADE (+Z = +13.8, Kornhausstraße — Traufseite, 6 Achsen West → Ost) ===
+  const southBays = [-6.0, -3.6, -1.2, 1.2, 3.6, 6.0];
+  southBays.forEach((bx, idx) => {
+    addKroneWindow(bx, 10.45, zFront, 0, 1.18, 1.44, true); // 3. OG
+    addKroneWindow(bx, 7.45, zFront, 0, 1.18, 1.44, true);  // 2. OG
+    if (idx < 5) {
+      addKroneWindow(bx, 4.25, zFront, 0, 1.18, 1.48, true); // 1. OG
+    } else {
+      // Achse 6 (Ost): kleineres Segmentbogenfenster ohne Klappläden über dem Torbogen
+      addArchedWindow(bx, 4.15, zFront, 0, 0.56, 0.55);
+    }
+  });
+
+  // Schriftzug „Goldene Krone“ + goldene Krone (Süd)
+  const signSouth = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 1.45), signMat);
+  signSouth.position.set(0.0, 5.8, zFront + 0.06);
+  g.add(signSouth);
+
+  // EG-Sockel (Süd): Eingang links, 3 niedrige Fenster mittig, Rundbogen-Torbogen rechts
+  const doorS = new THREE.Mesh(new THREE.BoxGeometry(1.35, 2.15, 0.12), doorDarkMat);
+  doorS.position.set(-5.3, 1.075, zFront + 0.06);
+  g.add(doorS);
+  const doorGlassS = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.35, 0.14), glassMat);
+  doorGlassS.position.set(-5.3, 1.35, zFront + 0.07);
+  g.add(doorGlassS);
+  [-2.6, -0.3, 2.0].forEach((wx) => {
+    const wf = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.95, 0.1), sillMat);
+    wf.position.set(wx, 1.45, zFront + 0.05);
+    g.add(wf);
+    const wg = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.75, 0.12), glassMat);
+    wg.position.set(wx, 1.45, zFront + 0.06);
+    g.add(wg);
+  });
+  addArchGateway(5.55, zFront + 0.05, 0, 1.35, 1.85);
+
+  // SW-Ecke: Wandlaterne + blaues Straßenschild
+  const lanternArm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.08), ironMat);
+  lanternArm.position.set(-hw - 0.25, 3.85, zFront - 0.2);
+  g.add(lanternArm);
+  const lanternHead = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.12, 0.42, 6), ironMat);
+  lanternHead.position.set(-hw - 0.48, 3.6, zFront - 0.2);
+  g.add(lanternHead);
+  const stSign = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.22, 0.05), streetSignMat);
+  stSign.position.set(-hw + 0.75, 3.25, zFront + 0.06);
+  g.add(stSign);
+
+  // === WESTFASSADE (-X = -hw, Bachstraße — Giebelseite, 5 Achsen Nord → Süd) ===
+  const westBays = [-2.5, 1.1, 4.7, 8.2, 11.4];
+  westBays.forEach((bz, idx) => {
+    addKroneWindow(-hw, 10.45, bz, -Math.PI / 2, 1.18, 1.44, true); // 3. OG
+    addKroneWindow(-hw, 7.45, bz, -Math.PI / 2, 1.18, 1.44, true);  // 2. OG
+    if (idx !== 1) {
+      addKroneWindow(-hw, 4.25, bz, -Math.PI / 2, 1.18, 1.48, true); // 1. OG (frei über Torbogen)
+    }
+  });
+
+  // Schriftzug „Goldene Krone“ (West)
+  const signWest = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.4), signMat);
+  signWest.rotation.y = -Math.PI / 2;
+  signWest.position.set(-hw - 0.06, 5.8, 5.2);
+  g.add(signWest);
+
+  // EG-Sockel (West): Schaufenster mit kleinem Vordach, großer Torbogen, 2 niedrige Sockelfenster
+  const shopW = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.65, 2.2), frameBlueMat);
+  shopW.position.set(-hw - 0.05, 1.3, -2.5);
+  g.add(shopW);
+  const shopWG = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.4, 1.95), glassMat);
+  shopWG.position.set(-hw - 0.06, 1.3, -2.5);
+  g.add(shopWG);
+  const shopHood = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 2.5), zincMat);
+  shopHood.position.set(-hw - 0.28, 2.25, -2.5);
+  g.add(shopHood);
+
+  addArchGateway(-hw - 0.05, 1.1, -Math.PI / 2, 1.55, 2.2);
+
+  [7.8, 10.9].forEach((wz) => {
+    const wf = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.95, 1.35), sillMat);
+    wf.position.set(-hw - 0.05, 1.45, wz);
+    g.add(wf);
+    const wg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.75, 1.15), glassMat);
+    wg.position.set(-hw - 0.06, 1.45, wz);
+    g.add(wg);
+  });
+
+  // DG-Westgiebel (3 Ebenen, alle ohne Klappläden, blaugraue Bogenfenster)
+  // Ebene 1: großes zentrales Halbkreis-Fächerfenster + 2 kleine flankierende Bogenfenster
+  addArchedWindow(-hw - 0.03, 13.55, zMid, -Math.PI / 2, 1.05, 0.75);
+  addArchedWindow(-hw - 0.03, 13.55, zMid - 3.6, -Math.PI / 2, 0.48, 0.6);
+  addArchedWindow(-hw - 0.03, 13.55, zMid + 3.6, -Math.PI / 2, 0.48, 0.6);
+  // Ebene 2: 3 kleine Bogenfenster
+  [-2.4, 0, 2.4].forEach((oz) => {
+    addArchedWindow(-hw - 0.03, 16.3, zMid + oz, -Math.PI / 2, 0.44, 0.55);
+  });
+  // Ebene 3: 1 kleines Bogenfenster unter der Giebelspitze
+  addArchedWindow(-hw - 0.03, 18.7, zMid, -Math.PI / 2, 0.38, 0.45);
+
+  return root;
+}
+
+/**
+ * Transparenter Fassaden-Schriftzug „CentralTHEATER“ über dem Vordach von Bachstraße 10.
+ */
+function createCentraltheaterSignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // Dunkler Schlagschatten
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#252422';
+  ctx.font = 'italic 700 62px Georgia, "Times New Roman", serif';
+  ctx.fillText('Central', 32, 68);
+  ctx.font = '800 44px Inter, system-ui, sans-serif';
+  ctx.fillText('THEATER', 252, 66);
+
+  // Silberweiße Front
+  ctx.fillStyle = '#E8EAEB';
+  ctx.font = 'italic 700 62px Georgia, "Times New Roman", serif';
+  ctx.fillText('Central', 28, 64);
+  ctx.font = '800 44px Inter, system-ui, sans-serif';
+  ctx.fillText('THEATER', 248, 62);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Vertikaler Schriftzug „K I N O“ für die Nordwand des Centraltheater.
+ */
+function createVerticalKinoSignTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const letters = ['K', 'I', 'N', 'O'];
+  ctx.font = '800 84px Inter, system-ui, sans-serif';
+  letters.forEach((ch, idx) => {
+    const y = 84 + idx * 114;
+    ctx.fillStyle = '#262523';
+    ctx.fillText(ch, 67, y + 4);
+    ctx.fillStyle = '#E4E6E8';
+    ctx.fillText(ch, 64, y);
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Filmplakat-Vitrine mit dünnem gelbem Innenrahmen (#D8B236).
+ */
+function createCinemaPosterTexture(variant = 0) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 192;
+  const ctx = c.getContext('2d');
+  // Dunkler Hintergrund
+  ctx.fillStyle = '#2B3136';
+  ctx.fillRect(0, 0, 256, 192);
+  // Stilisierte bunte Plakatflächen
+  const palettes = [
+    ['#C85C3C', '#E4B859', '#3D6C8A'],
+    ['#4D7A68', '#D96D4A', '#DCE0E3'],
+    ['#54628E', '#E3C35F', '#B65047']
+  ];
+  const pal = palettes[variant % palettes.length];
+  ctx.fillStyle = '#D8D6CF';
+  ctx.fillRect(14, 14, 228, 164);
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = pal[i];
+    ctx.fillRect(24 + i * 72, 24, 62, 114);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillRect(30 + i * 72, 112, 50, 12);
+    ctx.fillStyle = '#3B3B38';
+    ctx.fillRect(26 + i * 72, 146, 56, 10);
+  }
+  // Gelber Innenrahmen
+  ctx.strokeStyle = '#D8B236';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 246, 182);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Individuelles Low-Poly-Modell für „lod2_b_1883“ (Kino Centraltheater – Bachstraße 10, Leutkirch):
+ * - Rekonstruiert anhand von Google Street View (47.827342, 10.023356, Juni 2023) & LoD2-Grundriss
+ * - Lokales -X = WSW (Bachstraße, Giebelseite), -Z = NNW (Gasse zur Kreissparkasse, Nordwand),
+ *   +Z = SSO (Anschluss an Bachstraße 8), +X = ONO (Richtung Marktstraße)
+ * - Dunkelbraun-anthrazitfarbenes EG mit durchgehendem Flach-Vordach & gelb gerahmten Schaukästen
+ * - Warm-taupegraue Obergeschosse mit dünnen weißen Rand-, Trauf- und Ortgang-Zierbändern
+ * - 3D-Schriftzüge „CentralTHEATER“ (West) und vertikales „KINO“ (Nord)
+ */
+function buildKinoCentraltheaterLod2_1883({ config, edgeMaterial }) {
+  const root = new THREE.Group();
+  root.name = 'Custom_lod2_b_1883_KinoCentraltheater';
+
+  const g = new THREE.Group();
+  // Exakte LoD2-Kantenrichtung (19.4°), damit rotYDeg: 0 bündig auf dem Grundriss sitzt
+  g.rotation.y = THREE.MathUtils.degToRad(19.4);
+  root.add(g);
+
+  const matte = (color, extra = {}) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: config.materials.roughness,
+      metalness: config.materials.metalness,
+      ...extra
+    });
+
+  const egMat = matte('#423E38');
+  const upperMat = matte('#7E7872');
+  const trimWhiteMat = matte('#ECEBE6');
+  const roofMat = matte('#5B4B44');
+  const vergeMetalMat = matte('#3E4145');
+  const canopyFrameMat = matte('#2E2D2A');
+  const canopySoffitMat = matte('#B5B2AC');
+  const glassMat = matte('#26323C');
+  const doorDarkMat = matte('#353432');
+  const metalFrameMat = matte('#8F9499');
+  const stepMat = matte('#B0ACA5');
+
+  const signTex = createCentraltheaterSignTexture();
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    transparent: true,
+    roughness: 0.45,
+    metalness: 0.15,
+    depthWrite: false
+  });
+  const kinoTex = createVerticalKinoSignTexture();
+  const kinoMat = new THREE.MeshStandardMaterial({
+    map: kinoTex,
+    transparent: true,
+    roughness: 0.45,
+    metalness: 0.15,
+    depthWrite: false
+  });
+
+  function addEdges(mesh) {
+    if (!edgeMaterial || !mesh.geometry) return;
+    const eg = new THREE.EdgesGeometry(mesh.geometry, config.colors.edgeThresholdDeg || 28);
+    mesh.add(new THREE.LineSegments(eg, edgeMaterial));
+  }
+
+  const W = 14.2;   // lokales X (Ost-West-Tiefe)
+  const D = 11.7;   // lokales Z (Bachstraßen-Breite)
+  const hw = W * 0.5;
+  const hd = D * 0.5;
+  const egH = 3.5;
+  const eaveY = 9.6;
+  const ridgeY = 15.6;
+  const roofH = ridgeY - eaveY; // 6.0 m
+  const upperH = eaveY - egH;   // 6.1 m
+  const overZ = 0.25;
+  const overX = 0.22;
+
+  // 1. Fundament-Schürze gegen Hangspalten
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 1.2, D + 0.04), egMat);
+  skirt.position.y = -0.6;
+  skirt.receiveShadow = true;
+  g.add(skirt);
+
+  // 2. Dunkelbraun-anthrazitfarbenes Erdgeschoss (y: 0 .. 3.5)
+  const egBody = new THREE.Mesh(new THREE.BoxGeometry(W, egH, D), egMat);
+  egBody.position.y = egH * 0.5;
+  egBody.castShadow = true;
+  egBody.receiveShadow = true;
+  addEdges(egBody);
+  g.add(egBody);
+
+  // 3. Durchgehendes dünnes Flach-Vordach über die gesamte Westbreite (-X)
+  const canopyProj = 0.95;
+  const canopyFrame = new THREE.Mesh(new THREE.BoxGeometry(canopyProj, 0.18, D + 0.16), canopyFrameMat);
+  canopyFrame.position.set(-hw - canopyProj * 0.5 + 0.04, 3.52, 0);
+  canopyFrame.castShadow = true;
+  canopyFrame.receiveShadow = true;
+  addEdges(canopyFrame);
+  g.add(canopyFrame);
+
+  const canopySoffit = new THREE.Mesh(new THREE.BoxGeometry(canopyProj - 0.1, 0.05, D), canopySoffitMat);
+  canopySoffit.position.set(-hw - canopyProj * 0.5 + 0.04, 3.43, 0);
+  g.add(canopySoffit);
+
+  // 4. Warm-taupegraue Obergeschosse (y: 3.5 .. 9.6)
+  const upperBody = new THREE.Mesh(new THREE.BoxGeometry(W, upperH, D), upperMat);
+  upperBody.position.y = egH + upperH * 0.5;
+  upperBody.castShadow = true;
+  upperBody.receiveShadow = true;
+  addEdges(upperBody);
+  g.add(upperBody);
+
+  // 5. Giebeldreiecke (West -X & Ost +X) + steiles Satteldach (First parallel zu lokalem X)
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-hd, 0);
+  gableShape.lineTo(0, roofH - 0.05);
+  gableShape.lineTo(hd, 0);
+  gableShape.closePath();
+
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: W, bevelEnabled: false });
+  gableGeo.rotateY(Math.PI / 2);
+  gableGeo.translate(-hw, 0, 0);
+  gableGeo.computeVertexNormals();
+  const gableMesh = new THREE.Mesh(gableGeo, upperMat);
+  gableMesh.position.y = eaveY;
+  gableMesh.castShadow = true;
+  gableMesh.receiveShadow = true;
+  addEdges(gableMesh);
+  g.add(gableMesh);
+
+  const rHalfD = hd + overZ;
+  const rLen = W + overX * 2;
+  const slopeLen = Math.hypot(rHalfD, roofH);
+  const slopeAng = Math.atan2(roofH, rHalfD);
+
+  [-1, 1].forEach((side) => {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(rLen, 0.22, slopeLen + 0.14), roofMat);
+    slab.position.set(0, eaveY + roofH * 0.5 - 0.02, side * (rHalfD * 0.5));
+    slab.rotation.x = side * slopeAng;
+    slab.castShadow = true;
+    slab.receiveShadow = true;
+    addEdges(slab);
+    g.add(slab);
+
+    // Dunkelgraues Metall-Ortgangblech am Westgiebel
+    const verge = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, slopeLen + 0.16), vergeMetalMat);
+    verge.position.set(-hw - overX, eaveY + roofH * 0.5 - 0.02, side * (rHalfD * 0.5));
+    verge.rotation.x = side * slopeAng;
+    g.add(verge);
+  });
+
+  // Firstkappe & dunkle Regenrinne an der Nordtraufe (-Z)
+  const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(rLen + 0.06, 0.22, 0.32), vergeMetalMat);
+  ridgeCap.position.set(0, ridgeY + 0.05, 0);
+  g.add(ridgeCap);
+
+  const northGutter = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, rLen, 8), vergeMetalMat);
+  northGutter.rotation.z = Math.PI / 2;
+  northGutter.position.set(0, eaveY - 0.1, -hd - overZ - 0.04);
+  g.add(northGutter);
+
+  // 6. Charakteristische dünne weiße Zierbänder auf der Westfassade (-X)
+  [-hd + 0.14, hd - 0.14].forEach((tz) => {
+    const vBand = new THREE.Mesh(new THREE.BoxGeometry(0.06, upperH, 0.24), trimWhiteMat);
+    vBand.position.set(-hw - 0.03, egH + upperH * 0.5, tz);
+    g.add(vBand);
+  });
+  const eaveBand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, D), trimWhiteMat);
+  eaveBand.position.set(-hw - 0.03, eaveY, 0);
+  g.add(eaveBand);
+
+  const rakeLen = Math.hypot(hd, roofH);
+  const rakeAng = Math.atan2(roofH, hd);
+  [-1, 1].forEach((side) => {
+    const rake = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, rakeLen), trimWhiteMat);
+    rake.position.set(-hw - 0.03, eaveY + roofH * 0.5, side * hd * 0.5);
+    rake.rotation.x = side * rakeAng;
+    g.add(rake);
+  });
+
+  // Hilfsfunktion: schlichtes weiß gerahmtes Fenster (ohne Klappläden)
+  function addKinoWindow(x, y, z, rotY, w, h, panes = 1) {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, h + 0.14, 0.1), trimWhiteMat);
+    frame.position.z = 0.03;
+    wg.add(frame);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, h - 0.08, 0.12), glassMat);
+    glass.position.z = 0.035;
+    wg.add(glass);
+    if (panes === 2) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, h - 0.06, 0.14), trimWhiteMat);
+      m.position.z = 0.04;
+      wg.add(m);
+    } else if (panes === 3) {
+      [-w / 6, w / 6].forEach((mx) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, h - 0.06, 0.14), trimWhiteMat);
+        m.position.set(mx, 0, 0.04);
+        wg.add(m);
+      });
+    }
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.22, 0.09, 0.18), trimWhiteMat);
+    sill.position.set(0, -h * 0.5 - 0.07, 0.06);
+    wg.add(sill);
+    g.add(wg);
+  }
+
+  // === WESTFASSADE (-X = -hw, Bachstraße — Kino-Hauptfassade) ===
+  // EG: Seiten-Ausgangstür, 1 Schaukasten, Haupteingang mit Stufe & Doppeltür, 2 große Schaukästen
+  const sideExit = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.25, 1.0), doorDarkMat);
+  sideExit.position.set(-hw - 0.04, 1.125, -4.9);
+  g.add(sideExit);
+
+  const poster0Mat = new THREE.MeshStandardMaterial({ map: createCinemaPosterTexture(0), roughness: 0.4, metalness: 0.1 });
+  const poster1Mat = new THREE.MeshStandardMaterial({ map: createCinemaPosterTexture(1), roughness: 0.4, metalness: 0.1 });
+  const poster2Mat = new THREE.MeshStandardMaterial({ map: createCinemaPosterTexture(2), roughness: 0.4, metalness: 0.1 });
+
+  const vitrine1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.55, 1.25), poster0Mat);
+  vitrine1.position.set(-hw - 0.04, 1.75, -3.4);
+  g.add(vitrine1);
+
+  // Haupteingang (leicht zurückgesetzte Doppeltür mit Metallrahmen + Steinstufe)
+  const entranceStep = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 2.35), stepMat);
+  entranceStep.position.set(-hw - 0.22, 0.09, -1.5);
+  g.add(entranceStep);
+  const entranceFrame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.45, 2.15), metalFrameMat);
+  entranceFrame.position.set(-hw - 0.02, 1.25, -1.5);
+  g.add(entranceFrame);
+  const entranceGlass = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.15, 1.85), glassMat);
+  entranceGlass.position.set(-hw - 0.01, 1.25, -1.5);
+  g.add(entranceGlass);
+  const entranceDiv = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 0.08), metalFrameMat);
+  entranceDiv.position.set(-hw - 0.02, 1.25, -1.5);
+  g.add(entranceDiv);
+
+  // 2 große Querformat-Schaukästen südlich des Eingangs
+  const vitrine2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.6, 2.2), poster1Mat);
+  vitrine2.position.set(-hw - 0.04, 1.75, 1.0);
+  g.add(vitrine2);
+  const vitrine3 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.6, 2.2), poster2Mat);
+  vitrine3.position.set(-hw - 0.04, 1.75, 3.9);
+  g.add(vitrine3);
+
+  // 3D-Schriftzug „CentralTHEATER“ über dem Vordach
+  const mainSign = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.4), signMat);
+  mainSign.rotation.y = -Math.PI / 2;
+  mainSign.position.set(-hw - 0.08, 4.55, -0.3);
+  g.add(mainSign);
+
+  // 1. OG: 3 kleine hochrechteckige Fenster links/mittig gruppiert (rechtes Drittel bleibt glatte Wand)
+  [-3.3, -1.6, 0.1].forEach((wz) => {
+    addKinoWindow(-hw, 6.1, wz, -Math.PI / 2, 0.85, 1.15, 1);
+  });
+
+  // 2. OG: 3 größere Fensterachsen (links 2-flüglig, Mitte 2-flüglig, rechts breiter 3-flüglig)
+  addKinoWindow(-hw, 8.2, -3.5, -Math.PI / 2, 1.35, 1.38, 2);
+  addKinoWindow(-hw, 8.2, -0.6, -Math.PI / 2, 1.35, 1.38, 2);
+  addKinoWindow(-hw, 8.2, 2.8, -Math.PI / 2, 2.15, 1.38, 3);
+
+  // 1. DG: 3 hochrechteckige Giebelfenster
+  addKinoWindow(-hw, 11.0, -2.8, -Math.PI / 2, 0.82, 1.15, 1);
+  addKinoWindow(-hw, 11.2, -0.3, -Math.PI / 2, 0.92, 1.45, 1);
+  addKinoWindow(-hw, 11.2, 2.3, -Math.PI / 2, 0.92, 1.45, 1);
+
+  // 2. DG: 1 kleines Fenster mittig unter dem First
+  addKinoWindow(-hw, 13.75, 0.0, -Math.PI / 2, 0.68, 0.78, 1);
+
+  // === NORDWAND (-Z = -hd, Gasse neben Kreissparkasse) ===
+  const kinoVertSign = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 4.2), kinoMat);
+  kinoVertSign.rotation.y = Math.PI;
+  kinoVertSign.position.set(-hw + 1.3, 6.4, -hd - 0.08);
+  g.add(kinoVertSign);
+
+  addKinoWindow(-1.8, 2.2, -hd, Math.PI, 1.65, 1.05, 2);
+  addKinoWindow(-1.8, 5.4, -hd, Math.PI, 1.65, 1.05, 2);
+  addKinoWindow(-2.8, 7.9, -hd, Math.PI, 0.78, 0.78, 1);
+
+  return root;
+}
