@@ -1,0 +1,122 @@
+{
+  "version": 3,
+  "map": "spielzeug-leutkirch",
+  "exportedAt": "2026-12-29T18:18:28.381Z",
+  "objects": [
+    {
+      "type": "boost",
+      "x": 157.2,
+      "z": -117.33,
+      "rotYDeg": 180,
+      "variant": 0
+    },
+    {
+      "type": "collectible",
+      "x": 152,
+      "z": -145,
+      "rotYDeg": 0,
+      "variant": 1
+    },
+    {
+      "type": "collectible",
+      "x": 188,
+      "z": -182,
+      "rotYDeg": 0,
+      "variant": 2
+    },
+    {
+      "type": "ramp",
+      "x": 138.19,
+      "z": -223.89,
+      "rotYDeg": 17,
+      "variant": 3
+    },
+    {
+      "type": "collectible",
+      "x": -220,
+      "z": -48,
+      "rotYDeg": 0,
+      "variant": 5
+    },
+    {
+      "type": "collectible",
+      "x": -370,
+      "z": -70,
+      "rotYDeg": 0,
+      "variant": 6
+    },
+    {
+      "type": "ramp",
+      "x": 181.72,
+      "z": 61.83,
+      "rotYDeg": 88,
+      "variant": 7
+    },
+    {
+      "type": "collectible",
+      "x": 122,
+      "z": 220,
+      "rotYDeg": 0,
+      "variant": 8
+    },
+    {
+      "type": "collectible",
+      "x": 75,
+      "z": 295,
+      "rotYDeg": 0,
+      "variant": 9
+    },
+    {
+      "type": "boost",
+      "x": 340,
+      "z": -18,
+      "rotYDeg": 72,
+      "variant": 10
+    },
+    {
+      "type": "collectible",
+      "x": 452,
+      "z": -95,
+      "rotYDeg": 0,
+      "variant": 11
+    },
+    {
+      "type": "collectible",
+      "x": 395,
+      "z": -135,
+      "rotYDeg": 0,
+      "variant": 12
+    },
+    {
+      "type": "ramp",
+      "x": 352.78,
+      "z": -191.08,
+      "rotYDeg": 45,
+      "variant": 13
+    },
+    {
+      "type": "ramp",
+      "x": 384.89,
+      "z": -103.54,
+      "rotYDeg": 90,
+      "variant": 0
+    },
+    {
+      "type": "ramp",
+      "x": 161.51,
+      "z": -216.98,
+      "rotYDeg": 0,
+      "variant": 0
+    },
+    {
+      "type": "ramp",
+      "x": -157.93,
+      "z": -148.57,
+      "rotYDeg": 74,
+      "variant": 0
+    }
+  ],
+  "buildingOverrides": {},
+  "roadOverrides": [],
+  "terrainDeltas": []
+}

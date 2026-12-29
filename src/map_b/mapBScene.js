@@ -2610,22 +2610,25 @@ const mapBAdapter = {
   }
 };
 
-// Verhindern, dass Map-A-Gebäude-Overrides aus ./data/map-objects.json die Map-B-Kubaturen überschreiben!
+// Map 2 lädt seine eigenen Editor-Objekte exklusiv aus ./src/map_b/map2-objects.json (Map A bleibt 100 % unberührt!)
 const origFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
-  const res = await origFetch(input, init);
   const url = typeof input === 'string' ? input : (input && input.url) || '';
-  if (url.includes('map-objects.json') && res.ok) {
-    const json = await res.clone().json().catch(() => null);
-    if (json && typeof json === 'object') {
-      const stripped = { ...json, buildingOverrides: {}, roadOverrides: [], terrainDeltas: [] };
-      return new Response(JSON.stringify(stripped), {
-        status: res.status,
-        headers: { 'Content-Type': 'application/json' }
-      });
+  if (url.includes('map-objects.json') && !url.includes('map2-objects.json')) {
+    const res = await origFetch('./src/map_b/map2-objects.json', init);
+    if (res.ok) {
+      const json = await res.clone().json().catch(() => null);
+      if (json && typeof json === 'object') {
+        const stripped = { ...json, buildingOverrides: {}, roadOverrides: [], terrainDeltas: [] };
+        return new Response(JSON.stringify(stripped), {
+          status: res.status,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
     }
+    return res;
   }
-  return res;
+  return origFetch(input, init);
 };
 
 const keys = new Set();
